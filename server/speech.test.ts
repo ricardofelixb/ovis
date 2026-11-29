@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { speechChunks, speechText } from "../src/lib/speech.ts";
 import { handleSpeechRequest, SpeechService, type SpeechEngine } from "./speech.ts";
@@ -22,19 +25,32 @@ describe("read aloud", () => {
     };
     const service = new SpeechService({ stateDir: "/nonexistent", load: async () => { loads += 1; if (loads === 1) throw new Error("offline"); return engine; } });
     expect(loads).toBe(0);
-    expect((await handleSpeechRequest(post({ text: "Hi.", voice: "af_bella" }), service)).status).toBe(500);
-    const first = handleSpeechRequest(post({ text: "One.", voice: "af_bella" }), service);
+    expect((await handleSpeechRequest(post({ text: "Hi.", voice: "alba" }), service)).status).toBe(500);
+    const first = handleSpeechRequest(post({ text: "One.", voice: "alba" }), service);
     await started.promise;
-    const second = handleSpeechRequest(post({ text: "Two.", voice: "am_michael" }), service);
+    const second = handleSpeechRequest(post({ text: "Two.", voice: "michael" }), service);
     finish.resolve();
     const [a, b] = await Promise.all([first, second]);
     expect([a.status, b.status, a.headers.get("content-type")]).toEqual([200, 200, "audio/wav"]);
     expect(await a.text()).toBe("One.");
     expect(order).toEqual(["start One.", "end One.", "start Two.", "end Two."]);
     expect(loads).toBe(2);
-    for (const body of [{ text: "", voice: "af_bella" }, { text: "Hi.", voice: "jarvis" }, { text: "x".repeat(1001), voice: "af_bella" }]) {
+    for (const body of [{ text: "", voice: "alba" }, { text: "Hi.", voice: "jarvis" }, { text: "x".repeat(1001), voice: "alba" }]) {
       expect((await handleSpeechRequest(post(body), service)).status).toBe(400);
     }
+  });
+
+  test("a server that used Kokoro removes its install once, and leaves the new engine's files alone", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "ovis-speech-"));
+    try {
+      mkdirSync(join(stateDir, "speech/node_modules/kokoro-js"), { recursive: true });
+      writeFileSync(join(stateDir, "speech/package.json"), JSON.stringify({ dependencies: { "kokoro-js": "1.2.1" } }));
+      mkdirSync(join(stateDir, "pocket-tts/hf"), { recursive: true });
+      await new SpeechService({ stateDir }).cleanup;
+      expect(existsSync(join(stateDir, "speech"))).toBe(false);
+      expect(existsSync(join(stateDir, "pocket-tts/hf"))).toBe(true);
+      await new SpeechService({ stateDir }).cleanup;
+    } finally { rmSync(stateDir, { recursive: true, force: true }); }
   });
 
   test("a reply is read without its code, tables and addresses, the first stretch one sentence", () => {

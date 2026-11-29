@@ -231,7 +231,7 @@ export function createServer(
     /** Tests use a disposable credential home and stand-in CLI binaries. */
     usageLogin?: UsageLoginService;
     voice?: VoiceService;
-    /** read aloud's Kokoro; tests pass one with a stand-in engine */
+    /** read aloud's Pocket TTS; tests pass one with a stand-in engine */
     speech?: ForkServices["speech"];
     machines?: boolean;
     relayPcSocket?: (url: string) => RelaySocket;
