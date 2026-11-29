@@ -109,7 +109,7 @@
   padding-inline-start: var(--friend-reach);
   pointer-events: none;
 }
-.context:has(> .context-title > .agent-friend) > * { pointer-events: auto; }
+.context:has(> .context-title > .agent-friend) > :is(.context-title, .context-sub) { pointer-events: auto; }
 /* below 769px a header that also shows a connection or view-only line stacks it under the title: the friend then stands
    beside both lines instead of in the title's row, and the line under the title starts after it (above, they share a row) */
 @media (max-width: 768px) {
