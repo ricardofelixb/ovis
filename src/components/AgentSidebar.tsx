@@ -578,7 +578,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     const pinKey = sidebarPinKey(machine.id, pane.pane_id);
     // the fork folds an agent's helpers as a workspace folds its worktrees: its picture is the fold, its row says +N
     const forkHelpers = helpersOf.get(row) ?? [];
-    const forkFace = settings.agentFriends && forkHelpers.length > 0;
+    const forkFace = settings.foldSubAgents && forkHelpers.length > 0;
     const menuOpen = menu?.key === pinKey;
     const toggleMenu = (anchor: HTMLElement, point?: { x: number; y: number }, previousFocus?: HTMLElement | null): void =>
       setMenu(menuOpen ? null : { key: pinKey, anchor, point, previousFocus });

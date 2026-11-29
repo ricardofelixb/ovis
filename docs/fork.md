@@ -4,7 +4,7 @@ This fork is `ricardofelixb/ovis`; upstream is `devswha/ovis`. The current upstr
 
 ## Grouped sub-agent tabs
 
-Upstream candidate (A), behind **Agent friends** (off by default; no setting of its own).
+Upstream candidate (A), behind **Fold sub-agents** (off by default), which also folds the sidebar's and inbox's helper rows.
 `src/fork/tabs/groupAgentTabs.ts` hides a job agent's tab (an hc pane whose `parent_pane_id` is in
 another tab of the same workspace, descendants included) from the strip and counts it on its visible
 parent, without changing real tabs or order; missing parents and cycles remain ordinary tabs. The
@@ -81,7 +81,7 @@ introducing a competing agent-group interaction.
 `src/fork/inbox/InboxBack.tsx` replaces inbox branding with an accessible, fork-translated Back arrow on
 wide windows only. Both App's header slot and the inbox's actual desktop rail use the existing exit
 action. The classic shell never mounts an arrow; a phone's inbox home mounts neither arrow nor brand.
-When Agent friends is off both slots keep their upstream contents. Fork CSS alone hides the classic
+When Hide logo is off both slots keep their upstream contents. Fork CSS alone hides the classic
 sidebar brand (no App hook), removing its flex gap while keeping New workspace and Collapse sidebar.
 The footer's Open agent inbox entry and the menu remain reachable.
 
@@ -109,7 +109,7 @@ Hooks added/changed by this task (upstream files only):
 - `src/components/Markdown.tsx`: one `openPullLink` call in the link click handler (`src/fork/github/pullLinks.ts`): a
   plain click on a github.com pull request link opens its page in the Pull requests view (`GithubInbox.tsx`).
 - `src/components/InboxRail.tsx`: one import plus a one-line `ForkInboxBack` mount at the top
-  of the rail. Upstream's rail has no exit there now (its monitor button sits in the lower group), so with Agent friends on the
+  of the rail. Upstream's rail has no exit there now (its monitor button sits in the lower group), so with Hide logo on the
   fork's Back arrow is drawn there, and Navigation → Rail draws its Workspaces place there. Upstream hides App's header in
   inbox mode, so this additional mount is needed for the requested desktop exit to actually appear.
 - `src/lib/agentRoster.ts`: export the already-generic `nestRows` helper (one changed line, no

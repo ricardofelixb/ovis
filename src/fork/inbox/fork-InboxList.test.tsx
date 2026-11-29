@@ -12,7 +12,7 @@ import { SummaryReads } from "../../lib/useInboxSummaries.ts";
 let page: Page;
 beforeEach(() => {
   page = openPage();
-  page.window.localStorage.setItem("ovis:settings", '{"agentFriends":true}');
+  page.window.localStorage.setItem("ovis:settings", '{"foldSubAgents":true}');
   Object.defineProperty(page.window, "matchMedia", { configurable: true, writable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
 });
 afterEach(() => page.close());
