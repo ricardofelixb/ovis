@@ -1,5 +1,5 @@
 /* A friend fills its slot. The slot names the largest square it has in --friend-box (the 22px is for a slot that
-   names none); a slot narrower than that (a glyph) also names its width in --friend-slot, and the friend spills
+   names none); a slot narrower than that (a glyph, the header's mark) also names its width in --friend-slot, and the friend spills
    evenly into the padding and gap around it, so the text beside it stays where it was. See "Slots" below. */
 .agent-friend {
   --friend-size: var(--friend-box, 22px);
@@ -90,9 +90,10 @@
 
 /* a round or square avatar box is the friend's whole box */
 :is(.inbox-avatar-face, .droplet-mark, .palette-mark) > .agent-friend { width: 100%; height: 100%; }
-/* the header clips what leaves its line (.context): its friend stands on the line's floor with 2px of headroom for its motion */
-.context-title { --friend-box: calc(var(--context-line) - 2px); }
-.context-title > .agent-friend { align-self: flex-end; }
+/* the header clips what leaves its line (.context): its friend stands on the line's floor with 2px of headroom for its
+   motion, and keeps the 22px of width its mark's column always had, whatever the density or font size */
+.context-title { --friend-slot: 22px; --friend-box: calc(var(--context-line) - 2px); }
+.context-title > .agent-friend { align-self: flex-end; margin-block: 0; }
 
 /* a glyph beside text keeps its width and spills 3px each way into the padding and gap around it */
 .tab-strip-faces, .tab-sheet-marks, .menu-item, .row-sheet-item { --friend-box: calc(var(--friend-slot) + 2 * var(--space-px-3)); }
