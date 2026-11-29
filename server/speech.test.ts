@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { speechChunks, speechText } from "../src/lib/speech.ts";
-import { handleSpeechRequest, sizedWav, SpeechService, type SpeechEngine } from "./speech.ts";
+import { createServer } from "./index.ts";
+import { engineEnv, handleSpeechRequest, sizedWav, SpeechService, type SpeechEngine } from "./speech.ts";
 
 const post = (body: unknown) => new Request("http://ovis/api/speech", { method: "POST", body: JSON.stringify(body) });
 
@@ -48,6 +49,25 @@ describe("read aloud", () => {
     sizedWav(wav);
     expect([view.getUint32(4, true), view.getUint32(40, true)]).toEqual([136, 100]);
     expect(() => sizedWav(new ArrayBuffer(10))).toThrow("no audio");
+  });
+
+  test("the engine's model files stay in its folder even when the server inherits another Hugging Face cache", () => {
+    const env = engineEnv({ HF_HUB_CACHE: "/elsewhere/hub", HF_HOME: "/elsewhere", HF_XET_CACHE: "/elsewhere/xet", PATH: "/bin" }, "/state/pocket-tts/hf");
+    expect(Object.entries(env).filter(([key]) => key !== "PATH").every(([, value]) => value?.startsWith("/state/pocket-tts/hf"))).toBe(true);
+    expect(env["PATH"]).toBe("/bin");
+  });
+
+  test("stopping the server stops a running engine, which a SIGTERM would not", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "ovis-speech-stop-"));
+    let disposed = 0;
+    const engine: SpeechEngine = { wav: async () => new ArrayBuffer(44), dispose: async () => { disposed += 1; } };
+    const speech = new SpeechService({ stateDir, load: async () => engine });
+    const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "t", machines: false, sidecar: false, tailscaleOwner: null, speech });
+    try {
+      await speech.speak("Hi.", "alba");
+      expect(disposed).toBe(0);
+    } finally { await server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
+    expect(disposed).toBe(1);
   });
 
   test("a server that used Kokoro removes its install once, and leaves the new engine's files alone", async () => {

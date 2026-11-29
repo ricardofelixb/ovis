@@ -1022,6 +1022,7 @@ export function createServer(
     },
     stop() {
       services.runtimeMove?.stop();
+      void forkServices.speech.stop();
       accountMove?.stop();
       accountMailbox.stop();
       accountList?.stop();

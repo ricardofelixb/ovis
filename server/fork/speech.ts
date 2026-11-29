@@ -76,10 +76,16 @@ function freePort(): number {
   return port!;
 }
 
+/** The engine's environment: every Hugging Face cache lands under `home`, whatever the server inherited, so removing the folder removes it all. */
+export function engineEnv(inherited: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
+  const hub = join(home, "hub");
+  return { ...inherited, HF_HOME: home, HF_HUB_CACHE: hub, HUGGINGFACE_HUB_CACHE: hub, HF_XET_CACHE: join(home, "xet"), HF_ASSETS_CACHE: join(home, "assets") };
+}
+
 /** Runs `pocket-tts serve` and returns the child with a getter for the tail of its log (an unread stderr pipe would stall it). */
 function spawnServe(binary: string, port: number, home: string) {
   const child = Bun.spawn([binary, "serve", "--host", "127.0.0.1", "--port", String(port), "--language", LANGUAGE], {
-    stdout: "ignore", stderr: "pipe", env: { ...process.env, HF_HOME: home },
+    stdout: "ignore", stderr: "pipe", env: engineEnv(process.env, home),
   });
   let log = "";
   void (async () => { for await (const chunk of child.stderr) log = (log + new TextDecoder().decode(chunk)).slice(-300); })().catch(() => {});
@@ -151,6 +157,12 @@ export class SpeechService {
     });
     this.queue = turn.catch(() => {});
     return turn;
+  }
+
+  /** Stops the engine now, as the server shuts down: a child outlives its parent's SIGTERM. */
+  stop(): Promise<void> {
+    if (this.idle) clearTimeout(this.idle);
+    return this.unload();
   }
 
   private async unload(): Promise<void> {
