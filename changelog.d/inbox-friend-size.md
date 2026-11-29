@@ -4,5 +4,5 @@
   than a readable 11px.
 
 ### Changed
-- The Harness badge on an agent's friend no longer sits on a panel-coloured plate: the mark is
-  drawn straight on the friend, with a thin halo to keep it readable.
+- The Harness badge on an agent's friend is transparent: no panel-coloured plate, and a mark's own
+  tile or disc is dropped, so only the harness glyph sits on the friend.

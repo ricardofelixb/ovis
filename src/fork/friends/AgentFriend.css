@@ -31,9 +31,11 @@
   width: max(40%, 11px);
   aspect-ratio: 1;
   line-height: 0;
-  /* no plate behind the mark: a thin halo in the panel's colour keeps a dark glyph readable on a dark friend */
-  filter: drop-shadow(0 0 1px var(--bg-panel)) drop-shadow(0 0 1px var(--bg-panel));
 }
+/* a transparent badge: no plate, and a mark's own tile or disc is dropped so only its glyph sits on the friend
+   (Claude's glyph, cream on its tile, takes the tile's orange) */
+.agent-friend-badge :is(.agent-mark-tile, .agent-mark-disc) { display: none; }
+.agent-friend-badge .agent-mark.claude .agent-mark-glyph { fill: var(--mark-claude); }
 
 /* the mark fills the badge; the max-size keeps a list's own size for its marks (the inbox's tile) from outgrowing it */
 .agent-friend .agent-friend-badge > .agent-mark,
