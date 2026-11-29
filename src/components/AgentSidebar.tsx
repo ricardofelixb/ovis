@@ -213,11 +213,14 @@ const BACKGROUND_FOLD_KEY = "ovis:agents-background-collapsed";
 
 export const HELPERS_OPEN_KEY = "ovis:agents-helpers-open";
 
-function foldControlAbove(item: Element): HTMLButtonElement | null {
+// with Fold sub-agents on, the Helpers line is hidden by CSS and the parent's picture carries the fold control
+function foldControlAbove(item: Element, onParent: boolean): HTMLButtonElement | null {
   for (let above = item.previousElementSibling; above; above = above.previousElementSibling) {
     if (above.hasAttribute("hidden")) continue;
     if (!above.matches(".agent-helpers, .agent-named-group-label, .agent-group-label, .agent-background-label")) continue;
-    const button = above.querySelector("button");
+    const button = onParent && above.matches(".agent-helpers")
+      ? above.previousElementSibling?.querySelector<HTMLButtonElement>(".fork-helpers-face") ?? null
+      : above.querySelector("button");
     if (button?.getAttribute("aria-expanded") !== "true") return button;
   }
   return null;
@@ -434,7 +437,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     refocusPin.current = null;
     const control = sectionRef.current?.querySelector<HTMLButtonElement>(`.agent-item[data-pin-key="${CSS.escape(target.key)}"] .${target.control}`);
     const item = control?.closest("li");
-    (item?.hidden ? foldControlAbove(item) : control)?.focus({ preventScroll: true });
+    (item?.hidden ? foldControlAbove(item, settings.foldSubAgents) : control)?.focus({ preventScroll: true });
   }, [pinned]);
   const [menu, setMenu] = useState<PinMenu | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -521,8 +524,8 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     if (!inList) heldFocus.current = null;
     const focused = inList ? active : !active || active === document.body ? held : null;
     const item = focused?.closest("li") ?? null;
-    if (item?.hidden) foldControlAbove(item)?.focus({ preventScroll: true });
-  }, [foldedHelpers, groups, stateFolds]);
+    if (item?.hidden) foldControlAbove(item, settings.foldSubAgents)?.focus({ preventScroll: true });
+  }, [foldedHelpers, groups, stateFolds, settings.foldSubAgents]);
   const toggleHelpers = (key: string): void => {
     const stored = loadOpenHelpers();
     const live = new Set(machines.flatMap((machine) => machine.snapshot?.panes.map((pane) => sidebarPinKey(machine.id, pane.pane_id)) ?? []));
