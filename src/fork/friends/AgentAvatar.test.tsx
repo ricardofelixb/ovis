@@ -55,7 +55,7 @@ describe("AgentAvatar", () => {
     return page.container.innerHTML;
   };
 
-  it("draws the friend alone, with no harness logo, when Agent friends is on and the pane has one", async () => {
+  it("draws the friend, with no harness badge, when Agent friends is on and the pane has one", async () => {
     device(true, { "m1:p1": "neko" });
     const out = await draw(<AgentAvatar agent="claude" size={18} machineId="m1" paneId="p1" status="working" />);
     expect(out).toContain("agent-friend is-working");

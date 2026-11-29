@@ -23,8 +23,9 @@ export interface AgentAvatarProps {
 
 /**
  * What stands for a running agent: its friend's picture when Agent friends is on and the pane has one
- * (with the harness mark on its corner if Harness badge is on); else the agent's mark. A harness's own mark (the agent picker,
- * the settings, the usage meters) stays an AgentMark: it names a harness, not a running agent.
+ * (with the harness mark on its corner if Harness badge is on); else the agent's mark. A harness's own
+ * mark (the agent picker, the settings, the usage meters) stays an AgentMark: it names a harness, not
+ * a running agent.
  */
 export function AgentAvatar({ agent, size = 16, paneId, machineId, status }: AgentAvatarProps) {
   const friends = useFriends();
