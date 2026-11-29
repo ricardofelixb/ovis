@@ -110,18 +110,21 @@
   pointer-events: none;
 }
 .context:has(> .context-title > .agent-friend) > * { pointer-events: auto; }
-/* a header that also shows a connection or view-only line under the title: the friend stands beside both lines instead
-   of in the title's row, and the line under the title starts after it */
-.context:is(.has-connection, :has(.context-watch)):has(> .context-title > .agent-friend) {
-  position: relative;
-  justify-content: center;
-  min-height: var(--friend-box);
-  max-height: max(var(--touch-target), var(--friend-box));
-  padding-block: 0;
+/* below 769px a header that also shows a connection or view-only line stacks it under the title: the friend then stands
+   beside both lines instead of in the title's row, and the line under the title starts after it (above, they share a row) */
+@media (max-width: 768px) {
+  .context:is(.has-connection, :has(.context-watch)):has(> .context-title > .agent-friend) {
+    position: relative;
+    justify-content: center;
+    min-height: var(--friend-box);
+    max-height: max(var(--touch-target), var(--friend-box));
+    padding-block: 0;
+  }
+  .context:is(.has-connection, :has(.context-watch)):has(> .context-title > .agent-friend) > :is(.context-title, .context-sub) {
+    padding-inline-start: calc(var(--friend-slot) + var(--space-2));
+  }
+  .context:is(.has-connection, :has(.context-watch)) > .context-title > .agent-friend { position: absolute; inset: 0 auto 0 0; margin: auto 0; }
 }
-.context:is(.has-connection, :has(.context-watch)) > .context-title { padding-inline-start: calc(var(--friend-slot) + var(--space-2)); }
-.context:is(.has-connection, :has(.context-watch)) > .context-title > .agent-friend { position: absolute; inset: 0 auto 0 0; margin: auto 0; }
-.context:is(.has-connection, :has(.context-watch)) > .context-sub { padding-inline-start: calc(var(--friend-slot) + var(--space-2)); }
 .context-title > .agent-friend {
   align-self: center;
   margin-block: 0;
