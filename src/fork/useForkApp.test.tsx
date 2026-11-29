@@ -26,7 +26,7 @@ describe("useForkApp friends", () => {
       return new Response(JSON.stringify({ friends: {} }));
     }) as typeof fetch;
     function App() {
-      useForkApp({ machines: shown, allMachines: all, selectedMachine: undefined, selectedMachineId: "m1", selectedPaneId: null, snapshot: undefined, inboxShown: false, openWebPage: () => {} });
+      useForkApp({ machines: shown, allMachines: all, selectedMachine: undefined, selectedMachineId: "m1", selectedPaneId: null, snapshot: null, inboxShown: false, openWebPage: () => false });
       return null;
     }
     await page.render(<SettingsProvider><App /></SettingsProvider>);
