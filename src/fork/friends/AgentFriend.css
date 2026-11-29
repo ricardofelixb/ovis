@@ -30,10 +30,9 @@
   box-sizing: border-box;
   width: max(40%, 11px);
   aspect-ratio: 1;
-  padding: 6%;
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
   line-height: 0;
+  /* no plate behind the mark: a thin halo in the panel's colour keeps a dark glyph readable on a dark friend */
+  filter: drop-shadow(0 0 1px var(--bg-panel)) drop-shadow(0 0 1px var(--bg-panel));
 }
 
 /* the mark fills the badge; the max-size keeps a list's own size for its marks (the inbox's tile) from outgrowing it */
