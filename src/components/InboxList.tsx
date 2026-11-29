@@ -175,7 +175,7 @@ export function InboxList({ ref, machines: roster, allMachines, activity, watchi
   // Settings → Fold helpers under their agent, as the sidebar folds them; a query shows what it found, folding nothing
   const helperFolds = useForkOpenHelpers();
   const rows = forkInboxFolded(shown, settings.foldSubAgents, {
-    on: settings.foldHelpers && query === "", open: helperFolds.open,
+    on: (settings.foldHelpers || settings.foldSubAgents) && query === "", open: helperFolds.open,
     stateOf: (row) => agentGroup(inboxStatus(row, activity)), shown: (row) => wide && inboxKey(row) === current,
   }).map((row) => {
     const { machine, entry, forkTree, forkFold } = row;

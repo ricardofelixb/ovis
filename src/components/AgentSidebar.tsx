@@ -488,7 +488,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     const lines = treeLines(list.map((row) => Math.min(2, listDepths.get(row) ?? 0)));
     return new Map(list.map((row, index) => [row, lines[index]!]));
   };
-  const foldHelpers = settings.foldHelpers && !filter.active;
+  const foldHelpers = (settings.foldHelpers || settings.foldSubAgents) && !filter.active;
   const [openHelpers, setOpenHelpers] = useState(loadOpenHelpers);
   const { restDepths, restLines, helpersOf, foldedHelpers } = useMemo(() => {
     const restDepths = new Map<AgentRow, number>();

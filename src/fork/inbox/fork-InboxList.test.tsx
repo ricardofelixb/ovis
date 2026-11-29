@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 import type { Machine } from "../../../shared/machines.ts";
 import fixture from "../../../site/demo/fixtures/machines.json";
+import { HELPERS_OPEN_KEY } from "../../components/AgentSidebar.tsx";
 import { InboxList } from "../../components/InboxList.tsx";
 import { openPage, reactProps, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
+import { sidebarPinKey } from "../../lib/sidebarPins.ts";
 import type { SidebarActivity } from "../../lib/sidebarActivity.tsx";
 import { newQuestionReads } from "../../lib/useInboxQuestions.ts";
 import { SummaryReads } from "../../lib/useInboxSummaries.ts";
@@ -23,6 +25,8 @@ test.each([false, true])("a conductor arriving during keyboard focus cannot move
   const panes = machine.snapshot!.panes.slice(0, 3);
   const [helper, other, conductor] = panes;
   helper!.parent_pane_id = conductor!.pane_id;
+  // the conductor's helpers stay unfolded, so the rows show how they nest
+  page.window.localStorage.setItem(HELPERS_OPEN_KEY, JSON.stringify([sidebarPinKey(machine.id, conductor!.pane_id)]));
   const initial = otherFirst ? [other!, helper!] : [helper!, other!];
   const roster = (withConductor: boolean): Machine[] => [{ ...machine, snapshot: { ...machine.snapshot!, panes: withConductor ? [...initial, conductor!] : initial } }];
   // Within a state the inbox sorts by activity, not snapshot pane order (workspace order wins ties).
