@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { speechChunks, speechText } from "../src/lib/speech.ts";
-import { handleSpeechRequest, SpeechService, type SpeechEngine } from "./speech.ts";
+import { handleSpeechRequest, sizedWav, SpeechService, type SpeechEngine } from "./speech.ts";
 
 const post = (body: unknown) => new Request("http://ovis/api/speech", { method: "POST", body: JSON.stringify(body) });
 
@@ -38,6 +38,16 @@ describe("read aloud", () => {
     for (const body of [{ text: "", voice: "alba" }, { text: "Hi.", voice: "jarvis" }, { text: "x".repeat(1001), voice: "alba" }]) {
       expect((await handleSpeechRequest(post(body), service)).status).toBe(400);
     }
+  });
+
+  test("the engine's streamed WAV, sized 2 GB in its header, gets its real sizes", () => {
+    const wav = new ArrayBuffer(44 + 100);
+    const view = new DataView(wav);
+    view.setUint32(4, 2_000_000_036, true);
+    view.setUint32(40, 2_000_000_000, true);
+    sizedWav(wav);
+    expect([view.getUint32(4, true), view.getUint32(40, true)]).toEqual([136, 100]);
+    expect(() => sizedWav(new ArrayBuffer(10))).toThrow("no audio");
   });
 
   test("a server that used Kokoro removes its install once, and leaves the new engine's files alone", async () => {

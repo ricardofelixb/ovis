@@ -35,7 +35,7 @@ export interface SpeechEngine {
 }
 
 /** The server streams its WAV with placeholder sizes (2 GB) in the header; write the real ones so any decoder accepts it. */
-function sizedWav(wav: ArrayBuffer): ArrayBuffer {
+export function sizedWav(wav: ArrayBuffer): ArrayBuffer {
   if (wav.byteLength < 44) throw new Error("the speech engine answered with no audio");
   const view = new DataView(wav);
   view.setUint32(4, wav.byteLength - 8, true);
@@ -73,7 +73,17 @@ function freePort(): number {
   const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
   const { port } = probe;
   void probe.stop(true);
-  return port as number;
+  return port!;
+}
+
+/** Runs `pocket-tts serve` and returns the child with a getter for the tail of its log (an unread stderr pipe would stall it). */
+function spawnServe(binary: string, port: number, home: string) {
+  const child = Bun.spawn([binary, "serve", "--host", "127.0.0.1", "--port", String(port), "--language", LANGUAGE], {
+    stdout: "ignore", stderr: "pipe", env: { ...process.env, HF_HOME: home },
+  });
+  let log = "";
+  void (async () => { for await (const chunk of child.stderr) log = (log + new TextDecoder().decode(chunk)).slice(-300); })().catch(() => {});
+  return { child, log: () => log.trim() };
 }
 
 /** Installs Pocket TTS under `dir` on first use, starts `pocket-tts serve` and waits until it answers. */
@@ -81,17 +91,15 @@ async function startPocket(dir: string): Promise<SpeechEngine> {
   const binary = await installBinary(dir);
   const port = freePort();
   const base = `http://127.0.0.1:${port}`;
-  const child = Bun.spawn([binary, "serve", "--host", "127.0.0.1", "--port", String(port), "--language", LANGUAGE], {
-    stdout: "ignore", stderr: "pipe", env: { ...process.env, HF_HOME: join(dir, "hf") },
-  });
-  const stop = async () => { child.kill(); await child.exited; };
+  const { child, log } = spawnServe(binary, port, join(dir, "hf"));
   // an orphaned engine would hold its port and memory after this server dies
-  process.once("exit", () => child.kill());
+  const killOnExit = () => child.kill();
+  process.once("exit", killOnExit);
+  const stop = async () => { process.off("exit", killOnExit); child.kill(); await child.exited; };
   const deadline = Date.now() + START_TIMEOUT_MS;
-  for (;;) {
-    if (child.exitCode !== null) throw new Error(`Pocket TTS stopped while starting: ${(await new Response(child.stderr).text()).trim().slice(-300)}`);
-    if (await fetch(`${base}/`).then((response) => response.ok, () => false)) break;
-    if (Date.now() > deadline) { await stop(); throw new Error("Pocket TTS did not start in time"); }
+  while (!await fetch(`${base}/`).then((response) => response.ok, () => false)) {
+    const failure = child.exitCode !== null ? `stopped while starting: ${log()}` : Date.now() > deadline ? "did not start in time" : null;
+    if (failure) { await stop(); throw new Error(`Pocket TTS ${failure}`); }
     await Bun.sleep(500);
   }
   return {
