@@ -35,6 +35,7 @@
 /* a transparent badge: no plate, and a mark's own tile or disc is dropped so only its glyph sits on the friend
    (Claude's glyph, cream on its tile, takes the tile's orange) */
 .agent-friend-badge :is(.agent-mark-tile, .agent-mark-disc) { display: none; }
+.agent-friend-badge .agent-mark.omp svg > rect { display: none; }
 .agent-friend-badge .agent-mark.claude .agent-mark-glyph { fill: var(--mark-claude); }
 
 /* the mark fills the badge; the max-size keeps a list's own size for its marks (the inbox's tile) from outgrowing it */
