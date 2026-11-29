@@ -53,7 +53,8 @@
 
 .is-offline .agent-friend { opacity: 0.45; filter: grayscale(1); animation: none; }
 
-/* The motion stays within the box (percentages are of the friend's own size): a slot that clips, such as a tab, keeps it whole. */
+/* The motion stays within the box (percentages are of the friend's own size): a slot that clips, such as a tab, keeps it whole.
+   The wave lifts the friend by what its tilt lowers a bottom corner (half the width times sin 4deg), so the badge stays in. */
 @keyframes friend-bounce {
   0%, 100% { transform: translateY(0) scale(1, 1); }
   45% { transform: translateY(-4%) scale(0.96, 1); }
@@ -67,8 +68,8 @@
 
 @keyframes friend-wave {
   0%, 60%, 100% { transform: rotate(0); }
-  15%, 45% { transform: rotate(-6deg); }
-  30% { transform: rotate(6deg); }
+  15%, 45% { transform: translateY(-3.5%) rotate(-4deg); }
+  30% { transform: translateY(-3.5%) rotate(4deg); }
 }
 
 @keyframes friend-wobble {
