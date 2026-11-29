@@ -47,3 +47,17 @@ test.each([false, true])("a conductor arriving during keyboard focus cannot move
   expect(order()).toEqual((otherFirst ? [other!, conductor!, helper!] : [conductor!, helper!, other!]).map((pane) => pane.pane_id));
   expect(page.container.querySelectorAll("li[data-depth]")).toHaveLength(1);
 });
+
+test("Fold sub-agents folds a helper under its agent without Settings → Fold helpers", async () => {
+  const machine = structuredClone(fixture.machines)[0] as Machine;
+  const [helper, conductor] = machine.snapshot!.panes.slice(0, 2);
+  helper!.parent_pane_id = conductor!.pane_id;
+  const roster: Machine[] = [{ ...machine, snapshot: { ...machine.snapshot!, panes: [helper!, conductor!] } }];
+  const activity: SidebarActivity = { seqs: () => new Map(), status: () => "working" };
+  const focus = { opening: 1, taken: { current: 1 } };
+  await page.render(<SettingsProvider><InboxList machines={roster} activity={activity} watching={false} wide filter="all" onFilter={() => {}}
+    query="" onQuery={() => {}} scroll={{ current: 0 }} focus={focus} onOpen={() => {}} onNew={() => {}}
+    questionReads={newQuestionReads(() => () => {})} summaryReads={new SummaryReads(() => new Promise(() => {}), () => () => {})} /></SettingsProvider>);
+  expect([...page.container.querySelectorAll("li[data-pane]")].map((node) => node.getAttribute("data-pane"))).toEqual([conductor!.pane_id]);
+  expect(page.container.querySelectorAll(".fork-helpers-face")).toHaveLength(1);
+});
