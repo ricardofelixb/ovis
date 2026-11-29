@@ -92,24 +92,42 @@
 
 /* a round or square avatar box is the friend's whole box */
 :is(.inbox-avatar-face, .droplet-mark, .palette-mark) > .agent-friend { width: 100%; height: 100%; }
-/* The header's friend fills the bar's height, as far as the room beside it allows: it keeps the 22px column its mark
-   always had, so the title stays put, and spills into the gap on each side, 2px short of what is beside it (the box is
-   the column plus both spills, or the bar's inside if that is lower). The header clips what leaves its line (.context),
-   so its line grows to the friend (every rule that reads --context-line follows) and its start to the left spill, the
-   margin giving back the room the padding takes. A header that also shows a connection or a view-only line under the
-   title has no room for that: its friend keeps the line's height. Its motion stays in the picture's own margin. */
+/* The header's friend fills the bar's inside, keeping the title where it was. It keeps the 22px column its mark always had
+   and ends 2px before the title (the gap less 2px); the rest of its width reaches back over the room before the title, where
+   the button ahead of it has only padding beyond its glyph, so the friend lets clicks through to it. The header clips what
+   leaves its line (.context), so that grows to the friend (every rule that reads --context-line follows) and, with its
+   margin giving back the room, to the friend's reach. Its motion stays in the picture's own margin. */
 .context {
   --friend-slot: 22px;
-  --friend-box: min(calc(var(--header-h) - var(--hairline)), calc(var(--friend-slot) + 2 * (var(--space-2) - 2px)));
-  --friend-spill: max(0px, calc((var(--friend-box) - var(--friend-slot)) / 2));
+  --friend-box: calc(var(--header-h) - var(--hairline));
+  --friend-end: calc(var(--space-2) - 2px);
+  --friend-reach: max(0px, calc(var(--friend-box) - var(--friend-slot) - var(--friend-end)));
 }
-.context:is(.has-connection, :has(.context-watch)) { --friend-box: calc(var(--fs-lg) * var(--lh-base) - 2px); }
 .context:has(> .context-title > .agent-friend) {
   --context-line: max(calc(var(--fs-lg) * var(--lh-base)), var(--friend-box));
-  margin-inline-start: calc(-1 * var(--friend-spill));
-  padding-inline-start: var(--friend-spill);
+  margin-inline-start: calc(-1 * var(--friend-reach));
+  padding-inline-start: var(--friend-reach);
+  pointer-events: none;
 }
-.context-title > .agent-friend { align-self: center; margin-block: 0; }
+.context:has(> .context-title > .agent-friend) > * { pointer-events: auto; }
+/* a header that also shows a connection or view-only line under the title: the friend stands beside both lines instead
+   of in the title's row, and the line under the title starts after it */
+.context:is(.has-connection, :has(.context-watch)):has(> .context-title > .agent-friend) {
+  position: relative;
+  justify-content: center;
+  min-height: var(--friend-box);
+  max-height: max(var(--touch-target), var(--friend-box));
+  padding-block: 0;
+}
+.context:is(.has-connection, :has(.context-watch)) > .context-title { padding-inline-start: calc(var(--friend-slot) + var(--space-2)); }
+.context:is(.has-connection, :has(.context-watch)) > .context-title > .agent-friend { position: absolute; inset: 0 auto 0 0; margin: auto 0; }
+.context:is(.has-connection, :has(.context-watch)) > .context-sub { padding-inline-start: calc(var(--friend-slot) + var(--space-2)); }
+.context-title > .agent-friend {
+  align-self: center;
+  margin-block: 0;
+  margin-inline: calc(-1 * var(--friend-reach)) calc(var(--friend-slot) - var(--friend-box) + var(--friend-reach));
+  pointer-events: none;
+}
 
 /* a glyph beside text keeps its width and spills 3px each way into the padding and gap around it */
 .tab-strip-faces, .tab-sheet-marks, .menu-item, .row-sheet-item { --friend-box: calc(var(--friend-slot) + 2 * var(--space-px-3)); }
