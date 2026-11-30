@@ -1,4 +1,4 @@
-import { memo, useState, type CSSProperties } from "react";
+import { memo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import type { BoardAgent } from "./layout.ts";
 import { boardFrames } from "./layout.ts";
@@ -25,19 +25,41 @@ export const OfficeRoom = memo(function OfficeRoom({ width, height, minute, ...o
   </svg>;
 });
 
+/** how far each key that scrolls a list moves the open board's lines: the board keeps the focus, its panel scrolls */
+function boardScroll(panel: HTMLElement, key: string): number | null {
+  const page = panel.clientHeight * 0.875;
+  switch (key) {
+    case "ArrowDown": return panel.scrollTop + 40;
+    case "ArrowUp": return panel.scrollTop - 40;
+    case "PageDown": return panel.scrollTop + page;
+    case "PageUp": return panel.scrollTop - page;
+    case "End": return panel.scrollHeight;
+    case "Home": return 0;
+    default: return null;
+  }
+}
+
 /**
  * main.js's wallBoard(): an amber dot-matrix strip under the windows, cycling through who finished and when, red
  * while someone needs you. Its 250 ms frames are one column of lines that office.css steps through. A tap or a key opens
- * its lines whole under it, as its tooltip and label give them, scrolling what the office has no room for.
+ * its lines whole under it, as its tooltip and label give them, scrolling what the office has no room for, by the
+ * wheel, a finger or the arrow, Page, Home and End keys.
  */
 export function OfficeBoard({ width, room, office, agents, load, now }: { width: number; room: number; office: number; agents: readonly BoardAgent[]; load: number; now: number }) {
   const [open, setOpen] = useState(false);
+  const full = useRef<HTMLSpanElement>(null);
   const B = sceneLayout(width, room, room).board;
   if (B === null) return null;
   const { needs, frames, still, lines } = boardFrames(agents, load, B.w - 8, now);
   if (frames.length === 0) return null;
   return <button type="button" className="fork-office-board" data-needs={needs ? "true" : undefined} aria-label={lines.join(" · ")} title={lines.join("\n")}
-    aria-expanded={open} onClick={() => setOpen(!open)} onBlur={() => setOpen(false)} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
+    aria-expanded={open} onClick={() => setOpen(!open)} onBlur={() => setOpen(false)} onKeyDown={(event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+      const top = full.current ? boardScroll(full.current, event.key) : null;
+      if (top === null || !full.current) return;
+      event.preventDefault();
+      full.current.scrollTop = top;
+    }}
     style={{ left: B.x, top: B.y, width: B.w, height: B.h, "--office-frames": frames.length } as CSSProperties}>
     <svg width={B.w + 4} height={B.h + 8} viewBox={`${-2} ${-6} ${B.w + 4} ${B.h + 8}`} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
       <rect x={-2} y={-2} width={B.w + 4} height={B.h + 4} fill="#0a0c1a" />
@@ -52,7 +74,7 @@ export function OfficeBoard({ width, room, office, agents, load, now }: { width:
       <span className="fork-office-board-frames">{frames.map((frame, i) => <span key={i}>{frame}</span>)}</span>
       <span className="fork-office-board-still">{still}</span>
     </span>
-    {open && <span className="fork-office-board-full" aria-hidden="true" style={{ maxHeight: Math.max(24, office - (B.y + B.h + 4) - 4), background: "#14110c", borderColor: needs ? "#5a2234" : "#3a2f1c", color: needs ? "#f38ba8" : "#f9b84a" }}>
+    {open && <span ref={full} className="fork-office-board-full" aria-hidden="true" style={{ maxHeight: Math.max(24, office - (B.y + B.h + 4) - 4), background: "#14110c", borderColor: needs ? "#5a2234" : "#3a2f1c", color: needs ? "#f38ba8" : "#f9b84a" }}>
       {lines.map((line, i) => <span key={i}>{line}</span>)}
     </span>}
   </button>;

@@ -112,19 +112,23 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
         await page.keyboard.press("Enter");
         const whole = await board.evaluate((node) => [node.getAttribute("aria-label"), [...node.querySelectorAll(".fork-office-board-full > span")].map((line) => line.textContent).join(" · ")]);
         assert.ok(whole[0] && whole[0] === whole[1], `${label}: Enter opens the board's lines whole: ${JSON.stringify(whole)}`);
-        // however many lines, the open panel stays inside the office and scrolls the rest
-        const fit = await page.evaluate(() => {
+        // however many lines, the open panel stays inside the office and the keys that scroll a list scroll it
+        const end = await page.evaluate(() => {
           const panel = document.querySelector<HTMLElement>(".fork-office-board-full")!;
           for (let i = 0; i < 40; i++) panel.append(Object.assign(document.createElement("span"), { textContent: `! INVESTIGATE AUTHENTICATION FAILURE ${i} NEEDS YOU` }));
           const room = panel.closest(".fork-office")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
-          const end = panel.scrollHeight - panel.clientHeight;
-          panel.scrollTop = end;
-          const result = { inside: box.bottom <= room.bottom, scrolls: end > 0 && panel.scrollTop === end };
-          panel.replaceChildren(...[...panel.children].slice(0, -40));
-          panel.scrollTop = 0;
-          return result;
+          return box.bottom <= room.bottom ? panel.scrollHeight - panel.clientHeight : -1;
         });
-        assert.deepEqual(fit, { inside: true, scrolls: true }, `${label}: the open board stays inside the office and scrolls`);
+        assert.ok(end > 0, `${label}: the open board stays inside the office with lines to scroll`);
+        const scrolled = [];
+        for (const key of ["ArrowDown", "PageDown", "End", "ArrowUp", "Home"]) {
+          await page.keyboard.press(key);
+          scrolled.push(await page.evaluate(() => Math.round(document.querySelector<HTMLElement>(".fork-office-board-full")!.scrollTop)));
+        }
+        assert.ok(scrolled[0]! > 0 && scrolled[1]! > scrolled[0]! && scrolled[2] === end && scrolled[3]! < end && scrolled[4] === 0,
+          `${label}: Arrow, Page, End and Home keys scroll the open board: ${JSON.stringify({ scrolled, end })}`);
+        assert.equal(await board.getAttribute("aria-expanded"), "true", `${label}: scrolling keeps the board open`);
+        await page.evaluate(() => { const panel = document.querySelector<HTMLElement>(".fork-office-board-full")!; panel.replaceChildren(...[...panel.children].slice(0, -40)); });
         if (evidence) await office.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-board-open.png`) });
         await page.keyboard.press("Escape");
         await page.emulateMedia({ reducedMotion: "no-preference" });

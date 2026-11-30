@@ -22,7 +22,7 @@ const descriptors = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
   page = openPage();
-  for (const [key, value] of Object.entries({ HTMLElement: page.window.HTMLElement, Element: page.window.Element, Node: page.window.Node, Event: page.window.Event, CustomEvent: page.window.CustomEvent, ResizeObserver: page.window.ResizeObserver, localStorage: page.window.localStorage })) {
+  for (const [key, value] of Object.entries({ HTMLElement: page.window.HTMLElement, Element: page.window.Element, Node: page.window.Node, Event: page.window.Event, KeyboardEvent: page.window.KeyboardEvent, CustomEvent: page.window.CustomEvent, ResizeObserver: page.window.ResizeObserver, localStorage: page.window.localStorage })) {
     descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
@@ -159,6 +159,16 @@ describe("the office's layout and board", () => {
     const full = all(".fork-office-board-full")[0]!;
     // the panel opens 4px under the board, 1px border on each side
     expect(B.y + B.h + 4 + parseFloat(full.style.maxHeight)).toBeLessThanOrEqual(office - 4);
+  });
+
+  it("scrolls the open board's lines from the board's own keys, keeping it open", async () => {
+    const blocked = Array.from({ length: 6 }, (_, i) => ({ name: `Investigate authentication failure ${i + 1}`, status: "blocked" }));
+    await page.render(<OfficeBoard width={250} room={OFFICE_HEIGHT} office={HORIZON + 48} agents={blocked} load={0} now={0} />);
+    const board = all("button.fork-office-board")[0]!;
+    await act(async () => { board.click(); });
+    const full = all(".fork-office-board-full")[0]!;
+    const key = (name: string) => { const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }); board.dispatchEvent(event); return event.defaultPrevented; };
+    expect([key("ArrowDown"), full.scrollTop, key("Home"), full.scrollTop, key("Tab"), board.getAttribute("aria-expanded")]).toEqual([true, 40, true, 0, false, "true"]);
   });
 
   it("follows the local clock from dawn to day, dusk and night", () => {
