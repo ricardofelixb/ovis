@@ -163,25 +163,36 @@ describe("an agent reading its reply aloud", () => {
     expect(label("w1C:p1")).not.toContain("Speaking");
   });
 
-  it("shows them at a sub-agent's small pet when the sub-agent speaks", async () => {
+  it("shows a speaking sub-agent's waves above the neighboring pet", async () => {
     const team: Machine[] = structuredClone(machines);
     const lead = team[0]!.snapshot!.panes.find((pane) => pane.pane_id === "w1C:p1")!;
-    team[0]!.snapshot!.panes.push({ ...structuredClone(lead), pane_id: "w1C:s1", parent_pane_id: lead.pane_id });
+    for (const pane_id of ["w1C:s1", "w1C:s2"]) {
+      team[0]!.snapshot!.panes.push({ ...structuredClone(lead), pane_id, parent_pane_id: lead.pane_id });
+    }
+    const style = document.createElement("style");
+    style.textContent = await Bun.file(new URL("./office.css", import.meta.url)).text();
+    document.head.append(style);
     await draw({ agentsView: "office" }, () => {}, team);
     await act(async () => { queueSpeech("local:w1C:s1", "w1C:s1:1", "Hello there.", "alba"); });
     await startReply();
     const desk = all('.fork-office-desk[data-pane="w1C:p1"]')[0]!;
     expect([desk.querySelectorAll(".fork-office-intern .office-wave").length, waves("w1C:p1")]).toEqual([2, 0]);
-    const intern = desk.querySelector(".fork-office-intern")!;
-    expect(intern.getAttribute("aria-label")).toContain("Speaking");
+    const [intern, neighbor] = desk.querySelectorAll(".fork-office-intern");
+    expect(intern!.getAttribute("aria-label")).toContain("Speaking");
+    expect(neighbor!.querySelectorAll(".office-wave")).toHaveLength(0);
+    // The stacking priority needs to be on the seat, not the animated layer inside it.
+    const seatLayer = (seat: Element) => Number(getComputedStyle(seat).zIndex) || 0;
+    expect(seatLayer(intern!)).toBeGreaterThan(seatLayer(neighbor!));
     // On a 1x screen, crisp SVG edges can round a subpixel bar away.
-    const pet = intern.querySelector<HTMLElement>(".office-pet")!;
+    const pet = intern!.querySelector<HTMLElement>(".office-pet")!;
     const svg = pet.querySelector(".office-wave svg")!;
     const [, , width, height] = svg.getAttribute("viewBox")!.split(" ").map(Number);
     const pixelsPerUnit = Math.min(parseFloat(pet.style.width) / width!, parseFloat(pet.style.height) / height!);
     const bars = [...pet.querySelectorAll(".office-wave rect")];
     expect(bars).toHaveLength(4);
     for (const bar of bars) expect(Number(bar.getAttribute("width")) * pixelsPerUnit).toBeGreaterThanOrEqual(1);
+    await act(async () => { toggleSpeechPause(); });
+    expect(seatLayer(intern!)).toBe(seatLayer(neighbor!));
   });
 });
 
