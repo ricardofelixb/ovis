@@ -24,10 +24,11 @@ agent face (inbox, sidebar, tabs, droplet) is the whole harness pet in its mood,
 `pets/*.svg` on their dark plate and with no Harness badge (`PetFace.tsx`, `AgentFace`); push alerts keep their harness icons (pets there would need server work). Helper bots
 are left out: Ovis does not know a pane's shell jobs. Credit: THIRD_PARTY_NOTICES.md "Pixel HQ office".
 While Speak replies reads an agent's reply, its pet shows Pixel HQ's alarm bars beside its head and
-its desk label says Speaking. This includes sub-agents. `useSpeaking` in `src/fork/voice/speech.ts`
-checks for active playback, so loading or paused replies show no bars. The inner and outer bars
-pulse half a lap apart on an 800 ms opacity loop and stay still under reduced motion. Tapped replies
-do not light up a pet because their IDs name a pane but not its PC.
+its desk label says Speaking. A speaking sub-agent's seat paints above its neighbors so they don't
+hide the bars. `useSpeaking` in `src/fork/voice/speech.ts` checks for active playback, so loading or
+paused replies show no bars. The inner and outer bars pulse half a lap apart on an 800 ms opacity
+loop and stay still under reduced motion. Tapped replies do not light up a pet because their IDs
+name a pane but not its PC.
 Upstream hooks: `src/components/AgentSidebar.tsx` the list body wrapped in `<ForkAgentsOffice>` and
 `AgentFace` for a row without a friend; `src/components/Droplet.tsx` `AgentFace` for the mark;
 `src/components/Sidebar.tsx` `forkWorktreeMark` given `agentsView !== "default"`;

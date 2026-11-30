@@ -111,7 +111,7 @@ export function OfficeDesk({ plan, at, species, mood, done, plate, name, branch,
 function InternSeat({ intern, online, height, left, top }: { intern: Intern; online: boolean; height: number; left: number; top: number }) {
   const press = usePress({ onMenu: intern.onMenu });
   const t = useT(), speaking = useSpeaking(intern.key), label = speaking ? `${intern.label} · ${t("Speaking")}` : intern.label;
-  return <button ref={press.ref} type="button" className={`fork-office-intern${press.lifted ? " is-lifted" : ""}`} disabled={!online} aria-current={intern.selected ? "true" : undefined}
+  return <button ref={press.ref} type="button" className={`fork-office-intern${press.lifted ? " is-lifted" : ""}${speaking ? " is-speaking" : ""}`} disabled={!online} aria-current={intern.selected ? "true" : undefined}
     aria-label={label} title={label} style={{ left, top }} onClick={intern.onSelect} {...press.handlers}>
     <Pet species={intern.species} mood={intern.mood} height={height} speaking={speaking} />
   </button>;
