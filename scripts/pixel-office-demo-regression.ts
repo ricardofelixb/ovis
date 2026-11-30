@@ -115,6 +115,11 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
         await page.emulateMedia({ reducedMotion: "reduce" });
         const quiet = await page.locator(".fork-office-board").evaluate((node) => [getComputedStyle(node.querySelector(".fork-office-board-frames")!).display, node.querySelector(".fork-office-board-still")!.textContent]);
         assert.equal(quiet[0], "none", `${label}: reduced motion holds the board still`);
+        // and every pet still, at its desk and as the tab's avatar (a working pet's claws and bob move otherwise)
+        const pets = await page.evaluate(() => [...document.querySelectorAll(".office-pet :is(.office-move, .office-blink)")]
+          .map((node) => [node.closest(".agent-friend.is-pet") !== null, getComputedStyle(node).animationName]));
+        assert.ok(pets.some(([avatar]) => avatar), `${label}: a tab's avatar pet has moving parts to hold still`);
+        assert.deepEqual([...new Set(pets.map(([, name]) => name))], ["none"], `${label}: reduced motion holds every pet still`);
         assert.ok((quiet[1] ?? "").length > 0, `${label}: on one line that fits`);
         // its lines whole, from a key, still
         const board = page.locator("button.fork-office-board");
