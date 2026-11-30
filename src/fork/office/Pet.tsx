@@ -98,10 +98,11 @@ const WIDTH = ROOM + 250;
 const HEIGHT = 240;
 
 /**
- * The square of the pet's own art that its head fills, [x, y] of a 220-unit square: 10 units a pixel in a tab's 22px slot, with the
- * body's edges on whole pixels. The claws, lanyard badge and the helmet's wings, which the square cuts, stay at the desk.
+ * Pixel HQ's avatar of a pet (pets/*.svg): the whole pet, its claws, legs and lanyard badge, without the desk's props beside it
+ * or the svgs' dark plate. Their 296 by 280 frame, made a 275-unit square about the body: 12.5 units a pixel in a 22px slot,
+ * with the body's edges on whole pixels (office.css).
  */
-const FACE_AT: Record<Species, readonly [number, number]> = { herald: [15, -10], crab: [15, -10], bot: [15, -10], penguin: [15, 2], arch: [8, -2], sheep: [15, -10] };
+const AVATAR = "-12.5 -25 275 275";
 
 const boxes = (list: readonly Box[]): ReactNode => list.map(([x, y, w, h, fill], i) => <rect key={i} x={x} y={y} width={w} height={h} fill={fill} />);
 /** duck.js's .loop("top"): moved between two offsets from where it is drawn */
@@ -112,10 +113,11 @@ const Blink = ({ from, to, ms, children }: { from: number; to: number; ms: numbe
   <g className="office-blink" style={{ "--office-from": from, "--office-to": to, "--office-period": `${ms}ms` } as CSSProperties}>{children}</g>;
 
 /**
- * One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). As a `face` it is
- * its head alone, as drawn at the desk but without its claws, badge, legs or props, in a square that fills its slot (PetFace.tsx).
+ * One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). As an `avatar` it is
+ * the pet alone, framed as Pixel HQ's pets/*.svg, in a square that fills its slot (PetFace.tsx): only the laptop of the
+ * desk's props, in front of it, is in that frame.
  */
-export function Pet({ species, mood, height, face = false, pace = 1 }: { species: Species; mood: Mood; height?: number; face?: boolean; pace?: number }) {
+export function Pet({ species, mood, height, avatar = false, pace = 1 }: { species: Species; mood: Mood; height?: number; avatar?: boolean; pace?: number }) {
   const sp = SPECIES[species];
   // duck.js's `pace`, 1 to 2: typing speeds up with every sub-agent at the desk
   const fast = (ms: number): number => Math.round(ms / Math.max(1, Math.min(2, pace)));
@@ -187,12 +189,9 @@ export function Pet({ species, mood, height, face = false, pace = 1 }: { species
       : <g key={i}>{boxes([[x, 200, sp.legW ?? 22, 40, SHADE]])}</g>);
 
   const bob = cheer ? { from: 0, to: -18, ms: 300 } : typing ? { from: 0, to: 3, ms: fast(480) } : { from: 0, to: 7, ms: 1200 };
-  if (face) return <svg className="office-pet" data-species={species} data-mood={mood} viewBox={`${FACE_AT[species][0]} ${FACE_AT[species][1]} 220 220`} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
-    {body}{crown}{eyes}
-  </svg>;
-  const size = { viewBox: `${-ROOM} 0 ${WIDTH} ${HEIGHT}`, width: Math.round(((height ?? HEIGHT) * WIDTH) / HEIGHT), height };
+  const size = avatar ? { viewBox: AVATAR } : { viewBox: `${-ROOM} 0 ${WIDTH} ${HEIGHT}`, width: Math.round(((height ?? HEIGHT) * WIDTH) / HEIGHT), height };
   return <svg className="office-pet" data-species={species} data-mood={mood} {...size} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
     {legs}
-    <Move {...bob}>{claws}{body}{helmet}{eyes}{badge}{props}</Move>
+    <Move {...bob}>{claws}{body}{helmet}{eyes}{badge}{avatar && !typing ? null : props}</Move>
   </svg>;
 }
