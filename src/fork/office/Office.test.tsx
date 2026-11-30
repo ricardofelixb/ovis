@@ -12,6 +12,7 @@ import { ForkInboxAvatar } from "../inbox/InboxAvatar.tsx";
 import { TabFriends } from "../friends/TabFriends.tsx";
 import { boardFrames, deskPlan } from "./layout.ts";
 import { phaseOf } from "./scene.ts";
+import { seatRows } from "./Office.tsx";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -106,6 +107,12 @@ describe("the pixel office", () => {
 });
 
 describe("the office's layout and board", () => {
+  it("still gives a desk to panes whose parents point at each other", () => {
+    const row = (pane_id: string, parent_pane_id: string) => ({ machine: { id: "local" }, entry: { pane: { pane_id, parent_pane_id } } });
+    const seats = seatRows([row("a", "b"), row("b", "a")]);
+    expect(seats.map(({ lead, interns }) => [lead.entry.pane.pane_id, interns.length])).toEqual([["a", 1]]);
+  });
+
   it("shrinks the desks until they all fit, then grows the floor", () => {
     expect([deskPlan(268, 3, true).scale, deskPlan(268, 3, true).cols]).toEqual([1, 2]);
     expect(deskPlan(268, 12, true).scale).toBeLessThan(1);

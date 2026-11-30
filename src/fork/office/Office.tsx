@@ -28,21 +28,29 @@ interface OfficeProps {
   children: ReactNode;
 }
 
-const keyOf = ({ machine, entry }: AgentRow): string => sidebarPinKey(machine.id, entry.pane.pane_id);
-const parentKey = ({ machine, entry }: AgentRow): string | undefined => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id);
+interface Seated { machine: { id: string }; entry: { pane: { pane_id: string; parent_pane_id?: string } } }
+const keyOf = ({ machine, entry }: Seated): string => sidebarPinKey(machine.id, entry.pane.pane_id);
+const parentKey = ({ machine, entry }: Seated): string | undefined => entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(machine.id, entry.pane.parent_pane_id);
 
-/** Each agent's desk and its interns: a sub-agent (a pane its agent's pane started) sits at the front of its top agent's desk. */
-export function seatRows(rows: readonly AgentRow[]): { lead: AgentRow; interns: AgentRow[] }[] {
+/**
+ * Each agent's desk and its interns: a sub-agent (a pane its agent's pane started) sits at the front of its top agent's
+ * desk. Panes whose parents loop take the first of them as their desk's agent.
+ */
+export function seatRows<Row extends Seated>(rows: readonly Row[]): { lead: Row; interns: Row[] }[] {
   const byKey = new Map(rows.map((row) => [keyOf(row), row]));
-  const topOf = (row: AgentRow): AgentRow => {
-    const seen = new Set<AgentRow>();
+  const topOf = (row: Row): Row => {
+    const seen = new Set<Row>();
     let up = row;
     for (let next = byKey.get(parentKey(up) ?? ""); next !== undefined && !seen.has(next); next = byKey.get(parentKey(up) ?? "")) { seen.add(up); up = next; }
     return up;
   };
-  const desks = new Map<AgentRow, AgentRow[]>();
-  for (const row of rows) { const top = topOf(row); if (top === row) desks.set(row, desks.get(row) ?? []); }
-  for (const row of rows) { const top = topOf(row); if (top !== row) desks.get(top)!.push(row); }
+  const tops = new Map(rows.map((row) => [row, topOf(row)]));
+  const desks = new Map<Row, Row[]>(rows.filter((row) => tops.get(row) === row).map((row) => [row, []]));
+  for (const row of rows) {
+    if (desks.has(row)) continue;
+    const interns = desks.get(tops.get(row)!);
+    if (interns === undefined) desks.set(row, []); else interns.push(row);
+  }
   return [...desks].map(([lead, interns]) => ({ lead, interns }));
 }
 
