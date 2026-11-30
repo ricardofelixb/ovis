@@ -104,7 +104,7 @@ export function ForkAgentsOffice({ rows, machines, title, status, selected, onSe
   return <div ref={measure} className="fork-office" role="group" aria-label={t("Pixel office")} style={{ ...ROOM_COLORS, height } as CSSProperties}>
     <OfficeRoom width={width} height={height} minute={minute} room={OFFICE_HEIGHT} needYou={needYou} load={load}
       shipped={board.filter((agent) => agent.status === "done").length} needYouWord={t("Needs you").toUpperCase()} />
-    <OfficeBoard width={width} room={OFFICE_HEIGHT} agents={board} load={load} now={minute} />
+    <OfficeBoard width={width} room={OFFICE_HEIGHT} office={height} agents={board} load={load} now={minute} />
     {desks.length === 0
       ? <p className="fork-office-empty" style={{ top: HORIZON + 12 }}>{t("No agents in this workspace")}</p>
       : <ul className="fork-office-floor">

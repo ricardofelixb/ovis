@@ -11,10 +11,10 @@ import { ForkPage } from "../settings/SettingsRows.tsx";
 import { ForkInboxAvatar } from "../inbox/InboxAvatar.tsx";
 import { TabFriends } from "../friends/TabFriends.tsx";
 import { boardFrames, deskPlan } from "./layout.ts";
-import { phaseOf } from "./scene.ts";
+import { phaseOf, sceneLayout } from "./scene.ts";
 import { seatRows } from "./Office.tsx";
 import { OfficeBoard } from "./Room.tsx";
-import { OFFICE_HEIGHT } from "./layout.ts";
+import { HORIZON, OFFICE_HEIGHT } from "./layout.ts";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -143,11 +143,22 @@ describe("the office's layout and board", () => {
 
   it("gives the board's whole lines to a tap, a key or a screen reader, without motion", async () => {
     const now = Date.UTC(2026, 10, 30, 12);
-    await page.render(<OfficeBoard width={250} room={OFFICE_HEIGHT} agents={[{ name: "Investigate the authentication failure", status: "blocked" }]} load={0} now={now} />);
+    await page.render(<OfficeBoard width={250} room={OFFICE_HEIGHT} office={OFFICE_HEIGHT} agents={[{ name: "Investigate the authentication failure", status: "blocked" }]} load={0} now={now} />);
     const board = all("button.fork-office-board")[0]!;
     expect([board.getAttribute("aria-label"), board.title, board.getAttribute("aria-expanded")]).toEqual(["! INVESTIGATE THE AUTHENTICATION FAILURE NEEDS YOU", "! INVESTIGATE THE AUTHENTICATION FAILURE NEEDS YOU", "false"]);
     await act(async () => { board.click(); });
     expect([board.getAttribute("aria-expanded"), all(".fork-office-board-full")[0]?.textContent]).toEqual(["true", "! INVESTIGATE THE AUTHENTICATION FAILURE NEEDS YOU"]);
+  });
+
+  it("keeps the board's open lines inside the office, scrolling the rest", async () => {
+    const blocked = Array.from({ length: 6 }, (_, i) => ({ name: `Investigate authentication failure ${i + 1}`, status: "blocked" }));
+    const office = HORIZON + 48;
+    await page.render(<OfficeBoard width={250} room={OFFICE_HEIGHT} office={office} agents={blocked} load={0} now={0} />);
+    await act(async () => { all("button.fork-office-board")[0]!.click(); });
+    const B = sceneLayout(250, OFFICE_HEIGHT, OFFICE_HEIGHT).board!;
+    const full = all(".fork-office-board-full")[0]!;
+    // the panel opens 4px under the board, 1px border on each side
+    expect(B.y + B.h + 4 + parseFloat(full.style.maxHeight)).toBeLessThanOrEqual(office - 4);
   });
 
   it("follows the local clock from dawn to day, dusk and night", () => {

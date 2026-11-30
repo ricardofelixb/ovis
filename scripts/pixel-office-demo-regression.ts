@@ -112,6 +112,19 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
         await page.keyboard.press("Enter");
         const whole = await board.evaluate((node) => [node.getAttribute("aria-label"), [...node.querySelectorAll(".fork-office-board-full > span")].map((line) => line.textContent).join(" · ")]);
         assert.ok(whole[0] && whole[0] === whole[1], `${label}: Enter opens the board's lines whole: ${JSON.stringify(whole)}`);
+        // however many lines, the open panel stays inside the office and scrolls the rest
+        const fit = await page.evaluate(() => {
+          const panel = document.querySelector<HTMLElement>(".fork-office-board-full")!;
+          for (let i = 0; i < 40; i++) panel.append(Object.assign(document.createElement("span"), { textContent: `! INVESTIGATE AUTHENTICATION FAILURE ${i} NEEDS YOU` }));
+          const room = panel.closest(".fork-office")!.getBoundingClientRect(), box = panel.getBoundingClientRect();
+          const end = panel.scrollHeight - panel.clientHeight;
+          panel.scrollTop = end;
+          const result = { inside: box.bottom <= room.bottom, scrolls: end > 0 && panel.scrollTop === end };
+          panel.replaceChildren(...[...panel.children].slice(0, -40));
+          panel.scrollTop = 0;
+          return result;
+        });
+        assert.deepEqual(fit, { inside: true, scrolls: true }, `${label}: the open board stays inside the office and scrolls`);
         if (evidence) await office.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-board-open.png`) });
         await page.keyboard.press("Escape");
         await page.emulateMedia({ reducedMotion: "no-preference" });

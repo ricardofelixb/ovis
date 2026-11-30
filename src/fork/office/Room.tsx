@@ -28,9 +28,9 @@ export const OfficeRoom = memo(function OfficeRoom({ width, height, minute, ...o
 /**
  * main.js's wallBoard(): an amber dot-matrix strip under the windows, cycling through who finished and when, red
  * while someone needs you. Its 250 ms frames are one column of lines that office.css steps through. A tap or a key opens
- * its lines whole under it, as its tooltip and label give them.
+ * its lines whole under it, as its tooltip and label give them, scrolling what the office has no room for.
  */
-export function OfficeBoard({ width, room, agents, load, now }: { width: number; room: number; agents: readonly BoardAgent[]; load: number; now: number }) {
+export function OfficeBoard({ width, room, office, agents, load, now }: { width: number; room: number; office: number; agents: readonly BoardAgent[]; load: number; now: number }) {
   const [open, setOpen] = useState(false);
   const B = sceneLayout(width, room, room).board;
   if (B === null) return null;
@@ -52,7 +52,7 @@ export function OfficeBoard({ width, room, agents, load, now }: { width: number;
       <span className="fork-office-board-frames">{frames.map((frame, i) => <span key={i}>{frame}</span>)}</span>
       <span className="fork-office-board-still">{still}</span>
     </span>
-    {open && <span className="fork-office-board-full" aria-hidden="true" style={{ background: "#14110c", borderColor: needs ? "#5a2234" : "#3a2f1c", color: needs ? "#f38ba8" : "#f9b84a" }}>
+    {open && <span className="fork-office-board-full" aria-hidden="true" style={{ maxHeight: Math.max(24, office - (B.y + B.h + 4) - 4), background: "#14110c", borderColor: needs ? "#5a2234" : "#3a2f1c", color: needs ? "#f38ba8" : "#f9b84a" }}>
       {lines.map((line, i) => <span key={i}>{line}</span>)}
     </span>}
   </button>;
