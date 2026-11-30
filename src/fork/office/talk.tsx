@@ -80,6 +80,7 @@ export function useTalkMode(shown: boolean, selected: TalkTarget | null, useVoic
   useEffect(() => {
     if (!on) return;
     const key = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") { event.preventDefault(); setOpen(false); }
       else if (event.key === " " && !event.repeat && !typing(event.target) && latest.current.selected !== null) { event.preventDefault(); latest.current.tap(latest.current.selected); }
     };
