@@ -7,7 +7,7 @@ import { AgentSidebar } from "../../components/AgentSidebar.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { SettingsQuery } from "../../components/SettingsControls.tsx";
-import { FriendsPage } from "../settings/FriendsPage.tsx";
+import { ForkPage } from "../settings/SettingsRows.tsx";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -83,12 +83,12 @@ describe("the pixel office", () => {
   });
 });
 
-describe("Settings → Friends", () => {
+describe("Settings → Fork → Agents section", () => {
   it("finds either tab's rows in settings search, whichever tab is picked", async () => {
     for (const agentsView of ["list", "office"]) {
       localStorage.setItem("ovis:fork-settings", JSON.stringify({ agentsView }));
       for (const word of ["workspace", "badge"]) {
-        await page.render(<SettingsProvider><SettingsQuery.Provider value={[word]}><FriendsPage /></SettingsQuery.Provider></SettingsProvider>);
+        await page.render(<SettingsProvider><SettingsQuery.Provider value={[word]}><ForkPage /></SettingsQuery.Provider></SettingsProvider>);
         expect([agentsView, word, page.container.textContent?.includes(word === "badge" ? "Harness badge" : "Only this workspace")]).toEqual([agentsView, word, true]);
         await page.render(null);
       }
