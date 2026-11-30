@@ -109,7 +109,7 @@ export function ForkAgentsOffice({ rows, machines, title, status, selected, onSe
       ? <p className="fork-office-empty" style={{ top: HORIZON + 12 }}>{t("No agents in this workspace")}</p>
       : <ul className="fork-office-floor">
         {desks.map(({ lead, interns }, k) => <Seat key={keyOf(lead)} row={lead} interns={interns} plan={plan} at={plan.at(k)} title={title} groupOf={groupOf} now={minute}
-          selected={lead.machine.id === selected.machineId && lead.entry.pane.pane_id === selected.paneId} onSelect={onSelect} />)}
+          selectedPane={selected} onSelect={onSelect} />)}
       </ul>}
   </div>;
 }
@@ -128,13 +128,14 @@ interface SeatProps {
   title: OfficeProps["title"];
   groupOf: (row: AgentRow) => AgentGroup;
   now: number;
-  selected: boolean;
+  selectedPane: OfficeProps["selected"];
   onSelect: OfficeProps["onSelect"];
 }
 
-function Seat({ row, interns, plan, at, title, groupOf, now, selected, onSelect }: SeatProps) {
+function Seat({ row, interns, plan, at, title, groupOf, now, selectedPane, onSelect }: SeatProps) {
   const t = useT();
   const { machine, entry } = row;
+  const selected = machine.id === selectedPane.machineId && entry.pane.pane_id === selectedPane.paneId;
   const online = machine.state === "connected";
   const known = usePaneBranch(machine.id, entry.pane.workspace_id);
   const branch = known === DETACHED ? null : known;
@@ -142,7 +143,11 @@ function Seat({ row, interns, plan, at, title, groupOf, now, selected, onSelect 
   const name = title(row);
   const ago = entry.pane.changed_at === undefined || plan.cellW < 90 ? null : since(now - entry.pane.changed_at);
   const words = [name, online ? inboxStateWord(group, t) : t("Offline"), branch, internsWord(interns.length, t)].filter(Boolean);
-  const pets: Intern[] = interns.map((intern) => ({ key: keyOf(intern), species: speciesOf(intern.entry.canonicalAgent ?? intern.entry.pane.agent), mood: moodOf(groupOf(intern)) }));
+  const pets: Intern[] = interns.map((intern) => ({
+    key: keyOf(intern), species: speciesOf(intern.entry.canonicalAgent ?? intern.entry.pane.agent), mood: moodOf(groupOf(intern)),
+    label: `${title(intern)} · ${online ? inboxStateWord(groupOf(intern), t) : t("Offline")}`, selected: intern.machine.id === selectedPane.machineId && intern.entry.pane.pane_id === selectedPane.paneId,
+    onSelect: () => onSelect(intern.machine.id, intern.entry.pane.pane_id),
+  }));
   return <OfficeDesk plan={plan} at={at} species={speciesOf(entry.canonicalAgent ?? entry.pane.agent)} mood={moodOf(group)} done={online && group === "done"}
     plate={selected ? "selected" : online && group === "blocked" ? "blocked" : "plain"} name={ago === null ? name : `${name} · ${ago}`} branch={branch}
     interns={pets} online={online} selected={selected} label={words.join(" · ")} tooltip={words.join("\n")}

@@ -44,7 +44,7 @@ const PLATE = { selected: ["#f9e2af", "#2a1a14"], blocked: ["#f38ba8", "#ffffff"
 // the branch's pixel glyph, in the branch line's color (office.css)
 const BRANCH_MARK: Shape[] = [[0, 0, 2, 2, "currentColor"], [0, 8, 2, 2, "currentColor"], [5, 2, 2, 2, "currentColor"], [0, 2, 1, 6, "currentColor"], [1, 4, 5, 1, "currentColor"]];
 
-export interface Intern { key: string; species: Species; mood: Mood }
+export interface Intern { key: string; species: Species; mood: Mood; label: string; selected: boolean; onSelect(): void }
 
 export interface DeskProps {
   plan: DeskPlan;
@@ -71,7 +71,9 @@ export function OfficeDesk({ plan, at, species, mood, done, plate, name, branch,
   const k = (v: number): number => Math.round(v * scale);
   const seatH = P + k(28), plateW = Math.max(petW + 22, cellW - 4);
   const ih = Math.max(12, Math.round(P * 0.38)), iw = petWidth(ih), step = Math.round(iw * 0.62), internTop = P * 0.84 + k(22) - ih;
-  const shown = interns.slice(0, 3), extra = interns.length - shown.length;
+  // three interns at the front, the one you are on among them; +N opens the next one it hides
+  const on = interns.findIndex((intern) => intern.selected), start = on >= 3 ? on - 2 : 0;
+  const shown = interns.slice(start, start + 3), hidden = interns.filter((intern) => !shown.includes(intern)), next = interns[(start + 3) % interns.length];
   const [plateBg, plateInk] = PLATE[plate];
   return <li className="fork-office-desk" data-machine={data.machine} data-pane={data.pane} data-state={data.state} style={{ left: at[0], top: at[1], width: petW }}>
     <button type="button" className="fork-office-seat" disabled={!online} aria-current={selected ? "true" : undefined} aria-label={label} title={tooltip} onClick={onSelect}>
@@ -81,10 +83,6 @@ export function OfficeDesk({ plan, at, species, mood, done, plate, name, branch,
         {done && CONFETTI.map(([color, x, ms], j) => <i key={j} className="fork-office-confetti"
           style={{ left: petW * x, background: color, "--office-from": `${-22 - (j % 3) * 6}px`, "--office-to": `${P * 0.55}px`, "--office-period": `${ms}ms` } as CSSProperties} />)}
         <svg width={petW} height={seatH} viewBox={`0 0 ${petW} ${seatH}`} shapeRendering="crispEdges" focusable="false"><Shapes list={frontShapes(P, petW, k)} /></svg>
-        {shown.map((intern, j) => <span key={intern.key} className="fork-office-intern" style={{ left: k(2) + j * step, top: internTop }}>
-          <Pet species={intern.species} mood={intern.mood} height={ih} />
-        </span>)}
-        {extra > 0 && <span className="fork-office-more" style={{ left: k(2) + shown.length * step + Math.round(iw * 0.45), top: internTop + Math.round(ih * 0.3), fontSize: Math.max(8, k(9)), background: "#0f111acc", color: "#cdd6f4" }}>+{extra}</span>}
       </span>
       <span className="fork-office-name" style={{ maxWidth: plateW, background: plateBg, color: plateInk }}>{name}</span>
       {branch !== null && <span className="fork-office-branch" style={{ maxWidth: plateW }}>
@@ -92,5 +90,12 @@ export function OfficeDesk({ plan, at, species, mood, done, plate, name, branch,
         <span>{branch}</span>
       </span>}
     </button>
+    {shown.map((intern, j) => <button type="button" key={intern.key} className="fork-office-intern" disabled={!online} aria-current={intern.selected ? "true" : undefined}
+      aria-label={intern.label} title={intern.label} style={{ left: k(2) + j * step, top: internTop }} onClick={intern.onSelect}>
+      <Pet species={intern.species} mood={intern.mood} height={ih} />
+    </button>)}
+    {hidden.length > 0 && next !== undefined && <button type="button" className="fork-office-more" disabled={!online} aria-label={hidden.map((intern) => intern.label).join(", ")}
+      title={hidden.map((intern) => intern.label).join("\n")} onClick={next.onSelect}
+      style={{ left: k(2) + shown.length * step + Math.round(iw * 0.45), top: internTop + Math.round(ih * 0.3), fontSize: Math.max(8, k(9)), background: "#0f111acc", color: "#cdd6f4" }}>+{hidden.length}</button>}
   </li>;
 }

@@ -66,6 +66,11 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
       // the Agents section folded: only its header, the office put away with the list
       if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
       assert.equal(await page.locator(".fork-office:visible").count(), 0, `${label}: folded, no office drawn`);
+      const board = await page.locator(".fork-office-board").evaluate((node) => ({
+        moving: getComputedStyle(node.querySelector(".fork-office-board-frames")!).animationName,
+        still: getComputedStyle(node.querySelector(".fork-office-board-still")!).display,
+      }));
+      assert.deepEqual(board, { moving: "fork-office-frames", still: "none" }, `${label}: the board scrolls its frames`);
       if (evidence) await shell.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-folded.png`) });
       await toggle.click();
       const office = page.locator(".fork-office").first();
@@ -86,6 +91,18 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
       assert.match(seen.board, /NEEDS YOU|SHIPPED/, `${label}: the board says who needs you or who shipped`);
       assert.equal(seen.friends, 0, `${label}: no agent friend's face while the office is on`);
       if (evidence) await shell.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-unfolded.png`) });
+
+      if (!screen.phone) {
+        // an intern opens its own pane, and its pet shows which one you are on
+        const intern = page.locator(`.fork-office-desk[data-pane="${panes.api}"] button.fork-office-intern`).nth(1);
+        await intern.click();
+        await page.waitForFunction(() => document.querySelector('.fork-office-desk button.fork-office-intern[aria-current="true"]') !== null);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const quiet = await page.locator(".fork-office-board").evaluate((node) => [getComputedStyle(node.querySelector(".fork-office-board-frames")!).display, node.querySelector(".fork-office-board-still")!.textContent]);
+        assert.equal(quiet[0], "none", `${label}: reduced motion holds the board still`);
+        assert.ok((quiet[1] ?? "").length > 0, `${label}: on one line that fits`);
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+      }
 
       await page.goto(`${baseUrl}?app=inbox`);
       await page.locator(".mode-inbox .inbox-item").first().waitFor();

@@ -26,13 +26,13 @@ export const OfficeRoom = memo(function OfficeRoom({ width, height, minute, ...o
 });
 
 /**
- * main.js's wallBoard(): an amber dot-matrix strip under the windows, cycling through who finished and when, red and
- * still while someone needs you. Its 250 ms frames are one column of lines that office.css steps through.
+ * main.js's wallBoard(): an amber dot-matrix strip under the windows, cycling through who finished and when, red
+ * while someone needs you. Its 250 ms frames are one column of lines that office.css steps through.
  */
 export function OfficeBoard({ width, room, agents, load, now }: { width: number; room: number; agents: readonly BoardAgent[]; load: number; now: number }) {
   const B = sceneLayout(width, room, room).board;
   if (B === null) return null;
-  const { needs, frames } = boardFrames(agents, load, B.w - 8, now);
+  const { needs, frames, still } = boardFrames(agents, load, B.w - 8, now);
   if (frames.length === 0) return null;
   const tip = [...new Set(frames)].at(needs ? 0 : -1);
   return <span className="fork-office-board" aria-hidden="true" data-needs={needs ? "true" : undefined} title={tip}
@@ -48,6 +48,7 @@ export function OfficeBoard({ width, room, agents, load, now }: { width: number;
     </svg>
     <span className="fork-office-board-text" style={{ color: needs ? "#f38ba8" : "#f9b84a" }}>
       <span className="fork-office-board-frames">{frames.map((frame, i) => <span key={i}>{frame}</span>)}</span>
+      <span className="fork-office-board-still">{still}</span>
     </span>
   </span>;
 }

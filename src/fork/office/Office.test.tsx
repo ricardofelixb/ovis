@@ -97,12 +97,19 @@ describe("the pixel office", () => {
       const own = agents.find((agent) => agent.pane_id === lead.pane_id);
       if (own) agents.push({ ...structuredClone(own), pane_id: pane.pane_id, agent: pane.agent });
     }
-    await draw({ agentsView: "office" }, () => {}, team);
+    const selected: string[] = [];
+    await draw({ agentsView: "office" }, (_machine, pane) => selected.push(pane), team);
     expect(all(".fork-office-desk").map((desk) => desk.dataset["pane"])).not.toContain("w1C:s1");
     const desk = all('.fork-office-desk[data-pane="w1C:p1"]')[0]!;
     expect([...desk.querySelectorAll<HTMLElement>(".fork-office-intern .office-pet")].map((pet) => pet.dataset["species"])).toEqual(["bot", "crab", "crab"]);
     expect(desk.querySelector(".fork-office-more")?.textContent).toBe("+2");
     expect(desk.querySelector("button")?.getAttribute("aria-label")).toContain("5 sub-agents");
+    // each intern opens its own pane, and +N walks on to the ones it hides
+    const interns = [...desk.querySelectorAll<HTMLButtonElement>("button.fork-office-intern")];
+    expect(interns.map((intern) => intern.getAttribute("aria-label")?.split(" · ")[1])).toEqual(["Working", "Working", "Working"]);
+    await act(async () => { interns[1]!.click(); });
+    await act(async () => { desk.querySelector<HTMLButtonElement>("button.fork-office-more")!.click(); });
+    expect(selected).toEqual(["w1C:s2", "w1C:s4"]);
   });
 });
 
@@ -124,8 +131,12 @@ describe("the office's layout and board", () => {
     const now = Date.UTC(2026, 10, 30, 12);
     const agents = [{ name: "ovis", status: "done", changedAt: now - 14 * 60000 }, { name: "site", status: "idle" }];
     expect(boardFrames(agents, 0, 260, now).frames[0]).toBe("OVIS SHIPPED 14M");
-    expect(boardFrames([...agents, { name: "api", status: "blocked" }], 0, 260, now)).toEqual({ needs: true, frames: Array<string>(12).fill("! API NEEDS YOU") });
+    expect(boardFrames([...agents, { name: "api", status: "blocked" }], 0, 260, now)).toEqual({ needs: true, frames: Array<string>(12).fill("! API NEEDS YOU"), still: "! API NEEDS YOU" });
     expect(boardFrames([{ name: "site", status: "idle" }], 0, 260, now).frames).toEqual([]);
+    // a long name scrolls by to its end, and holds still in a short form that fits
+    const long = boardFrames([{ name: "Investigate the authentication failure", status: "blocked" }], 0, 90, now);
+    expect([long.frames.at(-1)?.endsWith("NEEDS YOU"), long.still]).toEqual([true, "! 1 NEEDS YOU"]);
+    expect(boardFrames(agents, 0, 260, now).still).toBe("OVIS SHIPPED 14M");
   });
 
   it("follows the local clock from dawn to day, dusk and night", () => {

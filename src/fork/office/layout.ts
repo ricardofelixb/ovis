@@ -61,8 +61,9 @@ export interface BoardAgent { name: string; status: "blocked" | "done" | string;
 /**
  * main.js's wallBoard() panels, from what Ovis knows: who needs you, else the last three agents that finished and
  * when, and the sub-agents at work. Each is a run of 250 ms frames: a short one holds 3 s, a long one scrolls by.
+ * `still` is what the board shows without motion: the first panel, in a short form when it does not fit.
  */
-export function boardFrames(agents: readonly BoardAgent[], load: number, width: number, now: number): { needs: boolean; frames: string[] } {
+export function boardFrames(agents: readonly BoardAgent[], load: number, width: number, now: number): { needs: boolean; frames: string[]; still: string } {
   const ago = (at: number): string => { const m = Math.max(0, Math.round((now - at) / 60000)); return m < 1 ? "NOW" : m < 60 ? `${m}M` : `${Math.floor(m / 60)}H`; };
   const upper = (name: string): string => name.replace(/\s+/g, " ").trim().toUpperCase();
   const blocked = agents.filter((a) => a.status === "blocked");
@@ -80,5 +81,7 @@ export function boardFrames(agents: readonly BoardAgent[], load: number, width: 
     for (let i = 1; i <= text.length - fit; i++) frames.push(text.slice(i, i + fit));
     frames.push(...Array<string>(6).fill(text.slice(text.length - fit)));
   }
-  return { needs, frames: frames.slice(0, 240) };
+  const short = needs ? `! ${blocked.length} NEED${blocked.length > 1 ? "" : "S"} YOU` : shipped[0] ? `${shipped.length} SHIPPED ${ago(shipped[0].changedAt!)}` : panels[0] ?? "";
+  const first = panels[0] ?? "";
+  return { needs, frames: frames.slice(0, 240), still: (first.length <= fit ? first : short).slice(0, fit) };
 }
