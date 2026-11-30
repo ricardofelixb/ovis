@@ -32,7 +32,8 @@ export const TalkContext = createContext<Talk | null>(null);
 /** a desk's tap while talk mode is open, else null: it then opens the pane as always */
 export const useTalk = (): Talk | null => { const talk = useContext(TalkContext); return talk?.open === true ? talk : null; };
 
-const typing = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+// a focused button takes the space bar itself: a focused desk talks through its own click
+const typing = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName));
 
 /** `selected` is the desk the space bar talks to; `shown` whether the office shows its talk button at all; tests hand in their microphone. */
 export function useTalkMode(shown: boolean, selected: TalkTarget | null, useVoice: typeof useVoiceInput = useVoiceInput): Talk {
