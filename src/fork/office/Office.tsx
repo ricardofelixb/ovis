@@ -11,6 +11,7 @@ import { DETACHED, usePaneBranch } from "../../lib/paneBranch.ts";
 import { sidebarPinKey } from "../../lib/sidebarPins.ts";
 import { useSettings } from "../../lib/settings.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
+import { SOLO_PANE_QUERY } from "../../lib/paneCanvas.ts";
 import { useFocusTrap } from "../../lib/useFocusTrap.ts";
 import { useSpeaksReplies } from "../voice/speakReplies.tsx";
 import { useSpeaking } from "../voice/speech.ts";
@@ -213,6 +214,17 @@ export function ForkAgentsOffice({ rows, machines, title, status, selected, onSe
   // drawer it was opened from (now closed, talk.tsx's TalkButton), which would open it again over the office
   const trap = useFocusTrap<HTMLDivElement>(talk.open, { startOnSurface: true });
   const surface = useCallback((node: HTMLDivElement | null) => { measure(node); trap.current = node; }, [measure, trap]);
+  // leaving it draws the office anew in the sidebar, so the trap's opener is gone: the keyboard goes to its button again,
+  // or on a phone, where it now sits in the closed drawer, to the header's toggle that opens it (App.tsx)
+  const talked = useRef(false);
+  useLayoutEffect(() => {
+    const left = talked.current && !talk.open, node = office.current, active = document.activeElement;
+    talked.current = talk.open;
+    if (!left || node === null || (active !== null && active !== document.body && !node.contains(active))) return;
+    const phone = window.matchMedia(SOLO_PANE_QUERY).matches && node.closest("#workspace-drawer:not(.is-open)") !== null;
+    const back = phone ? document.getElementById("drawer-toggle") : node.querySelector<HTMLElement>(".fork-office-talk-toggle");
+    back?.focus({ preventScroll: true });
+  }, [talk.open, office]);
   // a phone's Back leaves it, as it closes the app's other surfaces
   usePhoneSheetBack(() => talk.setOpen(false), talk.open);
   if (!on) return <>{children}</>;
