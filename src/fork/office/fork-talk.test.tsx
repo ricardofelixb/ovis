@@ -67,17 +67,20 @@ describe("the pixel office's talk mode", () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(document.querySelector(".fork-office.is-talking")).toBeNull();
     expect(page.container.querySelector(".fork-office")).not.toBeNull();
+    // the keyboard comes back to the button drawn again in the sidebar, not to the page's top
+    expect(document.activeElement).toBe(toggle());
   });
 
   it("on a phone closes the drawer it was opened from, and covers the screen as a modal the drawer's swipe leaves alone", async () => {
     localStorage.setItem("ovis:fork-settings", JSON.stringify({ agentsView: "office", readAloud: true }));
+    page.window.innerWidth = 390;
     // App.tsx's phone drawer: open, with its own close control
     function Drawer() {
       const [open, setOpen] = useState(true);
-      return <aside id="workspace-drawer" className={`sidebar${open ? " is-open" : ""}`} role={open ? "dialog" : undefined} aria-modal={open ? true : undefined}>
+      return <><button type="button" id="drawer-toggle">Open workspace list</button><aside id="workspace-drawer" className={`sidebar${open ? " is-open" : ""}`} role={open ? "dialog" : undefined} aria-modal={open ? true : undefined}>
         {open && <button type="button" className="drawer-close" onClick={() => setOpen(false)}>Close workspace list</button>}
         <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId="w1C:p1" stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </aside>;
+      </aside></>;
     }
     await page.render(<SettingsProvider><Drawer /></SettingsProvider>);
     await act(async () => toggle()!.click());
@@ -99,6 +102,8 @@ describe("the pixel office's talk mode", () => {
     await act(async () => toggle()!.click());
     expect(document.querySelector(".fork-office.is-talking")).toBeNull();
     expect(document.querySelector(".sidebar .fork-office")?.getAttribute("aria-modal")).toBeNull();
+    // the office is back in the closed drawer: the keyboard goes to the header's toggle that opens it
+    expect(document.activeElement?.id).toBe("drawer-toggle");
   });
 });
 
