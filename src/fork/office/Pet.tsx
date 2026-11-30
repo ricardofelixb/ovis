@@ -97,31 +97,11 @@ const ROOM = 118;
 const WIDTH = ROOM + 250;
 const HEIGHT = 240;
 
-/** A head on an 11 by 11 grid of cells (`Box`es in cells): 2px a cell in a tab's 22px slot, whole pixels at any size (office.css), no claws, props or hop to clip. */
-const CELLS = 11;
-type Eyes = "open" | "happy" | "rest";
-const eyesOf = (mood: Mood): Eyes => (mood === "happy" ? "happy" : mood === "content" ? "rest" : "open");
-/** both eyes, `w` cells wide at column `l` and mirrored about the head's middle column: open, a cheering arch or a resting line */
-const eyePair = (eyes: Eyes, l: number, y: number, color: string, w = 1, h = 2): Box[] => [l, CELLS - l - w].flatMap((x): Box[] =>
-  eyes === "open" ? [[x, y, w, h, color]] : eyes === "happy" ? [[x - 1, y + 1, 1, 1, color], [x, y, w, 1, color], [x + w, y + 1, 1, 1, color]] : [[x - 1, y + 1, w + 2, 1, color]]);
-
-function faceArt(species: Species, eyes: Eyes): Box[] {
-  const { body, shade, eye, screen, glyph, face } = SPECIES[species];
-  const all: Box = [0, 0, CELLS, CELLS, body];
-  switch (species) {
-    case "herald": return [all, [0, 0, 11, 2, "#E8B04A"], [0, 2, 11, 1, "#B8862E"], [4, 0, 3, 2, "#F4CB6E"], [0, 1, 2, 1, "#F5F1E6"], [9, 1, 2, 1, "#F5F1E6"], ...eyePair(eyes, 3, 5, eye)];
-    case "crab": return [all, [0, 9, 11, 2, shade], ...eyePair(eyes, 3, 4, eye)];
-    case "bot": return [all, [1, 1, 9, 8, screen!], ...(eyes === "open"
-      ? [[2, 2, 1, 1, glyph!], [3, 3, 1, 1, glyph!], [4, 4, 1, 1, glyph!], [3, 5, 1, 1, glyph!], [2, 6, 1, 1, glyph!], [6, 6, 3, 1, glyph!]] as Box[]
-      : eyePair(eyes, 3, 4, glyph!))];
-    case "penguin": return [[4, 0, 3, 11, body], [2, 1, 7, 9, body], [1, 2, 9, 7, body], [0, 3, 11, 5, body], [4, 0, 3, 1, "#6479A3"],
-      [2, 4, 3, 3, "#F7F4EC"], [6, 4, 3, 3, "#F7F4EC"], [3, 7, 5, 2, "#F7F4EC"], ...eyePair(eyes, 3, 4, eye), [4, 6, 3, 1, "#F5A623"], [5, 7, 1, 1, "#E0861C"]];
-    case "arch": return [[1, 0, 9, 1, "#FF5A3C"], [1, 1, 9, 1, "#FF7A44"], [1, 2, 9, 1, "#FF9A4A"], [0, 3, 5, 2, "#F6B03A"], [5, 3, 6, 2, "#D6C24A"],
-      [0, 5, 5, 2, "#B6C246"], [5, 5, 6, 2, "#7BD07A"], [0, 7, 5, 2, "#52C08C"], [5, 7, 6, 2, "#45B8A8"], [1, 9, 9, 2, "#3186FF"], [1, 9, 9, 1, "#6FB2FF"],
-      ...eyePair(eyes, 2, 4, eye, 2, 3), ...(eyes === "open" ? [[2, 4, 1, 1, WHITE], [7, 4, 1, 1, WHITE]] as Box[] : [])];
-    case "sheep": return [all, [0, 9, 11, 2, "#E2D5BC"], [3, 1, 5, 6, face!], [0, 3, 2, 3, face!], [9, 3, 2, 3, face!], ...eyePair(eyes, 4, 4, eye)];
-  }
-}
+/**
+ * The square of the pet's own art that its head fills, [x, y] of a 220-unit square: 10 units a pixel in a tab's 22px slot, with the
+ * body's edges on whole pixels. The claws, lanyard badge and the helmet's wings, which the square cuts, stay at the desk.
+ */
+const FACE_AT: Record<Species, readonly [number, number]> = { herald: [15, -10], crab: [15, -10], bot: [15, -10], penguin: [15, 2], arch: [8, -2], sheep: [15, -10] };
 
 const boxes = (list: readonly Box[]): ReactNode => list.map(([x, y, w, h, fill], i) => <rect key={i} x={x} y={y} width={w} height={h} fill={fill} />);
 /** duck.js's .loop("top"): moved between two offsets from where it is drawn */
@@ -133,13 +113,10 @@ const Blink = ({ from, to, ms, children }: { from: number; to: number; ms: numbe
 
 /**
  * One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). As a `face` it is
- * its head alone on an 11-cell grid (faceArt), without its claws, legs or desk props, in a square that fills its slot (PetFace.tsx).
+ * its head alone, as drawn at the desk but without its claws, badge, legs or props, in a square that fills its slot (PetFace.tsx).
  */
 export function Pet({ species, mood, height, face = false, pace = 1 }: { species: Species; mood: Mood; height?: number; face?: boolean; pace?: number }) {
   const sp = SPECIES[species];
-  if (face) return <svg className="office-pet" data-species={species} data-mood={mood} viewBox={`0 0 ${CELLS} ${CELLS}`} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
-    {faceArt(species, eyesOf(mood)).map(([x, y, w, h, fill], i) => <rect key={i} x={x} y={y} width={w} height={h} fill={fill} />)}
-  </svg>;
   // duck.js's `pace`, 1 to 2: typing speeds up with every sub-agent at the desk
   const fast = (ms: number): number => Math.round(ms / Math.max(1, Math.min(2, pace)));
   const { body: BODY, shade: SHADE, eye: EYE, badge: BADGE } = sp;
@@ -181,7 +158,8 @@ export function Pet({ species, mood, height, face = false, pace = 1 }: { species
     const x = (v: number, w: number): number => (side < 0 ? v : 250 - v - w);
     return [[x(0, 25), 2, 25, 10, "#F5F1E6"], [x(5, 20), 12, 20, 10, "#F5F1E6"], [x(11, 14), 22, 14, 8, "#C9C3B4"]];
   };
-  const helmet = sp.wings && <>{boxes([[25, 0, 200, 24, "#E8B04A"], [25, 24, 200, 6, "#B8862E"], [115, 0, 20, 24, "#F4CB6E"]])}
+  const crown = sp.wings && boxes([[25, 0, 200, 24, "#E8B04A"], [25, 24, 200, 6, "#B8862E"], [115, 0, 20, 24, "#F4CB6E"]]);
+  const helmet = sp.wings && <>{crown}
     <Move from={0} to={-5} ms={cheer ? 240 : typing ? fast(520) : 1100}>{boxes([...wing(-1), ...wing(1)])}</Move></>;
 
   // the company badge on a lanyard
@@ -209,6 +187,9 @@ export function Pet({ species, mood, height, face = false, pace = 1 }: { species
       : <g key={i}>{boxes([[x, 200, sp.legW ?? 22, 40, SHADE]])}</g>);
 
   const bob = cheer ? { from: 0, to: -18, ms: 300 } : typing ? { from: 0, to: 3, ms: fast(480) } : { from: 0, to: 7, ms: 1200 };
+  if (face) return <svg className="office-pet" data-species={species} data-mood={mood} viewBox={`${FACE_AT[species][0]} ${FACE_AT[species][1]} 220 220`} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+    {body}{crown}{eyes}
+  </svg>;
   const size = { viewBox: `${-ROOM} 0 ${WIDTH} ${HEIGHT}`, width: Math.round(((height ?? HEIGHT) * WIDTH) / HEIGHT), height };
   return <svg className="office-pet" data-species={species} data-mood={mood} {...size} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
     {legs}

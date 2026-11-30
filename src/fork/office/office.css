@@ -253,13 +253,12 @@
   image-rendering: pixelated;
 }
 
-/* its head is 11 cells across: sized to a whole number of 1px cells at least (the slot's size rounded down to 11px, a tab's 22px as is),
-   so every cell is whole pixels, never blurred or cut by its slot */
+/* its head is 220 units across: sized to a whole multiple of 11px, 22px at least (a tab's slot as is), so each unit is a
+   tenth of a pixel or more and the body's edges fall on whole pixels, never blurred or cut by its slot */
 @supports (width: round(down, 100%, 11px)) {
-  .agent-friend.is-pet > .office-pet { width: max(11px, round(down, 100%, 11px)); height: max(11px, round(down, 100%, 11px)); }
+  .agent-friend.is-pet > .office-pet { width: max(22px, round(down, 100%, 11px)); height: max(22px, round(down, 100%, 11px)); }
 }
 
-/* a split tab's two heads stand side by side, 13px apiece, instead of overlapping as the friends' cut-outs do: a square head
-   overlapped by half would hide its face. At 11px a head has no room for the harness badge, whose own mark is the species. */
-.tab-strip-faces.is-split > .agent-friend.is-pet { --friend-box: 13px; }
-.tab-strip-faces.is-split > .agent-friend.is-pet > .agent-friend-badge { display: none; }
+/* a split tab's two heads stand side by side, at their full 22px, instead of overlapping as the friends' cut-outs do: a square head
+   overlapped by half would hide its face. Their badges stay on their corners. */
+.tab-strip-faces.is-split > .agent-friend.is-pet { margin: 0; }
