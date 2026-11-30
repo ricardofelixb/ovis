@@ -7,6 +7,8 @@ import { AgentSidebar } from "../../components/AgentSidebar.tsx";
 import { MachineSessionRegistry, type MachineSession } from "../../lib/machineSession.ts";
 import { MachineSessionsProvider } from "../../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
+import { paneLifetimes } from "../../lib/paneLifetime.ts";
+import { paneStorageId } from "../../../shared/machines.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import type { VoiceInput, VoiceInputOptions, VoiceState, VoiceText } from "../../lib/voice.ts";
 import { useTalkMode, type Talk, type TalkTarget } from "./talk.tsx";
@@ -72,6 +74,7 @@ describe("talking to a desk", () => {
   let calls: string[];
   let heard: ((result: VoiceText) => void) | undefined;
   let sent: string[][];
+  let connected: boolean;
   function useFakeVoice(options: VoiceInputOptions): VoiceInput {
     const [state, setState] = useState<VoiceState>("idle");
     heard = options.onText;
@@ -93,9 +96,10 @@ describe("talking to a desk", () => {
   beforeEach(async () => {
     calls = [];
     sent = [];
+    connected = true;
     localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true }));
     localStorage.setItem("ovis:settings", JSON.stringify({ voiceInput: "on" }));
-    const sessions = new MachineSessionRegistry((machineId) => ({ socket: { submit: (paneId: string, text: string) => { sent.push([machineId, paneId, text]); return Promise.resolve({ ok: true }); } } }) as unknown as MachineSession);
+    const sessions = new MachineSessionRegistry((machineId) => ({ socket: { submit: (paneId: string, text: string) => { if (!connected) return null; sent.push([machineId, paneId, text]); return Promise.resolve({ ok: true }); } } }) as unknown as MachineSession);
     await page.render(<SettingsProvider><MachineSessionsProvider machineIds={["pc"]} sessions={sessions}><Harness /></MachineSessionsProvider></SettingsProvider>);
     await act(async () => talk.setOpen(true));
   });
@@ -119,6 +123,35 @@ describe("talking to a desk", () => {
     await act(async () => talk.tap(b));
     await act(async () => heard!({ text: "hello", phase: "raw", take: 2 }));
     expect(sent).toEqual([["pc", "b", "hello"]]);
+  });
+
+  it("keeps words a recording finished by itself (page hidden, time limit) unsent until Send", async () => {
+    await act(async () => talk.tap(a));
+    await act(async () => heard!({ text: "half a thought", phase: "raw", take: 1 }));
+    expect(sent).toEqual([]);
+    expect(talk.unsent).toEqual({ to: a, text: "half a thought" });
+    await act(async () => talk.sendUnsent());
+    expect(sent).toEqual([["pc", "a", "half a thought"]]);
+    expect(talk.unsent).toBeNull();
+  });
+
+  it("keeps the words while the pane holds input from a disconnect, and while the PC is away", async () => {
+    const held = `ovis:terminal-draft:${paneStorageId("pc", "a")}`;
+    paneLifetimes.paneStorage.setItem(held, JSON.stringify({ text: "git push", at: Date.now() }));
+    await act(async () => talk.tap(a));
+    await act(async () => talk.tap(a));
+    await act(async () => heard!({ text: "deploy it", phase: "raw", take: 1 }));
+    expect(sent).toEqual([]);
+    expect(talk.unsent).toEqual({ to: a, text: "deploy it" });
+    expect(talk.note).toBe("Not sent: send or discard the held input first.");
+    paneLifetimes.paneStorage.removeItem(held);
+    connected = false;
+    await act(async () => talk.sendUnsent());
+    expect(sent).toEqual([]);
+    expect(talk.unsent).toEqual({ to: a, text: "deploy it" });
+    expect(talk.note).toBe("Not sent: this PC is not connected.");
+    await act(async () => talk.discardUnsent());
+    expect(talk.unsent).toBeNull();
   });
 
   it("tells why when Voice input is off", async () => {

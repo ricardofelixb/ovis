@@ -376,6 +376,22 @@
   font-size: 12px;
 }
 
+/* words not sent: above the note, kept until Send or Discard */
+.fork-office-talk-unsent {
+  position: fixed;
+  inset: auto var(--space-4) calc(var(--space-4) * 3 + env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+}
+.fork-office-talk-unsent > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* the pulse around the pet listened to: an accent ring, stepped (loop.ts) */
 .fork-office-talk-ring {
   position: absolute;

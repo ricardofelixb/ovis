@@ -6,9 +6,12 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { errorNote } from "../../components/VoiceInput.tsx";
+import { paneStorageId } from "../../../shared/machines.ts";
 import { composerMessage, submitNote } from "../../lib/compose.ts";
+import { draftIsEmpty, restoreDraft } from "../../lib/draft.ts";
 import { useT } from "../../lib/i18n.ts";
 import { useMachineSessions } from "../../lib/machineSessionContext.tsx";
+import { paneLifetimes } from "../../lib/paneLifetime.ts";
 import { useSettings } from "../../lib/settings.ts";
 import { useVoiceInput } from "../../lib/voice.ts";
 import { talkTo } from "../voice/speakReplies.tsx";
@@ -24,8 +27,12 @@ export interface Talk {
   heard: { key: string; text: string } | null;
   /** the hint, or why nothing is heard or sent */
   note: string | null;
+  /** words not sent: a recording that finished by itself, or a pane that could not take them; sent or dropped by hand only */
+  unsent: { to: TalkTarget; text: string } | null;
   setOpen(open: boolean): void;
   tap(to: TalkTarget): void;
+  sendUnsent(): void;
+  discardUnsent(): void;
 }
 
 export const TalkContext = createContext<Talk | null>(null);
@@ -33,6 +40,14 @@ export const TalkContext = createContext<Talk | null>(null);
 export const useTalk = (): Talk | null => { const talk = useContext(TalkContext); return talk?.open === true ? talk : null; };
 
 // a focused button takes the space bar itself: a focused desk talks through its own click
+// input a disconnect left held at the pane (PaneTerminal.tsx's draft, as followFocus.ts reads it) goes before anything
+// else: the composer refuses to send past it, and so does talk mode
+const holdsInput = ({ machineId, paneId }: TalkTarget): boolean => {
+  let raw: string | null = null;
+  try { raw = paneLifetimes.paneStorage.getItem(`ovis:terminal-draft:${paneStorageId(machineId, paneId)}`); } catch { /* private mode */ }
+  return !draftIsEmpty(restoreDraft(raw, Date.now()));
+};
+
 const typing = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(target.tagName));
 
 /** `selected` is the desk the space bar talks to; `shown` whether the office shows its talk button at all; tests hand in their microphone. */
@@ -43,22 +58,36 @@ export function useTalkMode(shown: boolean, selected: TalkTarget | null, useVoic
   const [open, setOpen] = useState(false);
   const [heard, setHeard] = useState<Talk["heard"]>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [unsent, setUnsent] = useState<Talk["unsent"]>(null);
   const [aimed, setAimed] = useState<TalkTarget | null>(null);
   const aim = useRef<TalkTarget | null>(null);
+  // only the second tap sends: a take the engine ends by itself (page hidden, time limit) is kept unsent
+  const armed = useRef(false);
   const on = open && shown;
 
   const send = (to: TalkTarget, words: string): void => {
     const message = composerMessage(words.replace(/\s+/g, " ").trim());
     if (message === "") return;
+    const keep = (why: string): void => { setUnsent({ to, text: message }); setHeard(null); setFailed(why); };
+    if (holdsInput(to)) { keep(t("Not sent: send or discard the held input first.")); return; }
     const sent = sessions?.get(to.machineId).socket.submit(to.paneId, message, message) ?? null;
-    if (sent === null) { setFailed(t("Not sent: this PC is not connected.")); return; }
+    if (sent === null) { keep(t("Not sent: this PC is not connected.")); return; }
+    setUnsent(null);
     talkTo(to.key, settings);
     setHeard({ key: to.key, text: message });
-    void sent.then((result) => { if (!result.ok) setFailed(submitNote(result.code, result.message)); });
+    void sent.then((result) => { if (!result.ok) keep(submitNote(result.code, result.message)); });
   };
   const voice = useVoice({
     mode: "chat", enabled: on && settings.voiceInput !== "off", polish: false,
-    onText: ({ text }) => { const to = aim.current; aim.current = null; setAimed(null); if (to !== null) send(to, text); },
+    onText: ({ text }) => {
+      const to = aim.current, asked = armed.current;
+      aim.current = null;
+      armed.current = false;
+      setAimed(null);
+      if (to === null) return;
+      if (asked) send(to, text);
+      else if (text.trim() !== "") setUnsent({ to, text: text.trim() });
+    },
   });
 
   const tap = (to: TalkTarget): void => {
@@ -67,8 +96,9 @@ export function useTalkMode(shown: boolean, selected: TalkTarget | null, useVoic
     if (!voice.available || voice.state === "transcribing") return;
     setFailed(null);
     const recording = voice.state === "starting" || voice.state === "recording";
-    if (recording && aim.current?.key === to.key) { voice.finish(); return; }
+    if (recording && aim.current?.key === to.key) { armed.current = true; voice.finish(); return; }
     if (recording) voice.cancel();
+    armed.current = false;
     aim.current = to;
     setAimed(to);
     setHeard(null);
@@ -93,6 +123,7 @@ export function useTalkMode(shown: boolean, selected: TalkTarget | null, useVoic
     if (on) return;
     cancel();
     aim.current = null;
+    armed.current = false;
     setAimed(null);
     setHeard(null);
     setFailed(null);
@@ -105,7 +136,9 @@ export function useTalkMode(shown: boolean, selected: TalkTarget | null, useVoic
   const listening = aimed !== null && (voice.state === "starting" || voice.state === "recording") ? aimed.key : null;
   const off = settings.voiceInput === "off" ? t("Turn on Voice input in Settings") : voice.unavailableReason === null ? null : errorNote(t, voice.unavailableReason);
   const note = failed ?? (voice.error === null ? null : errorNote(t, voice.error)) ?? (voice.available ? null : off) ?? (listening === null && voice.state === "idle" ? t("Tap a desk to talk") : null);
-  return { open: on, listening, heard, note, setOpen, tap };
+  return { open: on, listening, heard, note, unsent, setOpen, tap,
+    sendUnsent: () => { if (unsent !== null) { setFailed(null); send(unsent.to, unsent.text); } },
+    discardUnsent: () => { setUnsent(null); setFailed(null); } };
 }
 
 /** the office's top right button: into talk mode and out of it */
@@ -115,6 +148,17 @@ export function TalkButton({ talk }: { talk: Talk }) {
   return <button type="button" className="fork-office-talk-toggle" aria-label={label} title={label} aria-pressed={talk.open} onClick={() => talk.setOpen(!talk.open)}>
     {talk.open ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
   </button>;
+}
+
+/** the words not sent, with Send and Discard: nothing goes to a pane without a tap */
+export function TalkUnsent({ talk }: { talk: Talk }) {
+  const t = useT();
+  if (talk.unsent === null) return null;
+  return <div className="fork-office-talk-unsent" role="group">
+    <span>{talk.unsent.text}</span>
+    <button type="button" onClick={talk.sendUnsent}>{t("Send now")}</button>
+    <button type="button" onClick={talk.discardUnsent}>{t("Discard")}</button>
+  </div>;
 }
 
 /** the pulse around the pet listened to, in steps (loop.ts), still under reduced motion */

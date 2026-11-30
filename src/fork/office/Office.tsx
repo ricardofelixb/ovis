@@ -18,7 +18,7 @@ import { moodOf, speciesOf } from "./Pet.tsx";
 import { OfficeBoard, OfficeRoom, type BoardPlace } from "./Room.tsx";
 import { lastViewedPane } from "../../lib/lastViewedPane.ts";
 import type { PressActions } from "./press.ts";
-import { TalkButton, TalkContext, useTalk, useTalkMode, type TalkTarget } from "./talk.tsx";
+import { TalkButton, TalkUnsent, TalkContext, useTalk, useTalkMode, type TalkTarget } from "./talk.tsx";
 import "./office.css";
 
 interface OfficeProps {
@@ -271,6 +271,7 @@ export function ForkAgentsOffice({ rows, machines, title, status, selected, onSe
     </TalkContext.Provider>
     {settings.readAloud && <TalkButton talk={talk} />}
     {talk.open && talk.note !== null && <p className="fork-office-talk-note" role="status">{talk.note}</p>}
+    {talk.open && <TalkUnsent talk={talk} />}
   </div>;
   return talk.open ? createPortal(drawn, document.body) : drawn;
 }

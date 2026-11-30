@@ -39,6 +39,9 @@ desk on a desktop. An agent talked to speaks its replies through Speak replies w
 `speakReplies.tsx`), its stored switch untouched; a tap while a reply plays stops it; a long press still opens the
 menu. With Voice input off or unavailable the mode shows `errorNote`'s text (exported from
 `src/components/VoiceInput.tsx`, a one-word hook) or "Turn on Voice input in Settings".
+Only the second tap sends: words from a take the engine ends by itself (page hidden, the time limit, a browser
+recognition ending) wait unsent with Send now and Discard, as do words a pane cannot take yet (input a disconnect held
+there, read from its `ovis:terminal-draft:` entry as the composer refuses it, or the PC not connected).
 Upstream hooks: `src/components/AgentSidebar.tsx` the list body wrapped in `<ForkAgentsOffice>` and
 `AgentFace` for a row without a friend; `src/components/Droplet.tsx` `AgentFace` for the mark;
 `src/components/Sidebar.tsx` `forkWorktreeMark` given `agentsView !== "default"`;
