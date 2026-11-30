@@ -13,6 +13,8 @@ import { TabFriends } from "../friends/TabFriends.tsx";
 import { boardFrames, deskPlan } from "./layout.ts";
 import { phaseOf } from "./scene.ts";
 import { seatRows } from "./Office.tsx";
+import { OfficeBoard } from "./Room.tsx";
+import { OFFICE_HEIGHT } from "./layout.ts";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -131,12 +133,21 @@ describe("the office's layout and board", () => {
     const now = Date.UTC(2026, 10, 30, 12);
     const agents = [{ name: "ovis", status: "done", changedAt: now - 14 * 60000 }, { name: "site", status: "idle" }];
     expect(boardFrames(agents, 0, 260, now).frames[0]).toBe("OVIS SHIPPED 14M");
-    expect(boardFrames([...agents, { name: "api", status: "blocked" }], 0, 260, now)).toEqual({ needs: true, frames: Array<string>(12).fill("! API NEEDS YOU"), still: "! API NEEDS YOU" });
+    expect(boardFrames([...agents, { name: "api", status: "blocked" }], 0, 260, now)).toEqual({ needs: true, frames: Array<string>(12).fill("! API NEEDS YOU"), still: "! API NEEDS YOU", lines: ["! API NEEDS YOU"] });
     expect(boardFrames([{ name: "site", status: "idle" }], 0, 260, now).frames).toEqual([]);
     // a long name scrolls by to its end, and holds still in a short form that fits
     const long = boardFrames([{ name: "Investigate the authentication failure", status: "blocked" }], 0, 90, now);
     expect([long.frames.at(-1)?.endsWith("NEEDS YOU"), long.still]).toEqual([true, "! 1 NEEDS YOU"]);
     expect(boardFrames(agents, 0, 260, now).still).toBe("OVIS SHIPPED 14M");
+  });
+
+  it("gives the board's whole lines to a tap, a key or a screen reader, without motion", async () => {
+    const now = Date.UTC(2026, 10, 30, 12);
+    await page.render(<OfficeBoard width={250} room={OFFICE_HEIGHT} agents={[{ name: "Investigate the authentication failure", status: "blocked" }]} load={0} now={now} />);
+    const board = all("button.fork-office-board")[0]!;
+    expect([board.getAttribute("aria-label"), board.title, board.getAttribute("aria-expanded")]).toEqual(["! INVESTIGATE THE AUTHENTICATION FAILURE NEEDS YOU", "! INVESTIGATE THE AUTHENTICATION FAILURE NEEDS YOU", "false"]);
+    await act(async () => { board.click(); });
+    expect([board.getAttribute("aria-expanded"), all(".fork-office-board-full")[0]?.textContent]).toEqual(["true", "! INVESTIGATE THE AUTHENTICATION FAILURE NEEDS YOU"]);
   });
 
   it("follows the local clock from dawn to day, dusk and night", () => {

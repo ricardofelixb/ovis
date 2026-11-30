@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from "react";
+import { memo, useState, type CSSProperties } from "react";
 
 import type { BoardAgent } from "./layout.ts";
 import { boardFrames } from "./layout.ts";
@@ -27,15 +27,17 @@ export const OfficeRoom = memo(function OfficeRoom({ width, height, minute, ...o
 
 /**
  * main.js's wallBoard(): an amber dot-matrix strip under the windows, cycling through who finished and when, red
- * while someone needs you. Its 250 ms frames are one column of lines that office.css steps through.
+ * while someone needs you. Its 250 ms frames are one column of lines that office.css steps through. A tap or a key opens
+ * its lines whole under it, as its tooltip and label give them.
  */
 export function OfficeBoard({ width, room, agents, load, now }: { width: number; room: number; agents: readonly BoardAgent[]; load: number; now: number }) {
+  const [open, setOpen] = useState(false);
   const B = sceneLayout(width, room, room).board;
   if (B === null) return null;
-  const { needs, frames, still } = boardFrames(agents, load, B.w - 8, now);
+  const { needs, frames, still, lines } = boardFrames(agents, load, B.w - 8, now);
   if (frames.length === 0) return null;
-  const tip = [...new Set(frames)].at(needs ? 0 : -1);
-  return <span className="fork-office-board" aria-hidden="true" data-needs={needs ? "true" : undefined} title={tip}
+  return <button type="button" className="fork-office-board" data-needs={needs ? "true" : undefined} aria-label={lines.join(" · ")} title={lines.join("\n")}
+    aria-expanded={open} onClick={() => setOpen(!open)} onBlur={() => setOpen(false)} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
     style={{ left: B.x, top: B.y, width: B.w, height: B.h, "--office-frames": frames.length } as CSSProperties}>
     <svg width={B.w + 4} height={B.h + 8} viewBox={`${-2} ${-6} ${B.w + 4} ${B.h + 8}`} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
       <rect x={-2} y={-2} width={B.w + 4} height={B.h + 4} fill="#0a0c1a" />
@@ -46,9 +48,12 @@ export function OfficeBoard({ width, room, agents, load, now }: { width: number;
       <rect x={1} y={-5} width={2} height={2} fill="#6b7194" />
       <rect x={B.w - 3} y={-5} width={2} height={2} fill="#6b7194" />
     </svg>
-    <span className="fork-office-board-text" style={{ color: needs ? "#f38ba8" : "#f9b84a" }}>
+    <span className="fork-office-board-text" aria-hidden="true" style={{ color: needs ? "#f38ba8" : "#f9b84a" }}>
       <span className="fork-office-board-frames">{frames.map((frame, i) => <span key={i}>{frame}</span>)}</span>
       <span className="fork-office-board-still">{still}</span>
     </span>
-  </span>;
+    {open && <span className="fork-office-board-full" aria-hidden="true" style={{ background: "#14110c", borderColor: needs ? "#5a2234" : "#3a2f1c", color: needs ? "#f38ba8" : "#f9b84a" }}>
+      {lines.map((line, i) => <span key={i}>{line}</span>)}
+    </span>}
+  </button>;
 }

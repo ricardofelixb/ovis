@@ -91,6 +91,11 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
       assert.match(seen.board, /NEEDS YOU|SHIPPED/, `${label}: the board says who needs you or who shipped`);
       assert.equal(seen.friends, 0, `${label}: no agent friend's face while the office is on`);
       if (evidence) await shell.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-unfolded.png`) });
+      if (screen.phone) {
+        await page.locator("button.fork-office-board").tap();
+        assert.equal(await page.locator(".fork-office-board-full").count(), 1, `${label}: a tap opens the board's lines whole`);
+        await page.locator("button.fork-office-board").tap();
+      }
 
       if (!screen.phone) {
         // an intern opens its own pane, and its pet shows which one you are on
@@ -101,6 +106,14 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
         const quiet = await page.locator(".fork-office-board").evaluate((node) => [getComputedStyle(node.querySelector(".fork-office-board-frames")!).display, node.querySelector(".fork-office-board-still")!.textContent]);
         assert.equal(quiet[0], "none", `${label}: reduced motion holds the board still`);
         assert.ok((quiet[1] ?? "").length > 0, `${label}: on one line that fits`);
+        // its lines whole, from a key, still
+        const board = page.locator("button.fork-office-board");
+        await board.focus();
+        await page.keyboard.press("Enter");
+        const whole = await board.evaluate((node) => [node.getAttribute("aria-label"), [...node.querySelectorAll(".fork-office-board-full > span")].map((line) => line.textContent).join(" · ")]);
+        assert.ok(whole[0] && whole[0] === whole[1], `${label}: Enter opens the board's lines whole: ${JSON.stringify(whole)}`);
+        if (evidence) await office.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-board-open.png`) });
+        await page.keyboard.press("Escape");
         await page.emulateMedia({ reducedMotion: "no-preference" });
       }
 

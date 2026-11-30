@@ -54,7 +54,32 @@
 /* main.js's board under the windows: a bezel, a dark face with scanlines, its 250 ms frames stepping by */
 .fork-office-board {
   position: absolute;
-  pointer-events: auto;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.fork-office-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* the board's lines whole, under it, wrapped and still */
+.fork-office-board-full {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 5px;
+  border: 1px solid;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .fork-office-board > svg {
