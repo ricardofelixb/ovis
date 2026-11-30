@@ -4,13 +4,13 @@ import { friendKey } from "../../../shared/friends.ts";
 import { useMachineId } from "../../lib/machineContext.tsx";
 import { useSettings } from "../../lib/settings.ts";
 import { paneStatus } from "../../lib/status.ts";
-import { AgentMark } from "../../components/AgentMark.tsx";
 import { AgentFriend } from "./AgentFriend.tsx";
 import { useFriends } from "./friends.ts";
+import { AgentFace } from "../office/PetFace.tsx";
 
-/** A split's two friends replace the ordinary status/agent marks only when enabled. */
+/** A split's two friends, or with Pixel office its two pets, replace the ordinary status/agent marks; Default keeps them. */
 export function TabFriends({ panes, children }: { panes: PaneInfo[]; children: ReactNode }) {
-  const enabled = useSettings().settings.agentFriends;
+  const enabled = useSettings().settings.agentsView !== "default";
   const friends = useFriends();
   const machineId = useMachineId();
   if (!enabled || !panes.some((pane) => pane.agent)) return children;
@@ -20,7 +20,7 @@ export function TabFriends({ panes, children }: { panes: PaneInfo[]; children: R
       const friend = friends[friendKey(machineId, pane.pane_id)];
       const status = paneStatus(pane as HerdrPane);
       return friend ? <AgentFriend key={pane.pane_id} friend={friend} agent={pane.agent!} status={status === "waiting" ? "working" : status === "unknown" ? undefined : status} />
-        : <AgentMark key={pane.pane_id} agent={pane.agent!} size={16} />;
+        : <AgentFace key={pane.pane_id} agent={pane.agent!} size={16} status={status} />;
     })}
   </span>;
 }

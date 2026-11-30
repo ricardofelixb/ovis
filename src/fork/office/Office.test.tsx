@@ -8,6 +8,8 @@ import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { SettingsQuery } from "../../components/SettingsControls.tsx";
 import { ForkPage } from "../settings/SettingsRows.tsx";
+import { ForkInboxAvatar } from "../inbox/InboxAvatar.tsx";
+import { TabFriends } from "../friends/TabFriends.tsx";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -85,7 +87,7 @@ describe("the pixel office", () => {
 
 describe("Settings → Fork → Agents section", () => {
   it("finds either tab's rows in settings search, whichever tab is picked", async () => {
-    for (const agentsView of ["list", "office"]) {
+    for (const agentsView of ["default", "friends", "office"]) {
       localStorage.setItem("ovis:fork-settings", JSON.stringify({ agentsView }));
       for (const word of ["workspace", "badge"]) {
         await page.render(<SettingsProvider><SettingsQuery.Provider value={[word]}><ForkPage /></SettingsQuery.Provider></SettingsProvider>);
@@ -93,5 +95,31 @@ describe("Settings → Fork → Agents section", () => {
         await page.render(null);
       }
     }
+  });
+});
+
+describe("one identity with Pixel office", () => {
+  const panes = machines[0]!.snapshot!.panes;
+  const pane = panes.find((candidate) => candidate.pane_id === "w1C:p1")!;
+  async function face(agentsView: string) {
+    localStorage.setItem("ovis:fork-settings", JSON.stringify({ agentsView }));
+    await page.render(<SettingsProvider>
+      <ForkInboxAvatar row={{ mark: "claude", pane, machine: { id: "local" } }} />
+      <TabFriends panes={[pane]}><span className="tab-mark" /></TabFriends>
+    </SettingsProvider>);
+  }
+
+  it("draws the agent's harness pet, in its mood, in the inbox row and the tab instead of its mark or friend", async () => {
+    await face("office");
+    const pets = all(".agent-friend.is-pet > .office-pet");
+    expect(pets.map((pet) => [pet.closest(".inbox-avatar-face, .tab-strip-faces")?.className, pet.dataset["species"]]))
+      .toEqual([["inbox-avatar-face", "crab"], ["tab-strip-faces", "crab"]]);
+    expect(all(".agent-friend img, .tab-mark")).toEqual([]);
+    expect(pets[0]!.dataset["mood"]).toBe("stab");
+    await page.render(null);
+
+    await face("default");
+    expect(all(".office-pet")).toEqual([]);
+    expect(all(".inbox-avatar-face .agent-mark, .tab-mark")).toHaveLength(2);
   });
 });

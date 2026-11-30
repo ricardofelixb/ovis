@@ -213,11 +213,11 @@
 }
 
 /* duck.js's .loop(): Pet.tsx sets each group's from, to and period */
-.fork-office .office-move {
+.office-pet .office-move {
   animation: fork-office-move calc(var(--office-period) / 2) steps(2, jump-none) infinite alternate;
 }
 
-.fork-office .office-blink {
+.office-pet .office-blink {
   animation: fork-office-fade calc(var(--office-period) / 2) steps(2, jump-none) infinite alternate;
 }
 
@@ -237,5 +237,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fork-office :is(.office-move, .office-blink, .fork-office-light, .fork-office-led) { animation: none; }
+  .fork-office :is(.fork-office-light, .fork-office-led), .office-pet :is(.office-move, .office-blink) { animation: none; }
 }
+
+/* A pet's head where a friend would stand (PetFace.tsx): it fills the friend's slot. Resting it keeps still, so an
+   idle list holds no running animation; an offline row stills it too. */
+.agent-friend.is-pet > .office-pet { display: block; width: 100%; height: 100%; }
+.agent-friend.is-pet > .office-pet[data-mood="content"] *, .is-offline .agent-friend.is-pet * { animation: none; }

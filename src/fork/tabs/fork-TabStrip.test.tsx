@@ -88,14 +88,14 @@ describe("the tab strip folds job agents into their parent's tab (Fold sub-agent
     expect(selected).toBe(child.pane_id);
   });
 
-  it("folds with Fold sub-agents on and Agent friends off", async () => {
+  it("folds with Fold sub-agents on and Default agents", async () => {
     localStorage.setItem("ovis:settings", JSON.stringify({ foldSubAgents: true, agentFriends: false }));
     await draw(OVIS_CORE);
     expect(page.container.querySelectorAll(".tab-strip-label")).toHaveLength(1);
     expect(page.one(".workspace-fold-count").textContent).toBe("+1");
   });
 
-  it("keeps both tabs with Agent friends on and Fold sub-agents off", async () => {
+  it("keeps both tabs with Friends and Fold sub-agents off", async () => {
     localStorage.setItem("ovis:settings", JSON.stringify({ foldSubAgents: false, agentFriends: true }));
     await draw(OVIS_CORE);
     expect(page.container.querySelectorAll(".tab-strip-label")).toHaveLength(2);

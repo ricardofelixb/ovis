@@ -96,6 +96,8 @@ const PENGUIN_FEET: Box[] = [[66, 206, 48, 12, "#F5A623"], [136, 206, 48, 12, "#
 const ROOM = 118;
 const WIDTH = ROOM + 250;
 const HEIGHT = 240;
+/** the body's 200 units square with room for its claws, wings and cheering hop */
+const FACE = "5 -20 240 240";
 
 const boxes = (list: readonly Box[]): ReactNode => list.map(([x, y, w, h, fill], i) => <rect key={i} x={x} y={y} width={w} height={h} fill={fill} />);
 /** duck.js's .loop("top"): moved between two offsets from where it is drawn */
@@ -105,8 +107,11 @@ const Move = ({ from, to, ms, children }: { from: number; to: number; ms: number
 const Blink = ({ from, to, ms, children }: { from: number; to: number; ms: number; children: ReactNode }) =>
   <g className="office-blink" style={{ "--office-from": from, "--office-to": to, "--office-period": `${ms}ms` } as CSSProperties}>{children}</g>;
 
-/** One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). */
-export function Pet({ species, mood, height }: { species: Species; mood: Mood; height: number }) {
+/**
+ * One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). As a `face` it is
+ * the pet alone, without its legs or desk props, in a square that fills its slot (PetFace.tsx).
+ */
+export function Pet({ species, mood, height, face = false }: { species: Species; mood: Mood; height?: number; face?: boolean }) {
   const sp = SPECIES[species];
   const { body: BODY, shade: SHADE, eye: EYE, badge: BADGE } = sp;
   const typing = mood === "stab", waving = mood === "angry", cheer = mood === "happy", rest = mood === "content";
@@ -175,8 +180,9 @@ export function Pet({ species, mood, height }: { species: Species; mood: Mood; h
       : <g key={i}>{boxes([[x, 200, sp.legW ?? 22, 40, SHADE]])}</g>);
 
   const bob = cheer ? { from: 0, to: -18, ms: 300 } : typing ? { from: 0, to: 3, ms: 480 } : { from: 0, to: 7, ms: 1200 };
-  return <svg className="office-pet" data-species={species} data-mood={mood} viewBox={`${-ROOM} 0 ${WIDTH} ${HEIGHT}`} width={Math.round((height * WIDTH) / HEIGHT)} height={height} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
-    {legs}
-    <Move {...bob}>{claws}{body}{helmet}{eyes}{badge}{props}</Move>
+  const size = face ? { viewBox: FACE } : { viewBox: `${-ROOM} 0 ${WIDTH} ${HEIGHT}`, width: Math.round(((height ?? HEIGHT) * WIDTH) / HEIGHT), height };
+  return <svg className="office-pet" data-species={species} data-mood={mood} {...size} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+    {!face && legs}
+    <Move {...bob}>{claws}{body}{helmet}{eyes}{badge}{!face && props}</Move>
   </svg>;
 }
