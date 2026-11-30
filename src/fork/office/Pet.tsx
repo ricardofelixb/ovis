@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 
 import { swing, useLoop } from "./loop.ts";
+import { WAVES } from "./palette.ts";
 
 /*
  * The office pets, ported from Pixel HQ's mods/company-agents/duck.js (MIT, see THIRD_PARTY_NOTICES.md): the same
@@ -113,7 +114,7 @@ const boxes = (list: readonly Box[]): ReactNode => list.map(([x, y, w, h, fill],
  * Each is a layer of its own over the still parts (Layers below), so the browser moves or fades it on the GPU and never
  * paints the pet again: a pet is hundreds of rectangles, which an animated group inside one svg repaints at every step.
  */
-interface Loop { loop: "move" | "blink"; from: number; to: number; ms: number; parts: Part[] }
+interface Loop { loop: "move" | "blink" | "wave"; from: number; to: number; ms: number; at?: number; parts: Part[] }
 /** the still rectangles, or a layer that moves */
 type Part = ReactNode | Loop;
 const isLoop = (part: Part): part is Loop => typeof part === "object" && part !== null && "loop" in part;
@@ -146,8 +147,8 @@ function Layers({ parts, viewBox, units, still }: { parts: readonly Part[]; view
 
 /** a moving part's layer, its loop on the GPU (loop.ts); a still pet's holds where it is drawn */
 function LoopPart({ part, units, still, children }: { part: Loop; units: number; still: boolean; children: ReactNode }) {
-  const at = (v: number): string | number => part.loop === "blink" ? v : `translateY(round(nearest, ${((v / units) * 100).toFixed(4)}%, 1px))`;
-  const ref = useLoop<HTMLSpanElement>(still ? null : swing(part.loop === "blink" ? "opacity" : "transform", at(part.from), at(part.to), part.ms));
+  const at = (v: number): string | number => part.loop !== "move" ? v : `translateY(round(nearest, ${((v / units) * 100).toFixed(4)}%, 1px))`;
+  const ref = useLoop<HTMLSpanElement>(still ? null : { ...swing(part.loop === "move" ? "transform" : "opacity", at(part.from), at(part.to), part.ms), at: part.at });
   return <span ref={ref} className={`office-pet-part office-${part.loop}`}>{children}</span>;
 }
 
@@ -155,7 +156,7 @@ function LoopPart({ part, units, still, children }: { part: Loop; units: number;
  * One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). As an `avatar` it is
  * the pet alone, without the desk's props, framed as Pixel HQ's pets/*.svg in a square that fills its slot (PetFace.tsx).
  */
-export function Pet({ species, mood, height, avatar = false, pace = 1 }: { species: Species; mood: Mood; height?: number; avatar?: boolean; pace?: number }) {
+export function Pet({ species, mood, height, avatar = false, pace = 1, speaking = false }: { species: Species; mood: Mood; height?: number; avatar?: boolean; pace?: number; speaking?: boolean }) {
   const sp = SPECIES[species];
   // duck.js's `pace`, 1 to 2: typing speeds up with every sub-agent at the desk
   const fast = (ms: number): number => Math.round(ms / Math.max(1, Math.min(2, pace)));
@@ -225,10 +226,17 @@ export function Pet({ species, mood, height, avatar = false, pace = 1 }: { speci
     : (sp.legs ?? [45, 90, 145, 190]).map((x, i) => cheer ? Move(i % 2 ? -6 : 0, i % 2 ? 0 : -6, 600, boxes([[x, 200, sp.legW ?? 22, 40, SHADE]]))
       : <g key={i}>{boxes([[x, 200, sp.legW ?? 22, 40, SHADE]])}</g>);
 
+  // its reply read aloud (voice/speech.ts): duck.js's alarm sound waves, two bars each side of the head, the outer
+  // half a lap behind the inner so the sound travels out; over the pet in any mood, mounted only while it speaks
+  const sound = (x: number, h: number, color: string): Box[] => [[x, 45 - h / 2, 10, h, color], [240 - x, 45 - h / 2, 10, h, color]];
+  const waves: Part[] = speaking && !avatar
+    ? [{ loop: "wave", from: 0.2, to: 1, ms: 800, parts: [boxes(sound(-20, 36, WAVES.inner))] }, { loop: "wave", from: 0.2, to: 1, ms: 800, at: 400, parts: [boxes(sound(-40, 64, WAVES.outer))] }]
+    : [];
+
   const bob = cheer ? { from: 0, to: -18, ms: 300 } : typing ? { from: 0, to: 3, ms: fast(480) } : { from: 0, to: 7, ms: 1200 };
   const viewBox = avatar ? AVATAR : `${-ROOM} 0 ${WIDTH} ${HEIGHT}`;
   const size = avatar ? undefined : { width: Math.round(((height ?? HEIGHT) * WIDTH) / HEIGHT), height: height ?? HEIGHT };
-  const parts: Part[] = [...legs, Move(bob.from, bob.to, bob.ms, ...claws, body, ...helmet, ...[eyes].flat(), badge, ...(avatar ? [] : props))];
+  const parts: Part[] = [...legs, Move(bob.from, bob.to, bob.ms, ...claws, body, ...helmet, ...[eyes].flat(), badge, ...(avatar ? [] : props), ...waves)];
   return <span className={`office-pet${avatar ? " is-avatar" : ""}`} data-species={species} data-mood={mood} style={size} aria-hidden="true">
     <Layers parts={parts} viewBox={viewBox} units={avatar ? 275 : HEIGHT} still={avatar && rest} />
   </span>;
