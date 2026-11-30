@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import type { Machine } from "../../../shared/machines.ts";
 import { agentGroup, type AgentGroup, type AgentRow } from "../../lib/agentRoster.ts";
 import type { AgentStatus } from "../../../shared/protocol.ts";
 import { useT } from "../../lib/i18n.ts";
@@ -15,6 +16,8 @@ const PET_HEIGHT = 46;
 interface OfficeProps {
   /** the rows the Agents section shows, in its order */
   rows: readonly AgentRow[];
+  /** every PC, so the selected pane's workspace is found even on a PC that runs no agent */
+  machines: readonly Machine[];
   title: (row: AgentRow) => string;
   status: (row: AgentRow) => AgentStatus | undefined;
   selected: { machineId: string; paneId: string | null };
@@ -28,13 +31,13 @@ interface OfficeProps {
  * (mods/company-agents/scene.js and duck.js, MIT, see THIRD_PARTY_NOTICES.md), one desk per agent row.
  * The room takes Ovis's tokens (office.css); only the pets keep their harness's colors.
  */
-export function ForkAgentsOffice({ rows, title, status, selected, onSelect, children }: OfficeProps) {
+export function ForkAgentsOffice({ rows, machines, title, status, selected, onSelect, children }: OfficeProps) {
   const { settings } = useSettings();
   const t = useT();
   if (settings.agentsView !== "office") return <>{children}</>;
   // like Pixel HQ's floors: only the agents of the workspace the selected pane is in
-  const workspace = settings.officeThisWorkspace ? selectedWorkspace(rows, selected) : null;
-  const seated = workspace === null ? rows : rows.filter(({ machine, entry }) => machine.id === workspace.machineId && entry.pane.workspace_id === workspace.id);
+  const workspace = settings.officeThisWorkspace ? selectedWorkspace(machines, selected) : null;
+  const seated = settings.officeThisWorkspace ? rows.filter(({ machine, entry }) => machine.id === workspace?.machineId && entry.pane.workspace_id === workspace.id) : rows;
   return <div className="fork-office" role="group" aria-label={t("Pixel office")}>
     <OfficeWall />
     {seated.length === 0
@@ -46,8 +49,8 @@ export function ForkAgentsOffice({ rows, title, status, selected, onSelect, chil
   </div>;
 }
 
-function selectedWorkspace(rows: readonly AgentRow[], { machineId, paneId }: OfficeProps["selected"]): { machineId: string; id: string } | null {
-  const machine = rows.find((row) => row.machine.id === machineId)?.machine;
+function selectedWorkspace(machines: readonly Machine[], { machineId, paneId }: OfficeProps["selected"]): { machineId: string; id: string } | null {
+  const machine = machines.find((candidate) => candidate.id === machineId);
   const pane = machine?.snapshot?.panes.find((candidate) => candidate.pane_id === paneId);
   return pane === undefined ? null : { machineId, id: pane.workspace_id };
 }

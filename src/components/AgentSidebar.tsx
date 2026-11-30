@@ -727,7 +727,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     </button>
     <div ref={listRef} className="agent-list-contents" id={listId} hidden={folded}>
       <p className={shownEmpty === null ? "visually-hidden" : "agent-empty"} role="status">{shownEmpty}</p>
-      {rows.length > 0 && <ForkAgentsOffice rows={rows} title={(row) => describe(row).title} status={rowStatus} selected={{ machineId: selectedMachineId, paneId: selectedPaneId }} onSelect={onSelect}>
+      {rows.length > 0 && <ForkAgentsOffice rows={rows} machines={machines} title={(row) => describe(row).title} status={rowStatus} selected={{ machineId: selectedMachineId, paneId: selectedPaneId }} onSelect={onSelect}>
         {split.pinned.length > 0 && <>
           <p className="sidebar-pinned-label" aria-hidden="true"><span><Pin />{t("Pinned")}</span></p>
           <ul className="agent-list agent-list-pinned sidebar-pinned" aria-label={t("Pinned")}>{split.pinned.map((row) => agentItem(row))}</ul>
