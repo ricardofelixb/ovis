@@ -111,8 +111,6 @@ Only tokens overridden by `[data-theme="light"]` have a light value. Both column
 | Syntax/type | `--syntax-type` | `#6cb8d6` | `#155a72` |
 | Syntax/variable | `--syntax-variable` | `#e0c08f` | `#7a5418` |
 | Syntax/meta | `--syntax-meta` | `#b49dd6` | `#5d4791` |
-| Pixel scene/dark pole | `--pole-dark` | `#000` | `#000` |
-| Pixel scene/light pole | `--pole-light` | `#fff` | `#fff` |
 | Alert/background | `--droplet-bg` | `#000` | `#000` |
 | Alert/text | `--droplet-text` | `#f5f5f7` | `#f5f5f7` |
 | Alert/dim text | `--droplet-text-dim` | `rgba(245, 245, 247, 0.62)` | `rgba(245, 245, 247, 0.62)` |
