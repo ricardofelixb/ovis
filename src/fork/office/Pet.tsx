@@ -99,7 +99,8 @@ const HEIGHT = 240;
 
 /**
  * Pixel HQ's avatar of a pet (pets/*.svg): the whole pet, its claws, legs and lanyard badge, on the svgs' dark rounded plate
- * (which keeps the sheep and the herald clear on a light or a dark theme), without the desk's props beside it. Their 296 by 280
+ * (which keeps the sheep and the herald clear on a light or a dark theme), without the desk's props: as there, its own pose
+ * and motion show its mood (the row's status mark says blocked or idle). Their 296 by 280
  * frame, made a 275-unit square about the body: 12.5 units a pixel in a 22px slot, with the body's edges on whole pixels (office.css).
  */
 const AVATAR = "-12.5 -25 275 275";
@@ -115,8 +116,7 @@ const Blink = ({ from, to, ms, children }: { from: number; to: number; ms: numbe
 
 /**
  * One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). As an `avatar` it is
- * the pet alone, framed as Pixel HQ's pets/*.svg, in a square that fills its slot (PetFace.tsx): only the laptop of the
- * desk's props, in front of it, is in that frame.
+ * the pet alone, without the desk's props, framed as Pixel HQ's pets/*.svg in a square that fills its slot (PetFace.tsx).
  */
 export function Pet({ species, mood, height, avatar = false, pace = 1 }: { species: Species; mood: Mood; height?: number; avatar?: boolean; pace?: number }) {
   const sp = SPECIES[species];
@@ -194,6 +194,6 @@ export function Pet({ species, mood, height, avatar = false, pace = 1 }: { speci
   return <svg className="office-pet" data-species={species} data-mood={mood} {...size} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
     {avatar && <rect x={-12.5} y={-25} width={275} height={275} rx={26} fill={PLATE} />}
     {legs}
-    <Move {...bob}>{claws}{body}{helmet}{eyes}{badge}{avatar && !typing ? null : props}</Move>
+    <Move {...bob}>{claws}{body}{helmet}{eyes}{badge}{!avatar && props}</Move>
   </svg>;
 }

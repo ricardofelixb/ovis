@@ -234,7 +234,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fork-office *, .office-pet * { animation: none; }
+  /* as specific as the loops above, which would outrank a bare `*` */
+  :is(.fork-office, .office-pet) :is(*, .office-move, .office-blink, .office-rise) { animation: none; }
   /* the board holds one line that fits instead of scrolling a long one */
   .fork-office-board-frames { display: none; }
   .fork-office-board-still { display: block; }
