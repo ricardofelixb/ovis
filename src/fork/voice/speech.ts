@@ -226,8 +226,9 @@ function play(id: string, markdown: string, voice: SpeechVoice, from: string): v
       for (let index = 0; index < chunks.length; index++) {
         const buffer = await pending[index]!;
         if (mine !== session) return;
-        // a reply nobody tapped for, where the browser kept the audio asleep: it would wait silent forever
-        if (from !== "" && context!.state !== "running") throw new Error("audio needs a tap");
+        // a reply nobody tapped for, where the browser kept the audio asleep: it would wait silent forever (once it
+        // plays, a sleeping context is the user's pause)
+        if (from !== "" && playback.status === "loading" && context!.state !== "running") throw new Error("audio needs a tap");
         ask(index + AHEAD + 1);
         const at = Math.max(context!.currentTime, end);
         end = at + buffer.duration;

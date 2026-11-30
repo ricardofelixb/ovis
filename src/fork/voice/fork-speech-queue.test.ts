@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "bun:test";
-import { dropSpeech, queueSpeech, speak, stopSpeech } from "./speech.ts";
+import { dropSpeech, queueSpeech, speak, speechChunks, stopSpeech, toggleSpeechPause } from "./speech.ts";
 
 type Source = { onended: (() => void) | null; connect(): void; start(): void; stop(): void };
 let sources: Source[] = [];
@@ -19,12 +19,16 @@ class FakeAudioContext {
 
 /** The texts the server was asked to speak, in order: a reply starts with its first stretch's request. */
 let asked: string[] = [];
+/** A request for one of these texts waits until the test lets it answer. */
+let held = new Map<string, () => void>();
 const realFetch = globalThis.fetch;
 const realContext = (globalThis as { AudioContext?: unknown }).AudioContext;
 beforeAll(() => {
   Object.assign(globalThis, { AudioContext: FakeAudioContext });
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-    asked.push((JSON.parse(String(init?.body)) as { text: string }).text);
+    const { text } = JSON.parse(String(init?.body)) as { text: string };
+    asked.push(text);
+    if (held.has(text)) await new Promise<void>((resolve) => held.set(text, resolve));
     return new Response(new ArrayBuffer(8));
   }) as typeof fetch;
 });
@@ -37,6 +41,7 @@ beforeEach(() => {
   stopSpeech();
   asked = [];
   sources = [];
+  held = new Map();
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -108,4 +113,18 @@ it("drops only the queued replies of an agent that is not being read", async () 
   dropSpeech("pc:a");
   await ends();
   expect(asked).toEqual(["Agent b first.", "Agent c after."]);
+});
+
+it("keeps a reply paused while its later words arrive, the next one waiting", async () => {
+  const reply = "Opening words of a long reply. Then its second sentence. And its third one.";
+  const [, second] = speechChunks(reply);
+  held.set(second!, () => {});
+  queueSpeech("pc:a", "a:9", reply, "alba");
+  queueSpeech("pc:b", "b:9", "Next reply.", "alba");
+  await settle();
+  toggleSpeechPause();
+  held.get(second!)!();
+  await settle();
+  await settle();
+  expect(asked).not.toContain("Next reply.");
 });
