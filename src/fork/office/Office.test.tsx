@@ -134,14 +134,14 @@ describe("an agent reading its reply aloud", () => {
     Object.assign(globalThis, { AudioContext: FakeAudioContext });
     // the server answers when the test lets it: until then the reply is loading
     const answered = new Promise<void>((resolve) => { answer = resolve; });
-    globalThis.fetch = (async () => { await answered; return new Response(new ArrayBuffer(8)); }) as unknown as typeof fetch;
+    globalThis.fetch = Object.assign(async () => { await answered; return new Response(new ArrayBuffer(8)); }, { preconnect: realFetch.preconnect });
   });
   afterEach(async () => {
     await act(async () => { stopSpeech(); });
     globalThis.fetch = realFetch;
     Object.assign(globalThis, { AudioContext: realContext });
   });
-  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const startReply = () => act(async () => { answer(); });
   const waves = (pane: string) => all(`.fork-office-desk[data-pane="${pane}"] .fork-office-cubicle .office-wave`).length;
   const label = (pane: string) => all(`.fork-office-desk[data-pane="${pane}"] button`)[0]!.getAttribute("aria-label");
 
@@ -149,8 +149,7 @@ describe("an agent reading its reply aloud", () => {
     await draw({ agentsView: "office" });
     await act(async () => { queueSpeech("local:w1C:p1", "w1C:p1:1", "Hello there.", "alba"); });
     expect(waves("w1C:p1")).toBe(0);
-    answer();
-    await settle();
+    await startReply();
     expect([waves("w1C:p1"), waves("w1D:p1"), waves("w1E:p1")]).toEqual([2, 0, 0]);
     expect(label("w1C:p1")).toContain("Speaking");
     expect(label("w1D:p1")).not.toContain("Speaking");
@@ -170,11 +169,19 @@ describe("an agent reading its reply aloud", () => {
     team[0]!.snapshot!.panes.push({ ...structuredClone(lead), pane_id: "w1C:s1", parent_pane_id: lead.pane_id });
     await draw({ agentsView: "office" }, () => {}, team);
     await act(async () => { queueSpeech("local:w1C:s1", "w1C:s1:1", "Hello there.", "alba"); });
-    answer();
-    await settle();
+    await startReply();
     const desk = all('.fork-office-desk[data-pane="w1C:p1"]')[0]!;
     expect([desk.querySelectorAll(".fork-office-intern .office-wave").length, waves("w1C:p1")]).toEqual([2, 0]);
-    expect(desk.querySelector(".fork-office-intern")?.getAttribute("aria-label")).toContain("Speaking");
+    const intern = desk.querySelector(".fork-office-intern")!;
+    expect(intern.getAttribute("aria-label")).toContain("Speaking");
+    // On a 1x screen, crisp SVG edges can round a subpixel bar away.
+    const pet = intern.querySelector<HTMLElement>(".office-pet")!;
+    const svg = pet.querySelector(".office-wave svg")!;
+    const [, , width, height] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+    const pixelsPerUnit = Math.min(parseFloat(pet.style.width) / width!, parseFloat(pet.style.height) / height!);
+    const bars = [...pet.querySelectorAll(".office-wave rect")];
+    expect(bars).toHaveLength(4);
+    for (const bar of bars) expect(Number(bar.getAttribute("width")) * pixelsPerUnit).toBeGreaterThanOrEqual(1);
   });
 });
 

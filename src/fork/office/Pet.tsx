@@ -6,7 +6,7 @@ import { WAVES } from "./palette.ts";
 /*
  * The office pets, ported from Pixel HQ's mods/company-agents/duck.js (MIT, see THIRD_PARTY_NOTICES.md): the same
  * pixel rectangles in the same units, with the body group's origin at 0,0 and the desk props reaching left of it.
- * Its .loop() motions are CSS keyframes here (office.css), in steps, and stop under reduced motion. Only the pets keep their
+ * Its .loop() motions use the Web Animations API (loop.ts), in steps, and stop under reduced motion. Only the pets keep their
  * own colors: each is its harness's, as in Pixel HQ.
  */
 
@@ -152,6 +152,18 @@ function LoopPart({ part, units, still, children }: { part: Loop; units: number;
   return <span ref={ref} className={`office-pet-part office-${part.loop}`}>{children}</span>;
 }
 
+/** Pixel HQ's alarm bars, moved beside the pet's head. Crisp edges need a full pixel even at intern scale. */
+function soundWaves({ width, height }: { width: number; height: number }): Loop[] {
+  const bar = Math.ceil(Math.max(10, WIDTH / width, HEIGHT / height));
+  const inner = -10 - bar, outer = inner - 2 * bar;
+  const pair = (x: number, h: number, color: string): ReactNode => boxes([[x, 45 - h / 2, bar, h, color], [250 - bar - x, 45 - h / 2, bar, h, color]]);
+  const ms = 800;
+  return [
+    { loop: "wave", from: 0.2, to: 1, ms, parts: [pair(inner, 36, WAVES.inner)] },
+    { loop: "wave", from: 0.2, to: 1, ms, at: ms / 2, parts: [pair(outer, 64, WAVES.outer)] },
+  ];
+}
+
 /**
  * One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). As an `avatar` it is
  * the pet alone, without the desk's props, framed as Pixel HQ's pets/*.svg in a square that fills its slot (PetFace.tsx).
@@ -226,17 +238,10 @@ export function Pet({ species, mood, height, avatar = false, pace = 1, speaking 
     : (sp.legs ?? [45, 90, 145, 190]).map((x, i) => cheer ? Move(i % 2 ? -6 : 0, i % 2 ? 0 : -6, 600, boxes([[x, 200, sp.legW ?? 22, 40, SHADE]]))
       : <g key={i}>{boxes([[x, 200, sp.legW ?? 22, 40, SHADE]])}</g>);
 
-  // its reply read aloud (voice/speech.ts): duck.js's alarm sound waves, two bars each side of the head, the outer
-  // half a lap behind the inner so the sound travels out; over the pet in any mood, mounted only while it speaks
-  const sound = (x: number, h: number, color: string): Box[] => [[x, 45 - h / 2, 10, h, color], [240 - x, 45 - h / 2, 10, h, color]];
-  const waves: Part[] = speaking && !avatar
-    ? [{ loop: "wave", from: 0.2, to: 1, ms: 800, parts: [boxes(sound(-20, 36, WAVES.inner))] }, { loop: "wave", from: 0.2, to: 1, ms: 800, at: 400, parts: [boxes(sound(-40, 64, WAVES.outer))] }]
-    : [];
-
   const bob = cheer ? { from: 0, to: -18, ms: 300 } : typing ? { from: 0, to: 3, ms: fast(480) } : { from: 0, to: 7, ms: 1200 };
   const viewBox = avatar ? AVATAR : `${-ROOM} 0 ${WIDTH} ${HEIGHT}`;
   const size = avatar ? undefined : { width: Math.round(((height ?? HEIGHT) * WIDTH) / HEIGHT), height: height ?? HEIGHT };
-  const parts: Part[] = [...legs, Move(bob.from, bob.to, bob.ms, ...claws, body, ...helmet, ...[eyes].flat(), badge, ...(avatar ? [] : props), ...waves)];
+  const parts: Part[] = [...legs, Move(bob.from, bob.to, bob.ms, ...claws, body, ...helmet, ...[eyes].flat(), badge, ...(avatar ? [] : props), ...(speaking && size ? soundWaves(size) : []))];
   return <span className={`office-pet${avatar ? " is-avatar" : ""}`} data-species={species} data-mood={mood} style={size} aria-hidden="true">
     <Layers parts={parts} viewBox={viewBox} units={avatar ? 275 : HEIGHT} still={avatar && rest} />
   </span>;

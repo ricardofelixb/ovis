@@ -19,15 +19,15 @@ shipped how long ago) and a desk per agent (`Desk.tsx`, `layout.ts`: main.js's c
 MacBook, pet at full size, nameplate and branch line, its grid and shrink to fit). Sub-agents (panes
 whose `parent_pane_id` is the agent's) sit at the front of its desk as small pets, three then +N,
 each its own button. Rectangles and colours are the original's, pulled toward the theme's
-`--bg-elevated`; motions are stepped CSS keyframes, off under reduced motion. Under Pixel office every
+`--bg-elevated`; motions step with the Web Animations API and stay still under reduced motion. Under Pixel office every
 agent face (inbox, sidebar, tabs, droplet) is the whole harness pet in its mood, framed as Pixel HQ's
 `pets/*.svg` on their dark plate and with no Harness badge (`PetFace.tsx`, `AgentFace`); push alerts keep their harness icons (pets there would need server work). Helper bots
 are left out: Ovis does not know a pane's shell jobs. Credit: THIRD_PARTY_NOTICES.md "Pixel HQ office".
-While an agent's reply that Speak replies reads by itself plays (`useSpeaking` in `src/fork/voice/speech.ts`,
-not while loading, paused or failed), its pet, lead or sub-agent, shows Pixel HQ's alarm sound waves beside
-its head (`Pet.tsx` `speaking`, accent-coloured `WAVES` in `palette.ts`, an 800 ms stepped opacity loop
-from `loop.ts`, outer bars half a lap behind, still under reduced motion) and its label says Speaking. A
-tapped reply lights no pet: its id names a pane but not its PC.
+While Speak replies reads an agent's reply, its pet shows Pixel HQ's alarm bars beside its head and
+its desk label says Speaking. This includes sub-agents. `useSpeaking` in `src/fork/voice/speech.ts`
+checks for active playback, so loading or paused replies show no bars. The inner and outer bars
+pulse half a lap apart on an 800 ms opacity loop and stay still under reduced motion. Tapped replies
+do not light up a pet because their IDs name a pane but not its PC.
 Upstream hooks: `src/components/AgentSidebar.tsx` the list body wrapped in `<ForkAgentsOffice>` and
 `AgentFace` for a row without a friend; `src/components/Droplet.tsx` `AgentFace` for the mark;
 `src/components/Sidebar.tsx` `forkWorktreeMark` given `agentsView !== "default"`;

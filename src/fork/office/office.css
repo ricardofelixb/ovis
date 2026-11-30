@@ -305,6 +305,10 @@
   overflow: visible;
 }
 
+.office-wave { pointer-events: none; }
+/* The interns are close enough for a neighbor to cover the bars. Raise the bars, not the pet. */
+.fork-office-intern .office-wave { z-index: 1; }
+
 /* duck.js's and scene.js's .loop() motions run on the GPU, none under reduced motion (loop.ts) */
 @media (prefers-reduced-motion: reduce) {
   /* the board holds one line that fits instead of scrolling a long one */
