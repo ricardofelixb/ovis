@@ -11,6 +11,7 @@ import { DETACHED, usePaneBranch } from "../../lib/paneBranch.ts";
 import { sidebarPinKey } from "../../lib/sidebarPins.ts";
 import { useSettings } from "../../lib/settings.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
+import { useFocusTrap } from "../../lib/useFocusTrap.ts";
 import { useSpeaksReplies } from "../voice/speakReplies.tsx";
 import { useSpeaking } from "../voice/speech.ts";
 import { OfficeDesk, type Intern } from "./Desk.tsx";
@@ -208,9 +209,10 @@ export function ForkAgentsOffice({ rows, machines, title, status, selected, onSe
   const finished = workspace === null ? 0 : rows.filter((row) => row.machine.id === workspace.machineId && row.entry.pane.workspace_id === workspace.id && agentGroup(status(row)) === "done").length;
   const merged = useMergedToday(workspace, finished, minute);
   const talk = useTalkMode(on && settings.readAloud, selected.paneId === null ? null : { key: sidebarPinKey(selected.machineId, selected.paneId), machineId: selected.machineId, paneId: selected.paneId });
-  // the keyboard goes to the overlay, so the space bar talks and the phone drawer it was opened from (now closed,
-  // talk.tsx's TalkButton) sees the focus owned by a modal and leaves it there
-  useEffect(() => { if (talk.open) office.current?.focus({ preventScroll: true }); }, [talk.open]);
+  // the keyboard stays in the overlay: the space bar talks, and Tab never reaches the header's toggle of the phone
+  // drawer it was opened from (now closed, talk.tsx's TalkButton), which would open it again over the office
+  const trap = useFocusTrap<HTMLDivElement>(talk.open, { startOnSurface: true });
+  const surface = useCallback((node: HTMLDivElement | null) => { measure(node); trap.current = node; }, [measure, trap]);
   // a phone's Back leaves it, as it closes the app's other surfaces
   usePhoneSheetBack(() => talk.setOpen(false), talk.open);
   if (!on) return <>{children}</>;
@@ -235,7 +237,7 @@ export function ForkAgentsOffice({ rows, machines, title, status, selected, onSe
   const needYou = board.filter((agent) => agent.status === "blocked").length;
   // talk mode lays it over the whole screen, out of the sidebar and out of reach of its transform (a phone's drawer),
   // as a modal: the drawer's swipe (lib/edgeSwipe.ts) and the app's shortcuts leave it alone (talk.tsx)
-  const drawn = <div ref={measure} className={`fork-office${talk.open ? " is-talking" : ""}`} role={talk.open ? "dialog" : "group"} aria-modal={talk.open || undefined}
+  const drawn = <div ref={surface} className={`fork-office${talk.open ? " is-talking" : ""}`} role={talk.open ? "dialog" : "group"} aria-modal={talk.open || undefined}
     tabIndex={talk.open ? -1 : undefined} aria-label={t("Pixel office")} style={talk.open ? undefined : { height: needed }}>
     <TalkContext.Provider value={talk}>
     <OfficeRoom width={width} height={height} minute={minute} room={plan.wall} needYou={needYou} load={load}
