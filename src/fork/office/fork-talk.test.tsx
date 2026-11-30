@@ -89,6 +89,13 @@ describe("the pixel office's talk mode", () => {
     expect(overlay.getAttribute("aria-label")).toBe("Pixel office");
     expect(document.activeElement).toBe(overlay);
     expect(document.getElementById("workspace-drawer")?.classList.contains("is-open")).toBe(false);
+    // Tab and Shift+Tab go round the office, never out to the header's toggle that would open the drawer again
+    for (const shiftKey of [false, true]) {
+      const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement!.dispatchEvent(tab); });
+      expect(tab.defaultPrevented).toBe(true);
+      expect(overlay.contains(document.activeElement)).toBe(true);
+    }
     await act(async () => toggle()!.click());
     expect(document.querySelector(".fork-office.is-talking")).toBeNull();
     expect(document.querySelector(".sidebar .fork-office")?.getAttribute("aria-modal")).toBeNull();
