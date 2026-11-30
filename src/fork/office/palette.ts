@@ -53,8 +53,8 @@ export const GEAR = {
 export const LIGHTS = [KEYWORD, NOTICE, DONE, TYPE, META, BLOCKED] as const;
 export const CODE = [KEYWORD, FUNCTION, STRING, NUMBER, VARIABLE, TYPE] as const;
 export const LED = { warn: KEYWORD } as const;
-export const DESKTOP = { top: tone(55), edge: tone(75), front: tone(25), paper: tone(50), paperEdge: tone(70), line: tone(5), mug: mix(LIGHT, NOTICE, 18), coffee: mix(NOTICE, DARK, 70), steam: mix(DIM, LIGHT, 40), mouse: tone(35) } as const;
-export const SCREEN = { ok: DONE, warn: NOTICE, error: BLOCKED, info: FUNCTION, text: TEXT, cursor: TEXT, dim: DIM, gutter: tone(10), hint: tone(5), strip: alpha(LIGHT, 4), line: alpha(DONE, 13), type: TYPE } as const;
+export const DESKTOP = { top: tone(55), edge: tone(75), front: tone(25), paper: tone(50), line: tone(5), mug: mix(LIGHT, NOTICE, 18), coffee: mix(NOTICE, DARK, 70), steam: mix(DIM, LIGHT, 40), mouse: tone(35) } as const;
+export const SCREEN = { ok: DONE, warn: NOTICE, error: BLOCKED, info: FUNCTION, text: TEXT, cursor: TEXT, dim: DIM, strip: alpha(LIGHT, 4), line: alpha(DONE, 13), type: TYPE } as const;
 /** the tech desk's light strips */
 export const STRIP = { a: TYPE, b: META, c: KEYWORD, d: TYPE, glow: alpha(TYPE, 10), screenGlow: alpha(FUNCTION, 5) } as const;
 
@@ -66,8 +66,8 @@ export const PLANT = {
 
 /** a desk's chair seen from behind, its cubicle panels and its steel desk (Desk.tsx) */
 export const CHAIR = {
-  outline: tone(-62), back: tone(-8), seat: tone(5), seatTop: tone(20), seam: tone(-18), stripe: tone(32), armShade: tone(-35), arm: tone(-15), armTop: tone(25),
-  stem: tone(-45), base: tone(-45), wheel: tone(-70), panel: tone(40), panelLit: tone(58), panelDark: tone(18),
+  outline: tone(-62), back: tone(-8), seat: tone(5), seatTop: tone(20), seam: tone(-18), stripe: tone(32), armShade: tone(-35), armTop: tone(25),
+  stem: tone(-45), wheel: tone(-70), panel: tone(40), panelLit: tone(58), panelDark: tone(18),
 } as const;
 export const STEEL = { top: tone(22), light: tone(38), front: tone(-12), shade: tone(-28), mouse: tone(60), well: tone(-45) } as const;
 
