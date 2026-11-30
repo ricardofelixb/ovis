@@ -29,6 +29,7 @@ beforeAll(() => {
   }) as typeof fetch;
 });
 afterAll(() => {
+  stopSpeech();
   globalThis.fetch = realFetch;
   Object.assign(globalThis, { AudioContext: realContext });
 });
