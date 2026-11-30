@@ -219,13 +219,14 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
     seenThemes["light"] = await look();
     await shoot("light");
     assert.notEqual(seenThemes["light"]!.wall, seenThemes["dark"]!.wall, "a light theme draws a lighter room");
-    // the tab's pet: whole pixels, square, inside its box, its badge on its corner
+    // the tab's pet: whole pixels, square, inside its box, and no harness badge though Harness badge is on (Pixel HQ's pets wear none)
     for (const [name, one] of Object.entries(seenThemes)) {
       const pet = one.pet;
       assert.ok(pet !== null, `${name}: the tab draws the agent's pet`);
-      assert.ok(Number.isInteger(pet.w) && pet.w % 11 === 0 && pet.w === pet.h, `${name}: the tab's pet is a whole number of pixels per cell and square: ${pet.w}x${pet.h}`);
+      assert.ok(Number.isInteger(pet.w) && pet.w % 22 === 0 && pet.w === pet.h, `${name}: the tab's pet is a whole number of pixels per cell and square: ${pet.w}x${pet.h}`);
       assert.ok(one.apart, `${name}: a split tab's heads do not overlap`);
       assert.ok(pet.w <= pet.box, `${name}: the tab's pet stays inside its box: ${JSON.stringify(pet)}`);
+      assert.equal(pet.badge, false, `${name}: the tab's pet wears no harness badge`);
     }
     assert.deepEqual(errors, [], "no page error while the theme switches");
     console.log(`ok themes: ${JSON.stringify(seenThemes)}`);

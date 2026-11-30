@@ -10,7 +10,7 @@ import "./office.css";
 export const useOfficeFaces = (): boolean => useSettings().settings.agentsView === "office";
 
 /**
- * A running agent's whole pet, as Pixel HQ's avatars draw it, in its mood: it fills a friend's slot (AgentFriend.css), so a
+ * A running agent's whole pet on its plate, as Pixel HQ's avatars draw it, in its mood: it fills a friend's slot (AgentFriend.css), so a
  * row, a tab or the droplet keeps its geometry, on whole pixels (office.css). Its harness colors are its own and its species
  * names the harness, so it wears no Harness badge (that is the friends'), as Pixel HQ's pets wear none; an offline row dims
  * it as it does a friend.

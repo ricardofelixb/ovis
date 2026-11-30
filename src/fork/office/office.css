@@ -240,8 +240,8 @@
   .fork-office-board-still { display: block; }
 }
 
-/* A pet where a friend would stand (PetFace.tsx), whole as Pixel HQ's avatars draw it: it fills the friend's slot, with
-   no plate, on any theme. It moves in its mood as at its desk, but resting it keeps still, so an idle list holds no
+/* A pet where a friend would stand (PetFace.tsx), whole as Pixel HQ's avatars draw it: it fills the friend's slot, on
+   their dark plate, so it reads on any theme. It moves in its mood as at its desk, but resting it keeps still, so an idle list holds no
    running animation; an offline row stills it too. */
 .agent-friend.is-pet > .office-pet {
   position: absolute;
