@@ -10,6 +10,8 @@ import { SettingsQuery } from "../../components/SettingsControls.tsx";
 import { ForkPage } from "../settings/SettingsRows.tsx";
 import { ForkInboxAvatar } from "../inbox/InboxAvatar.tsx";
 import { TabFriends } from "../friends/TabFriends.tsx";
+import { boardFrames, deskPlan } from "./layout.ts";
+import { phaseOf } from "./scene.ts";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -82,6 +84,45 @@ describe("the pixel office", () => {
     await draw({ agentsView: "office", officeThisWorkspace: true }, () => {}, [...machines, shell], { machineId: "pc-b", paneId: shellPane });
     expect(all(".fork-office-desk").map((desk) => desk.dataset["pane"])).toEqual([]);
     expect(all(".fork-office-empty").length).toBe(1);
+  });
+
+  it("seats an agent's sub-agents at the front of its desk as tiny pets, three and then +N, and counts them", async () => {
+    const team: Machine[] = structuredClone(machines);
+    const lead = team[0]!.snapshot!.panes.find((pane) => pane.pane_id === "w1C:p1")!;
+    const agents = team[0]!.snapshot!.agents ?? [];
+    for (let i = 1; i <= 5; i++) {
+      const pane = { ...structuredClone(lead), pane_id: `w1C:s${i}`, parent_pane_id: lead.pane_id, agent: i === 1 ? "codex" : "claude" };
+      team[0]!.snapshot!.panes.push(pane);
+      const own = agents.find((agent) => agent.pane_id === lead.pane_id);
+      if (own) agents.push({ ...structuredClone(own), pane_id: pane.pane_id, agent: pane.agent });
+    }
+    await draw({ agentsView: "office" }, () => {}, team);
+    expect(all(".fork-office-desk").map((desk) => desk.dataset["pane"])).not.toContain("w1C:s1");
+    const desk = all('.fork-office-desk[data-pane="w1C:p1"]')[0]!;
+    expect([...desk.querySelectorAll<HTMLElement>(".fork-office-intern .office-pet")].map((pet) => pet.dataset["species"])).toEqual(["bot", "crab", "crab"]);
+    expect(desk.querySelector(".fork-office-more")?.textContent).toBe("+2");
+    expect(desk.querySelector("button")?.getAttribute("aria-label")).toContain("5 sub-agents");
+  });
+});
+
+describe("the office's layout and board", () => {
+  it("shrinks the desks until they all fit, then grows the floor", () => {
+    expect([deskPlan(268, 3, true).scale, deskPlan(268, 3, true).cols]).toEqual([1, 2]);
+    expect(deskPlan(268, 12, true).scale).toBeLessThan(1);
+    const crowd = deskPlan(268, 80, true);
+    expect([crowd.scale, crowd.height > deskPlan(268, 12, true).height]).toEqual([0.42, true]);
+  });
+
+  it("says who needs you, else who shipped and how long ago", () => {
+    const now = Date.UTC(2026, 10, 30, 12);
+    const agents = [{ name: "ovis", status: "done", changedAt: now - 14 * 60000 }, { name: "site", status: "idle" }];
+    expect(boardFrames(agents, 0, 260, now).frames[0]).toBe("OVIS SHIPPED 14M");
+    expect(boardFrames([...agents, { name: "api", status: "blocked" }], 0, 260, now)).toEqual({ needs: true, frames: Array<string>(12).fill("! API NEEDS YOU") });
+    expect(boardFrames([{ name: "site", status: "idle" }], 0, 260, now).frames).toEqual([]);
+  });
+
+  it("follows the local clock from dawn to day, dusk and night", () => {
+    expect([6, 12, 19, 23].map((hour) => phaseOf(new Date(2026, 10, 30, hour)).name)).toEqual(["dawn", "day", "dusk", "night"]);
   });
 });
 
