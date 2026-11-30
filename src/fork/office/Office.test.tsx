@@ -96,6 +96,14 @@ describe("Settings → Fork → Agents section", () => {
       }
     }
   });
+
+  it("finds the Agents section choice by its tabs' names and the Agent friends switch it replaced", async () => {
+    for (const words of [["agent", "friends"], ["default"], ["pixel", "office"]]) {
+      await page.render(<SettingsProvider><SettingsQuery.Provider value={words}><ForkPage /></SettingsQuery.Provider></SettingsProvider>);
+      expect([words, page.container.textContent?.includes("Agents section")]).toEqual([words, true]);
+      await page.render(null);
+    }
+  });
 });
 
 describe("one identity with Pixel office", () => {
