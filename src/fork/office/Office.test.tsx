@@ -17,6 +17,7 @@ import { phaseOf, sceneLayout } from "./scene.ts";
 import { seatRows } from "./Office.tsx";
 import { OfficeBoard } from "./Room.tsx";
 import { HORIZON, OFFICE_HEIGHT } from "./layout.ts";
+import { queueSpeech, stopSpeech, toggleSpeechPause } from "../voice/speech.ts";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -114,6 +115,67 @@ describe("the pixel office", () => {
     await act(async () => { interns[1]!.click(); });
     await act(async () => { desk.querySelector<HTMLButtonElement>("button.fork-office-more")!.click(); });
     expect(selected).toEqual(["w1C:s2", "w1C:s4"]);
+  });
+});
+
+describe("an agent reading its reply aloud", () => {
+  let ended: (() => void)[] = [];
+  class FakeAudioContext {
+    state = "running";
+    currentTime = 0;
+    destination = {};
+    async resume() { this.state = "running"; }
+    async suspend() { this.state = "suspended"; }
+    async decodeAudioData() { return { duration: 1 }; }
+    createBufferSource() {
+      const source = { onended: null as (() => void) | null, connect() {}, start() {}, stop() {} };
+      ended.push(() => source.onended?.());
+      return source;
+    }
+  }
+  const realFetch = globalThis.fetch, realContext = (globalThis as { AudioContext?: unknown }).AudioContext;
+  beforeEach(() => {
+    ended = [];
+    Object.assign(globalThis, { AudioContext: FakeAudioContext });
+    globalThis.fetch = (async () => new Response(new ArrayBuffer(8))) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    stopSpeech();
+    globalThis.fetch = realFetch;
+    Object.assign(globalThis, { AudioContext: realContext });
+  });
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const waves = (pane: string) => all(`.fork-office-desk[data-pane="${pane}"] .fork-office-cubicle .office-wave`).length;
+  const label = (pane: string) => all(`.fork-office-desk[data-pane="${pane}"] button`)[0]!.getAttribute("aria-label");
+
+  it("shows sound waves at that agent's pet only while its reply plays", async () => {
+    await draw({ agentsView: "office" });
+    await act(async () => { queueSpeech("local:w1C:p1", "w1C:p1:1", "Hello there.", "alba"); });
+    expect(waves("w1C:p1")).toBe(0);
+    await settle();
+    expect([waves("w1C:p1"), waves("w1D:p1"), waves("w1E:p1")]).toEqual([2, 0, 0]);
+    expect(label("w1C:p1")).toContain("Speaking");
+    expect(label("w1D:p1")).not.toContain("Speaking");
+    await act(async () => { toggleSpeechPause(); });
+    expect(waves("w1C:p1")).toBe(0);
+    await act(async () => { toggleSpeechPause(); });
+    expect(waves("w1C:p1")).toBe(2);
+    await act(async () => { ended.at(-1)!(); });
+    await settle();
+    expect(waves("w1C:p1")).toBe(0);
+    expect(label("w1C:p1")).not.toContain("Speaking");
+  });
+
+  it("shows them at a sub-agent's small pet when the sub-agent speaks", async () => {
+    const team: Machine[] = structuredClone(machines);
+    const lead = team[0]!.snapshot!.panes.find((pane) => pane.pane_id === "w1C:p1")!;
+    team[0]!.snapshot!.panes.push({ ...structuredClone(lead), pane_id: "w1C:s1", parent_pane_id: lead.pane_id });
+    await draw({ agentsView: "office" }, () => {}, team);
+    await act(async () => { queueSpeech("local:w1C:s1", "w1C:s1:1", "Hello there.", "alba"); });
+    await settle();
+    const desk = all('.fork-office-desk[data-pane="w1C:p1"]')[0]!;
+    expect([desk.querySelectorAll(".fork-office-intern .office-wave").length, waves("w1C:p1")]).toEqual([2, 0]);
+    expect(desk.querySelector(".fork-office-intern")?.getAttribute("aria-label")).toContain("Speaking");
   });
 });
 
