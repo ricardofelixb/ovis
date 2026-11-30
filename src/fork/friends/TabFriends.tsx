@@ -8,13 +8,17 @@ import { AgentFriend } from "./AgentFriend.tsx";
 import { useFriends } from "./friends.ts";
 import { AgentFace } from "../office/PetFace.tsx";
 
-/** A split's two friends, or with Pixel office its two pets, replace the ordinary status/agent marks; Default keeps them. */
+/**
+ * A split's two friends, or with Pixel office its two pets, replace the ordinary status/agent marks, their moods
+ * telling the status. Default keeps the marks, and so does Friends for a tab none of whose agents has a friend.
+ */
 export function TabFriends({ panes, children }: { panes: PaneInfo[]; children: ReactNode }) {
-  const enabled = useSettings().settings.agentsView !== "default";
+  const view = useSettings().settings.agentsView;
   const friends = useFriends();
   const machineId = useMachineId();
-  if (!enabled || !panes.some((pane) => pane.agent)) return children;
   const agents = panes.filter((pane) => pane.agent);
+  const faces = view === "office" || (view === "friends" && agents.some((pane) => friends[friendKey(machineId, pane.pane_id)]));
+  if (!faces || agents.length === 0) return children;
   return <span className={`tab-strip-faces${agents.length > 1 ? " is-split" : ""}`} aria-hidden="true">
     {agents.slice(0, 2).map((pane) => {
       const friend = friends[friendKey(machineId, pane.pane_id)];
