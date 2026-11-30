@@ -17,7 +17,7 @@ import { phaseOf, sceneLayout } from "./scene.ts";
 import { seatRows } from "./Office.tsx";
 import { OfficeBoard } from "./Room.tsx";
 import { HORIZON, OFFICE_HEIGHT } from "./layout.ts";
-import { queueSpeech, stopSpeech, toggleSpeechPause } from "../voice/speech.ts";
+import { dropSpeech, queueSpeech, stopSpeech, toggleSpeechPause } from "../voice/speech.ts";
 
 const machines: Machine[] = JSON.parse(JSON.stringify(machinesFixture.machines));
 let page: Page;
@@ -119,7 +119,7 @@ describe("the pixel office", () => {
 });
 
 describe("an agent reading its reply aloud", () => {
-  let ended: (() => void)[] = [];
+  let answer: () => void = () => {};
   class FakeAudioContext {
     state = "running";
     currentTime = 0;
@@ -127,20 +127,17 @@ describe("an agent reading its reply aloud", () => {
     async resume() { this.state = "running"; }
     async suspend() { this.state = "suspended"; }
     async decodeAudioData() { return { duration: 1 }; }
-    createBufferSource() {
-      const source = { onended: null as (() => void) | null, connect() {}, start() {}, stop() {} };
-      ended.push(() => source.onended?.());
-      return source;
-    }
+    createBufferSource() { return { onended: null, connect() {}, start() {}, stop() {} }; }
   }
   const realFetch = globalThis.fetch, realContext = (globalThis as { AudioContext?: unknown }).AudioContext;
   beforeEach(() => {
-    ended = [];
     Object.assign(globalThis, { AudioContext: FakeAudioContext });
-    globalThis.fetch = (async () => new Response(new ArrayBuffer(8))) as unknown as typeof fetch;
+    // the server answers when the test lets it: until then the reply is loading
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    globalThis.fetch = (async () => { await answered; return new Response(new ArrayBuffer(8)); }) as unknown as typeof fetch;
   });
-  afterEach(() => {
-    stopSpeech();
+  afterEach(async () => {
+    await act(async () => { stopSpeech(); });
     globalThis.fetch = realFetch;
     Object.assign(globalThis, { AudioContext: realContext });
   });
@@ -152,6 +149,7 @@ describe("an agent reading its reply aloud", () => {
     await draw({ agentsView: "office" });
     await act(async () => { queueSpeech("local:w1C:p1", "w1C:p1:1", "Hello there.", "alba"); });
     expect(waves("w1C:p1")).toBe(0);
+    answer();
     await settle();
     expect([waves("w1C:p1"), waves("w1D:p1"), waves("w1E:p1")]).toEqual([2, 0, 0]);
     expect(label("w1C:p1")).toContain("Speaking");
@@ -160,8 +158,8 @@ describe("an agent reading its reply aloud", () => {
     expect(waves("w1C:p1")).toBe(0);
     await act(async () => { toggleSpeechPause(); });
     expect(waves("w1C:p1")).toBe(2);
-    await act(async () => { ended.at(-1)!(); });
-    await settle();
+    // it works again, which stops its reply
+    await act(async () => { dropSpeech("local:w1C:p1"); });
     expect(waves("w1C:p1")).toBe(0);
     expect(label("w1C:p1")).not.toContain("Speaking");
   });
@@ -172,6 +170,7 @@ describe("an agent reading its reply aloud", () => {
     team[0]!.snapshot!.panes.push({ ...structuredClone(lead), pane_id: "w1C:s1", parent_pane_id: lead.pane_id });
     await draw({ agentsView: "office" }, () => {}, team);
     await act(async () => { queueSpeech("local:w1C:s1", "w1C:s1:1", "Hello there.", "alba"); });
+    answer();
     await settle();
     const desk = all('.fork-office-desk[data-pane="w1C:p1"]')[0]!;
     expect([desk.querySelectorAll(".fork-office-intern .office-wave").length, waves("w1C:p1")]).toEqual([2, 0]);
