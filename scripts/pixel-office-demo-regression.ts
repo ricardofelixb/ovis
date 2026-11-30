@@ -202,6 +202,14 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
     }
     assert.notEqual(seenThemes["dark"]!.wall, seenThemes["gruvbox"]!.wall, "the room's wall recolors from dark to Gruvbox without a reload");
     assert.notEqual(seenThemes["gruvbox"]!.wall, seenThemes["nord"]!.wall, "and from Gruvbox to Nord");
+    // the inbox's pets in Nord too: the theme told last is the one this device drew first on the new page (boot script's cache)
+    await page.goto(`${baseUrl}?app=inbox`);
+    await page.locator(".mode-inbox .inbox-item .agent-friend.is-pet").first().waitFor();
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()), OMARCHY.nord.colors.accent, "the inbox is drawn in the Omarchy theme");
+    if (evidence) await page.locator(".mode-inbox").screenshot({ path: join(evidence, "theme-nord-inbox.png") });
+    await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}`);
+    await page.locator(".fork-office").first().waitFor();
+    await page.waitForFunction(() => typeof (window as unknown as { __omarchy?: unknown }).__omarchy === "function");
     // light: Ovis's own, through the settings the app keeps
     await page.evaluate(() => (window as unknown as { __omarchy: (theme: unknown) => void }).__omarchy(null));
     await page.evaluate(() => { const settings = JSON.parse(localStorage.getItem("ovis:settings")!); localStorage.setItem("ovis:settings", JSON.stringify({ ...settings, theme: "light" })); });
