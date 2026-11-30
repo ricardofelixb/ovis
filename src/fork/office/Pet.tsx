@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 /*
  * The office pets, ported from Pixel HQ's mods/company-agents/duck.js (MIT, see THIRD_PARTY_NOTICES.md): the same
  * pixel rectangles in the same units, with the body group's origin at 0,0 and the desk props reaching left of it.
- * Its .loop() motions are CSS keyframes here (office.css), which stop under reduced motion. Only the pets keep their
+ * Its .loop() motions are CSS keyframes here (office.css), in steps, and stop under reduced motion. Only the pets keep their
  * own colors: each is its harness's, as in Pixel HQ.
  */
 
@@ -99,11 +99,11 @@ const HEIGHT = 240;
 
 const boxes = (list: readonly Box[]): ReactNode => list.map(([x, y, w, h, fill], i) => <rect key={i} x={x} y={y} width={w} height={h} fill={fill} />);
 /** duck.js's .loop("top"): moved between two offsets from where it is drawn */
-const Move = ({ from, to, ms, ease = "ease-in-out", children }: { from: number; to: number; ms: number; ease?: string; children: ReactNode }) =>
-  <g className="office-move" style={{ "--office-from": `${from}px`, "--office-to": `${to}px`, "--office-period": `${ms}ms`, "--office-ease": ease } as CSSProperties}>{children}</g>;
+const Move = ({ from, to, ms, children }: { from: number; to: number; ms: number; children: ReactNode }) =>
+  <g className="office-move" style={{ "--office-from": `${from}px`, "--office-to": `${to}px`, "--office-period": `${ms}ms` } as CSSProperties}>{children}</g>;
 /** duck.js's .loop("opacity") */
-const Blink = ({ from, to, ms, ease = "ease-in-out", children }: { from: number; to: number; ms: number; ease?: string; children: ReactNode }) =>
-  <g className="office-blink" style={{ "--office-from": from, "--office-to": to, "--office-period": `${ms}ms`, "--office-ease": ease } as CSSProperties}>{children}</g>;
+const Blink = ({ from, to, ms, children }: { from: number; to: number; ms: number; children: ReactNode }) =>
+  <g className="office-blink" style={{ "--office-from": from, "--office-to": to, "--office-period": `${ms}ms` } as CSSProperties}>{children}</g>;
 
 /** One pet at its desk in one mood, `height` pixels tall (its width follows, duck.js's duckWidth). */
 export function Pet({ species, mood, height }: { species: Species; mood: Mood; height: number }) {
@@ -126,7 +126,7 @@ export function Pet({ species, mood, height }: { species: Species; mood: Mood; h
       : cheer ? boxes([...arch(48, 52), ...arch(157, 52)])
         : rest ? boxes([[52, 66, 36, 8, EYE], [152, 66, 36, 8, EYE]])
           : sp.bot ? <>{boxes([[64, 48, 12, 12, EYE], [76, 60, 12, 12, EYE], [88, 72, 12, 12, EYE], [76, 84, 12, 12, EYE], [64, 96, 12, 12, EYE]])}
-            <Blink from={0.15} to={1} ms={600} ease="linear">{boxes([[120, 90, 38, 10, EYE]])}</Blink></>
+            <Blink from={0.15} to={1} ms={600}>{boxes([[120, 90, 38, 10, EYE]])}</Blink></>
             : boxes([[55, 42, 20, 30, EYE], [164, 42, 20, 30, EYE]]);
 
   // Claws: typing they alternate, waving the right one goes up, cheering both flap high.
@@ -164,7 +164,7 @@ export function Pet({ species, mood, height }: { species: Species; mood: Mood; h
       {boxes([[36, 100, 178, 88, "#c9ced6"], [36, 100, 178, 4, "#e6e9ee"], [36, 184, 178, 4, "#a7adb8"], [36, 104, 4, 80, "#d9dde3"], [210, 104, 4, 80, "#a7adb8"]])}
       <Blink from={0.55} to={1} ms={1400}>{boxes(lid)}</Blink>
       {boxes([[22, 188, 206, 10, "#aeb4c0"], [22, 198, 206, 4, "#8d93a0"]])}</>
-    : waving ? <Blink from={0.25} to={1} ms={560} ease="linear">{boxes(bar(-70))}</Blink>
+    : waving ? <Blink from={0.25} to={1} ms={560}>{boxes(bar(-70))}</Blink>
       : cheer ? <Blink from={0.2} to={1} ms={420}>{boxes([...star(-80, 20), ...star(-46, 78)])}</Blink>
         : <><Blink from={0.1} to={0.8} ms={1500}>{boxes([[-76, 96, 8, 28, STEAM], [-56, 84, 8, 36, STEAM]])}</Blink>
           {boxes([[-86, 132, 56, 54, MUG], [-30, 142, 16, 28, MUG], [-76, 142, 36, 8, "#6B3F2A"]])}</>;
@@ -174,7 +174,7 @@ export function Pet({ species, mood, height }: { species: Species; mood: Mood; h
     : (sp.legs ?? [45, 90, 145, 190]).map((x, i) => cheer ? <Move key={i} from={i % 2 ? -6 : 0} to={i % 2 ? 0 : -6} ms={600}>{boxes([[x, 200, sp.legW ?? 22, 40, SHADE]])}</Move>
       : <g key={i}>{boxes([[x, 200, sp.legW ?? 22, 40, SHADE]])}</g>);
 
-  const bob = cheer ? { from: 0, to: -18, ms: 300, ease: "ease-in-out" } : typing ? { from: 0, to: 3, ms: 480, ease: "ease-in-out" } : { from: 0, to: 7, ms: 1200, ease: "ease-out" };
+  const bob = cheer ? { from: 0, to: -18, ms: 300 } : typing ? { from: 0, to: 3, ms: 480 } : { from: 0, to: 7, ms: 1200 };
   return <svg className="office-pet" data-species={species} data-mood={mood} viewBox={`${-ROOM} 0 ${WIDTH} ${HEIGHT}`} width={Math.round((height * WIDTH) / HEIGHT)} height={height} shapeRendering="crispEdges" aria-hidden="true" focusable="false">
     {legs}
     <Move {...bob}>{claws}{body}{helmet}{eyes}{badge}{props}</Move>
