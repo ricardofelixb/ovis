@@ -68,6 +68,31 @@ describe("the pixel office's talk mode", () => {
     expect(document.querySelector(".fork-office.is-talking")).toBeNull();
     expect(page.container.querySelector(".fork-office")).not.toBeNull();
   });
+
+  it("on a phone closes the drawer it was opened from, and covers the screen as a modal the drawer's swipe leaves alone", async () => {
+    localStorage.setItem("ovis:fork-settings", JSON.stringify({ agentsView: "office", readAloud: true }));
+    // App.tsx's phone drawer: open, with its own close control
+    function Drawer() {
+      const [open, setOpen] = useState(true);
+      return <aside id="workspace-drawer" className={`sidebar${open ? " is-open" : ""}`} role={open ? "dialog" : undefined} aria-modal={open ? true : undefined}>
+        {open && <button type="button" className="drawer-close" onClick={() => setOpen(false)}>Close workspace list</button>}
+        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId="w1C:p1" stateWord={(machine) => machine.state} onSelect={() => {}} />
+      </aside>;
+    }
+    await page.render(<SettingsProvider><Drawer /></SettingsProvider>);
+    await act(async () => toggle()!.click());
+    const overlay = document.querySelector<HTMLElement>(".fork-office.is-talking")!;
+    expect(overlay.parentElement).toBe(document.body);
+    expect(overlay.closest(".sidebar")).toBeNull();
+    expect(overlay.getAttribute("role")).toBe("dialog");
+    expect(overlay.getAttribute("aria-modal")).toBe("true");
+    expect(overlay.getAttribute("aria-label")).toBe("Pixel office");
+    expect(document.activeElement).toBe(overlay);
+    expect(document.getElementById("workspace-drawer")?.classList.contains("is-open")).toBe(false);
+    await act(async () => toggle()!.click());
+    expect(document.querySelector(".fork-office.is-talking")).toBeNull();
+    expect(document.querySelector(".sidebar .fork-office")?.getAttribute("aria-modal")).toBeNull();
+  });
 });
 
 describe("talking to a desk", () => {
