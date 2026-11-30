@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import panes from "../site/demo/fixtures/panes.json";
+import { withDemoBrowser } from "./demo-browser.ts";
+
+// Only this disposable demo fixture is rewritten; no live session is read. The api agent gets four sub-agents (three
+// pets and +1 at its desk) and the web agent finished 14 minutes ago, for the board's "SHIPPED 14M".
+const evidence = process.env["UI_EVIDENCE_DIR"];
+const patch = `(() => {
+  const EventSourceDemo = window.EventSource;
+  const roster = (machines) => {
+    const out = structuredClone(machines);
+    const snapshot = out.find((machine) => machine.id === "local")?.snapshot;
+    if (!snapshot) return out;
+    const lead = snapshot.panes.find((pane) => pane.pane_id === ${JSON.stringify(panes.api)});
+    const own = snapshot.agents.find((agent) => agent.pane_id === ${JSON.stringify(panes.api)});
+    if (lead && own && !snapshot.panes.some((pane) => pane.parent_pane_id === lead.pane_id)) {
+      ["codex", "claude", "pi", "claude"].forEach((agent, i) => {
+        const pane_id = "w1C:s" + i;
+        snapshot.panes.push({ ...structuredClone(lead), pane_id, terminal_id: "term_s" + i, focused: false, parent_pane_id: lead.pane_id, agent, agent_status: i === 2 ? "idle" : "working" });
+        snapshot.agents.push({ ...structuredClone(own), pane_id, agent, display_agent: undefined, name: agent });
+      });
+    }
+    const web = snapshot.panes.find((pane) => pane.pane_id === ${JSON.stringify(panes.web)});
+    if (web) Object.assign(web, { agent_status: "done", changed_at: Date.now() - 14 * 60000 });
+    return out;
+  };
+  window.EventSource = class extends EventTarget {
+    constructor(url, options) {
+      super(); this.inner = new EventSourceDemo(url, options); this.readyState = 1;
+      this.inner.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.type === "machines") message.machines = roster(message.machines);
+        this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(message) }));
+      };
+      this.inner.onerror = (event) => this.onerror?.(event);
+      this.inner.onopen = (event) => this.onopen?.(event);
+    }
+    close() { this.inner.close(); this.readyState = 2; }
+  };
+})();`;
+
+const SCREENS = [
+  { name: "phone", viewport: { width: 390, height: 844 }, phone: true },
+  { name: "desktop", viewport: { width: 1280, height: 900 }, phone: false },
+] as const;
+
+await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTransport: '<script src="./pixel-office.js"></script>' }, async ({ app, newContext, baseUrl }) => {
+  writeFileSync(join(app, "pixel-office.js"), patch);
+  for (const screen of SCREENS) for (const theme of ["dark", "light"] as const) {
+    const label = `${screen.name} ${theme}`;
+    const context = await newContext({ viewport: screen.viewport, isMobile: screen.phone, hasTouch: screen.phone, colorScheme: theme });
+    try {
+      await context.addInitScript((value) => {
+        if (localStorage.getItem("ovis:settings") === null) localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", theme: value, agentsView: "office" }));
+      }, theme);
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`${baseUrl}?pane=${encodeURIComponent(panes.api)}`);
+      if (screen.phone) await page.getByRole("button", { name: "Open workspace list", exact: true }).click();
+      const shell = page.locator(screen.phone ? "#workspace-drawer" : ".sidebar-shell");
+      const toggle = page.locator(".agents-sidebar .agent-section-toggle").first();
+      await toggle.waitFor();
+      // the Agents section folded: only its header, the office put away with the list
+      if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+      assert.equal(await page.locator(".fork-office:visible").count(), 0, `${label}: folded, no office drawn`);
+      if (evidence) await shell.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-folded.png`) });
+      await toggle.click();
+      const office = page.locator(".fork-office").first();
+      await office.waitFor();
+      await page.locator(`.fork-office-desk[data-pane="${panes.api}"] .fork-office-intern`).first().waitFor();
+      const seen = await office.evaluate((node) => ({
+        sideways: node.scrollWidth - node.clientWidth,
+        rects: node.querySelectorAll(".fork-office-room rect").length,
+        interns: node.querySelectorAll(".fork-office-intern").length,
+        more: node.querySelector(".fork-office-more")?.textContent ?? null,
+        board: node.querySelector(".fork-office-board-text")?.textContent ?? "",
+        friends: document.querySelectorAll(".agent-friend:not(.is-pet) img").length,
+      }));
+      assert.equal(seen.sideways, 0, `${label}: the office does not scroll sideways`);
+      assert.ok(seen.rects > 200, `${label}: the room is drawn`);
+      assert.equal(seen.interns, 3, `${label}: three interns at the api desk`);
+      assert.equal(seen.more, "+1", `${label}: then +1`);
+      assert.match(seen.board, /NEEDS YOU|SHIPPED/, `${label}: the board says who needs you or who shipped`);
+      assert.equal(seen.friends, 0, `${label}: no agent friend's face while the office is on`);
+      if (evidence) await shell.screenshot({ path: join(evidence, `office-${screen.name}-${theme}-unfolded.png`) });
+
+      await page.goto(`${baseUrl}?app=inbox`);
+      await page.locator(".mode-inbox .inbox-item").first().waitFor();
+      const inbox = await page.locator(".mode-inbox").evaluate((list) => ({
+        pets: list.querySelectorAll(".agent-friend.is-pet .office-pet").length,
+        friends: list.querySelectorAll(".agent-friend:not(.is-pet)").length,
+      }));
+      assert.ok(inbox.pets > 0, `${label}: the inbox rows draw the harness pets`);
+      assert.equal(inbox.friends, 0, `${label}: and no friend`);
+      if (evidence) await page.locator(".mode-inbox").screenshot({ path: join(evidence, `inbox-${screen.name}-${theme}.png`) });
+      assert.deepEqual(errors, [], `${label}: no page error`);
+      console.log(`ok ${label}: ${JSON.stringify({ ...seen, ...inbox })}`);
+    } finally {
+      await context.close();
+    }
+  }
+});

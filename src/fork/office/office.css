@@ -3,17 +3,20 @@
    rectangles; the room's base surfaces below are Ovis's tokens, so a light or Omarchy theme gets a matching room with
    the original's contrast between them. Every endless motion moves in steps, as pixel art does. */
 .fork-office {
-  /* the slate of the original: the theme's raised surface with a cool cast, the trims darker, the band lighter */
-  --office-wall: color-mix(in oklab, var(--bg-elevated) 80%, var(--status-working) 20%);
-  --office-ceiling: color-mix(in oklab, var(--office-wall) 50%, var(--bg));
-  --office-band: color-mix(in oklab, var(--office-wall) 92%, var(--text) 8%);
-  --office-band-top: color-mix(in oklab, var(--office-wall) 84%, var(--text) 16%);
-  --office-skirting: color-mix(in oklab, var(--office-wall) 45%, var(--bg));
-  --office-frame: color-mix(in oklab, var(--office-wall) 20%, var(--bg));
-  --office-sill: color-mix(in oklab, var(--office-wall) 45%, var(--text));
-  --office-floor: color-mix(in oklab, var(--office-wall) 94%, var(--bg));
-  --office-tile: color-mix(in oklab, var(--office-wall) 70%, var(--bg));
-  --office-edge: var(--office-frame);
+  /* scene.js's slate room (its colors, --office-night-* and --office-day-*, come from scene.ts's ROOM_COLORS), each
+     surface pulled the same share toward the theme's raised surface: a dark theme keeps the original's navy and its
+     steps of contrast, an Omarchy theme lends it its own cast */
+  --office-tint: var(--bg-elevated);
+  --office-wall: color-mix(in oklab, var(--office-night-wall) 80%, var(--office-tint));
+  --office-ceiling: color-mix(in oklab, var(--office-night-ceiling) 80%, var(--office-tint));
+  --office-band: color-mix(in oklab, var(--office-night-band) 80%, var(--office-tint));
+  --office-band-top: color-mix(in oklab, var(--office-night-band-top) 80%, var(--office-tint));
+  --office-skirting: color-mix(in oklab, var(--office-night-skirting) 80%, var(--office-tint));
+  --office-frame: color-mix(in oklab, var(--office-night-frame) 80%, var(--office-tint));
+  --office-sill: color-mix(in oklab, var(--office-night-sill) 80%, var(--office-tint));
+  --office-floor: color-mix(in oklab, var(--office-night-floor) 80%, var(--office-tint));
+  --office-tile: color-mix(in oklab, var(--office-night-tile) 80%, var(--office-tint));
+  --office-edge: color-mix(in oklab, var(--office-night-edge) 80%, var(--office-tint));
   position: relative;
   margin-block: var(--space-1) var(--space-2);
   overflow: hidden;
@@ -22,17 +25,19 @@
   background: var(--office-floor);
 }
 
-/* light themes: a pale wall, the trims and frames drawn darker than it, as the dark room's are */
+/* light themes: the same room by day, a pale slate wall and floor, the trims and frames darker than them as the
+   dark room's are, the window frames still the darkest */
 [data-theme="light"] .fork-office {
-  --office-wall: color-mix(in oklab, var(--bg-elevated) 86%, var(--status-working) 14%);
-  --office-ceiling: color-mix(in oklab, var(--office-wall) 70%, var(--text-dim));
-  --office-band: color-mix(in oklab, var(--office-wall) 88%, var(--text-dim) 12%);
-  --office-band-top: color-mix(in oklab, var(--office-wall) 78%, var(--text-dim) 22%);
-  --office-skirting: color-mix(in oklab, var(--office-wall) 55%, var(--text));
-  --office-frame: color-mix(in oklab, var(--office-wall) 30%, var(--text));
-  --office-sill: color-mix(in oklab, var(--office-wall) 60%, var(--text-dim));
-  --office-floor: color-mix(in oklab, var(--office-wall) 90%, var(--text-dim) 10%);
-  --office-tile: color-mix(in oklab, var(--office-wall) 76%, var(--text-dim) 24%);
+  --office-wall: color-mix(in oklab, var(--office-day-wall) 70%, var(--office-tint));
+  --office-ceiling: color-mix(in oklab, var(--office-day-ceiling) 70%, var(--office-tint));
+  --office-band: color-mix(in oklab, var(--office-day-band) 70%, var(--office-tint));
+  --office-band-top: color-mix(in oklab, var(--office-day-band-top) 70%, var(--office-tint));
+  --office-skirting: color-mix(in oklab, var(--office-day-skirting) 70%, var(--office-tint));
+  --office-frame: color-mix(in oklab, var(--office-day-frame) 80%, var(--office-tint));
+  --office-sill: color-mix(in oklab, var(--office-day-sill) 70%, var(--office-tint));
+  --office-floor: color-mix(in oklab, var(--office-day-floor) 70%, var(--office-tint));
+  --office-tile: color-mix(in oklab, var(--office-day-tile) 70%, var(--office-tint));
+  --office-edge: color-mix(in oklab, var(--office-day-edge) 70%, var(--office-tint));
 }
 
 .fork-office-room {

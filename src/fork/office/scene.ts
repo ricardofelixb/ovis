@@ -17,6 +17,15 @@ export const ROOM = {
   tile: "var(--office-tile)", edge: "var(--office-edge)",
 } as const;
 
+/** scene.js's room at night, and the same room by day for a light theme; office.css tints both toward the theme */
+const ROOM_NIGHT = { wall: "#262a42", ceiling: "#161827", band: "#2c3150", "band-top": "#363c5f", skirting: "#171a2c", frame: "#0c0e1c", sill: "#7e86ad", floor: "#242843", tile: "#1c1f36", edge: "#0d0f1a" };
+const ROOM_DAY = { wall: "#c9cde0", ceiling: "#9ca2bf", band: "#d6d9e8", "band-top": "#e4e6f0", skirting: "#7e86ad", frame: "#3a3f5c", sill: "#f4f6fc", floor: "#d3d6e4", tile: "#bfc3d6", edge: "#9ca2bf" };
+/** the room's colors as the custom properties office.css reads (`--office-night-wall`, `--office-day-wall`, ...) */
+export const ROOM_COLORS: Record<string, string> = Object.fromEntries([
+  ...Object.entries(ROOM_NIGHT).map(([part, color]) => [`--office-night-${part}`, color]),
+  ...Object.entries(ROOM_DAY).map(([part, color]) => [`--office-day-${part}`, color]),
+]);
+
 const U = 4;
 export const snap = (v: number): number => Math.round(v / U) * U;
 const r = (x: number, y: number, w: number, h: number, c: string, fade?: Fade): Px => (fade ? { x, y, w, h, c, fade } : { x, y, w, h, c });
