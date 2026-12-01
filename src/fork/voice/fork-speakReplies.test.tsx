@@ -32,6 +32,7 @@ describe("Speak replies menu item", () => {
 
 describe("the reply read aloud", () => {
   const text = (words: string): ConversationPart => ({ kind: "text", text: words });
+  const failed = (words: string): ConversationPart => ({ kind: "text", text: words, failed: true });
   const tool = (): ConversationPart => ({ kind: "tool", name: "bash", summary: "ls", input: "ls", output: "" });
   const words = (...parts: ConversationPart[]) => replyToSpeak("p1", { role: "assistant", ts: "t1", parts })?.text;
 
@@ -45,6 +46,14 @@ describe("the reply read aloud", () => {
 
   it("is the last prose of a turn that ends on work", () => {
     expect(words(text("First."), tool(), text("Last words."), tool())).toBe("Last words.");
+  });
+
+  it("leaves out a failed request before the final message", () => {
+    expect(words(text("Working."), tool(), failed("Error: 529 overloaded"), text("Done."))).toBe("Done.");
+  });
+
+  it("is nothing for a turn that is only a failed request", () => {
+    expect(replyToSpeak("p1", { role: "assistant", ts: "t1", parts: [failed("Error: 401 unauthorized")] })).toBeNull();
   });
 
   it("is nothing for a turn without prose", () => {
