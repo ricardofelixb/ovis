@@ -35,4 +35,4 @@ tasks:
     description: Open one non-draft fork PR for the verified head. Record the upstream commit set, the fork cleanup set, and the check results. Do not merge or send anything upstream.
     verify: >-
       test "$(gh pr view "$(git branch --show-current)" --repo ricardofelixb/ovis --json state,isDraft,baseRefName,headRefOid --jq '[.state,.isDraft,.baseRefName,.headRefOid] | @tsv')" = "$(printf 'OPEN\tfalse\tmain\t%s' "$(git rev-parse HEAD)")"
-    status: failing
+    status: passing
