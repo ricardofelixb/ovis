@@ -60,10 +60,12 @@ export function useSpeaksReplies(key: string): boolean {
 
 /**
  * The words read aloud for an agent turn, by SpeakButton under it and by an agent that speaks its replies, and their id:
- * only the turn's final message, the prose after its last work, not the progress notes between tool calls.
+ * only the turn's final message, the prose after its last work, not the progress notes between tool calls. A failed
+ * request is not part of the reply: it is never spoken, so the button, which the row hides with it, and the agent agree.
  */
 export function replyToSpeak(paneId: string, turn: ConversationTurn): { id: string; text: string } | null {
-  const final = turnSegments(turn.parts).filter((segment) => segment.kind === "answer").at(-1);
+  const parts = turn.parts.filter((part) => part.kind !== "text" || part.failed !== true);
+  const final = turnSegments(parts).filter((segment) => segment.kind === "answer").at(-1);
   const text = (final?.parts ?? []).map((part) => part.text).join("\n\n");
   return text.length === 0 ? null : { id: `${paneId}:${turn.ts ?? ""}:${text.length}`, text };
 }
