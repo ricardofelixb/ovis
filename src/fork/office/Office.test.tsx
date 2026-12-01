@@ -225,7 +225,7 @@ describe("an agent reading its reply aloud", () => {
     const whole = (units: number) => Math.abs(units * pixelsPerUnit - Math.round(units * pixelsPerUnit)) < 1e-6;
     for (const rect of rects) {
       const [x, y, w, h] = ["x", "y", "width", "height"].map((name) => Number(rect.getAttribute(name)));
-      expect([whole(x! - left!), whole(y! - top!), whole(w!), whole(h!), w! * pixelsPerUnit >= 1, y! + h! <= 0]).toEqual([true, true, true, true, true, true]);
+      expect([whole(x! - left!), whole(y! - top!), whole(w!), whole(h!), Math.round(w! * pixelsPerUnit) >= 1, y! + h! <= 0]).toEqual([true, true, true, true, true, true]);
     }
     await act(async () => { toggleSpeechPause(); });
     expect(seatLayer(intern!)).toBe(seatLayer(neighbor!));
