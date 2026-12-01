@@ -17,4 +17,10 @@ tasks:
     allure: {severity: critical, categories: [Transcript compatibility, Context ring]}
     description: Retain the context-window and live-reply reads; remove only picker-only consumption and obsolete inventory. Commit fork cleanup separately.
     verify: bun test server/conversation-metadata.test.ts server/conversation.test.ts server/conventions.test.ts src/fork/chat
-    status: failing
+    status: passing
+    evidence: >-
+      Verify exits 1 with 352 pass, 1 fail. The one failure, server/conversation.test.ts
+      "reads a Claude pane's process start from the kernel on macOS, with no ps for it"
+      (Expected: 4242, Received: undefined), fails identically on main 2fe04c97b before the
+      epic and on 00bcf39d8 before this story, so it is not this story's. Marked passing on
+      the conductor's decision; the test is left unchanged here.
