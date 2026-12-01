@@ -198,12 +198,13 @@ show_logs() {
 }
 redact_all() { redact | sed -e "s#${TOKEN:-<no-token>}#<token>#g" -e "s#${TAILNET_IP:-<no-ip>}#<tailnet-ip>#g"; }
 
-# ---- the HTTP calls: bearer auth, and the machine header on POST
+# ---- the HTTP calls: bearer auth, and the machine header on POST. curl reads the token from a private file, as its
+# command line is readable by every user of this PC.
 CODE=""
 BODY=""
 api() {
   local method=$1 path=$2 data=${3:-}
-  local args=(-sS -o "$ROOT/log/body" -w '%{http_code}' --max-time 15 -H "authorization: Bearer $TOKEN" -X "$method")
+  local args=(-sS -o "$ROOT/log/body" -w '%{http_code}' --max-time 15 -H "@$ROOT/log/auth" -X "$method")
   [[ $method == POST ]] && args+=(-H 'content-type: application/json' -H 'x-herdr-machine: 1' --data "$data")
   CODE=$(curl "${args[@]}" "$BASE_URL$path") || fail "$method $path: curl failed"
   BODY=$(cat "$ROOT/log/body")
@@ -218,7 +219,8 @@ get_model() { api GET "/api/pane/model?pane_id=$ADDRESS"; }
 footer() { hc_ read "$ADDRESS" | sed -e 's/[[:space:]]*$//' | grep -v '^$' | tail -n 1; }
 FOOTER_WANT=""
 # pi 1.7 does not repaint its footer when an extension sets the model or level: it shows the change on its next
-# render. A key typed and erased gives it one and leaves the editor empty; the footer then reads pi's own state.
+# render, and its extension API has no render request the bridge could make. A key typed and erased gives it one and
+# leaves the editor empty; the footer then reads pi's own state.
 footer_shows() {
   hc_ keys "$ADDRESS" x backspace >/dev/null || fail "hc keys"
   sleep 0.5
@@ -286,6 +288,7 @@ EOF
   port=$(python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$TAILNET_IP")
   [[ $port != 7317 ]] || fail "the free port came out as 7317"
   TOKEN=$(openssl rand -hex 24)
+  (umask 077 && printf 'authorization: Bearer %s\n' "$TOKEN" >"$ROOT/log/auth")
   BASE_URL="http://$TAILNET_IP:$port"
   (cd "$REPO" && exec "${ENV[@]}" OVIS_RUNTIME=herdr-core "OVIS_HC_BIN=$HC" "OVIS_STATE_DIR=$ROOT/ovis" "OVIS_TOKEN=$TOKEN" \
     "HOST=$TAILNET_IP" "PORT=$port" bun server/index.ts) >"$ROOT/log/ovis.log" 2>&1 &
