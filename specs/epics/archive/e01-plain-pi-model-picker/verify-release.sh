@@ -218,14 +218,8 @@ get_model() { api GET "/api/pane/model?pane_id=$ADDRESS"; }
 # pi's own footer, the last line on its screen: `<model id> • <thinking level>`
 footer() { hc_ read "$ADDRESS" | sed -e 's/[[:space:]]*$//' | grep -v '^$' | tail -n 1; }
 FOOTER_WANT=""
-# pi 1.7 does not repaint its footer when an extension sets the model or level: it shows the change on its next
-# render, and its extension API has no render request the bridge could make. A key typed and erased gives it one and
-# leaves the editor empty; the footer then reads pi's own state.
-footer_shows() {
-  hc_ keys "$ADDRESS" x backspace >/dev/null || fail "hc keys"
-  sleep 0.5
-  [[ "$(footer)" =~ (^|[[:space:]])${FOOTER_WANT}$ ]]
-}
+# nothing is typed into pi: the bridge asks pi for the repaint that shows a change, which pi does not do by itself
+footer_shows() { [[ "$(footer)" =~ (^|[[:space:]])${FOOTER_WANT}$ ]]; }
 expect_footer() {
   FOOTER_WANT="${1#"$PROVIDER/"} • $2"
   until_ok "pi footer showing '$FOOTER_WANT'" footer_shows
@@ -288,10 +282,13 @@ EOF
   port=$(python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$TAILNET_IP")
   [[ $port != 7317 ]] || fail "the free port came out as 7317"
   TOKEN=$(openssl rand -hex 24)
-  (umask 077 && printf 'authorization: Bearer %s\n' "$TOKEN" >"$ROOT/log/auth")
+  (umask 077 && printf 'authorization: Bearer %s\n' "$TOKEN" >"$ROOT/log/auth" && printf '%s' "$TOKEN" >"$ROOT/log/token")
   BASE_URL="http://$TAILNET_IP:$port"
-  (cd "$REPO" && exec "${ENV[@]}" OVIS_RUNTIME=herdr-core "OVIS_HC_BIN=$HC" "OVIS_STATE_DIR=$ROOT/ovis" "OVIS_TOKEN=$TOKEN" \
-    "HOST=$TAILNET_IP" "PORT=$port" bun server/index.ts) >"$ROOT/log/ovis.log" 2>&1 &
+  # the token reaches Ovis through its environment, read from a private file by the shell's builtin, never as an
+  # argument: env's and every process's command line are readable by every user of this PC
+  (cd "$REPO" && exec "${ENV[@]}" OVIS_RUNTIME=herdr-core "OVIS_HC_BIN=$HC" "OVIS_STATE_DIR=$ROOT/ovis" \
+    "HOST=$TAILNET_IP" "PORT=$port" bash -c 'OVIS_TOKEN=$(<"$1") exec bun server/index.ts' ovis "$ROOT/log/token") \
+    >"$ROOT/log/ovis.log" 2>&1 &
   OVIS_PID=$!
   CLEANUPS+=(stop_ovis)
   ovis_up() {
