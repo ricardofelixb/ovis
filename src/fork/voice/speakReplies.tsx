@@ -17,7 +17,7 @@ import { useSettings, type Settings } from "../../lib/settings.ts";
 import { pruneSidebarPins, sidebarPinKey } from "../../lib/sidebarPins.ts";
 import { turnSegments } from "../../lib/workBlocks.ts";
 import type { ForkSettings } from "../settings/settings.ts";
-import { dropSpeech, dropSpeechUnless, queueSpeech, stopSpeech, unlockSpeech, type Intro } from "./speech.ts";
+import { dropSpeech, dropSpeechUnless, queueSpeech, stopSpeech, unlockSpeech } from "./speech.ts";
 
 type Speaking = Pick<ForkSettings, "readAloud" | "speakingAgents" | "speakEveryone" | "mutedAgents">;
 type Update = (change: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
@@ -81,6 +81,8 @@ export function replyToSpeak(paneId: string, turn: ConversationTurn): { id: stri
 }
 
 interface Pane { machineId: string; paneId: string; key: string }
+/** A turn end waiting for its transcript: `reply` stays undefined until it is read, null when there is none to speak. */
+interface Slot { pane: Pane; reply?: { id: string; text: string } | null }
 
 /** The office's Speak everyone switch, next to the talk mode toggle: every agent but the muted ones reads its replies aloud. */
 export function SpeakEveryoneButton() {
@@ -162,7 +164,7 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
   const { readAloud, speakingAgents, speakEveryone, mutedAgents } = settings;
   const hidden = useHiddenMachines();
   // `back`: the agents whose reply now is read back (readBackReply)
-  const now = useRef({ settings, machines, turns: new Map<string, number>(), spoken: new Map<string, string>(), back: new Set<string>() });
+  const now = useRef({ settings, machines, turns: new Map<string, number>(), spoken: new Map<string, string>(), back: new Set<string>(), line: [] as Slot[] });
   now.current.settings = settings;
   now.current.machines = machines;
   const wanted = (key: string): boolean => speaksNow(now.current.settings, key) || (now.current.settings.readAloud && now.current.back.has(key));
@@ -171,7 +173,7 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
   useEffect(() => {
     const observed = observeTurns(seen.current, machines);
     seen.current = observed.seen;
-    const { turns, spoken, back } = now.current;
+    const { turns, spoken, back, line } = now.current;
     for (const key of observed.began) {
       turns.set(key, (turns.get(key) ?? 0) + 1);
       // the turn that answers a dictated message is read back, not the one it may have come in during
@@ -183,21 +185,30 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
       if (!wanted(pane.key)) continue;
       const turn = turns.get(pane.key) ?? 0;
       const current = () => turns.get(pane.key) === turn && wanted(pane.key);
+      // its place in the line is kept from now: a later turn end whose transcript comes first waits for it
+      const slot: Slot = { pane };
+      line.push(slot);
       void (async () => {
         for (let read = 0; read < READS && current(); read++) {
           if (read > 0) await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_MS));
           const conversation = await fetchPaneConversation(pane.paneId, pane.machineId, { prompts: 1, fresh: true }).catch(() => null);
-          if (!current()) return;
+          if (!current()) return null;
           // the transcript may not hold the reply yet: its last turn is then the user's, or the reply already read
           const last = conversation?.turns.at(-1);
           const reply = last?.role === "assistant" ? replyToSpeak(pane.paneId, last) : null;
           if (reply === null || spoken.get(pane.key) === reply.id) continue;
           spoken.set(pane.key, reply.id);
-          const intro: Intro = () => introOf(now.current.machines, pane);
-          queueSpeech(pane.key, reply.id, reply.text, now.current.settings.speechVoice, intro);
-          return;
+          return reply;
         }
-      })();
+        return null;
+      })().then((reply) => {
+        slot.reply = current() ? reply : null;
+        // the replies at the head of the line go to the read-aloud queue, in the order their turns ended
+        while (line[0]?.reply !== undefined) {
+          const { pane: from, reply: done } = line.shift()!;
+          if (done) queueSpeech(from.key, done.id, done.text, now.current.settings.speechVoice, () => introOf(now.current.machines, from));
+        }
+      });
     }
   }, [machines]);
 
