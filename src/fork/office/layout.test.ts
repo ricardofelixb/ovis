@@ -49,9 +49,9 @@ describe("dropping a dragged desk", () => {
   const others = seatDesks(["a", "b"], plan, W, { a: [0.25, 0], b: [0.75, 1] });
   const from = seatDesks(["h", "a", "b"], plan, W, { a: [0.25, 0], b: [0.75, 1] }).get("h")!;
 
-  it("lands on a free half step", () => {
-    const { spot, swap } = dropSpot(plan, [99, plan.top + plan.cellH * 2 + half], others, from, spots);
-    expect([plan.at(spot), swap]).toEqual([[99, plan.top + plan.cellH * 2 + half], undefined]);
+  it.each([[99, 2 * plan.cellH], [32, plan.cellH + half]])("lands on a free half step, %i across and %i down", (x, y) => {
+    const { spot, swap } = dropSpot(plan, [x, plan.top + y], others, from, spots);
+    expect([plan.at(spot), swap]).toEqual([[x, plan.top + y], undefined]);
   });
 
   it("swaps with the desk whose spot it was let go on", () => {
