@@ -23,6 +23,7 @@ import { svgFigurePalette, svgFigureUrl } from "../lib/svgFigure.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { lazyChunk } from "../lib/lazyChunk.ts";
 import type { SkillMatcher } from "../lib/skillMentions.ts";
+import type { ImageMention, ImageSplit } from "../lib/chatImages.ts";
 import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettings } from "../lib/settings.ts";
@@ -30,6 +31,19 @@ import { openPullLink } from "../fork/github/pullLinks.ts";
 import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
+
+/** The images a user message's words name (lib/chatImages.ts): each is drawn as its chip, which opens it. */
+export interface InlineImages { split: (text: string) => ImageSplit[]; open: (mention: ImageMention) => void }
+export const InlineImagesContext = createContext<InlineImages | null>(null);
+
+/** An image a message names, labelled in its place as Claude Code labels a pasted one. */
+export function ImageChip({ mention, onOpen }: { mention: ImageMention; onOpen?: (mention: ImageMention) => void }) {
+  const t = useT();
+  const label = t("[Image #{n}]", { n: mention.n });
+  if (onOpen === undefined) return <span className="markdown-image-chip">{label}</span>;
+  // focused first, so the viewer gives the focus back here on close, as a thumbnail does (ChatWork.tsx)
+  return <button type="button" className="markdown-image-chip" title={t("Open image")} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(mention); }}>{label}</button>;
+}
 
 type Katex = typeof import("katex").default;
 /** KaTeX is a fifth of the app's script: the first expression loads it (lib/katex.ts), and every later one has it at once. */
@@ -278,6 +292,7 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const t = useT();
   const imageResolver = useContext(MarkdownImageContext);
   const skillMatcher = useContext(SkillMatcherContext);
+  const images = useContext(InlineImagesContext);
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
   const roster = useContext(MachineRosterContext);
@@ -305,13 +320,17 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   return <>{nodes.map((node, index) => {
     const key = `${node.type}-${index}`;
     switch (node.type) {
-      case "text":
-        return <span key={key}>{(interactive && skillMatcher !== null ? skillMatcher(node.value) : [node.value]).map((piece, p) => {
+      case "text": {
+        const words = (value: string, at: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
           if (typeof piece !== "string") return <span key={p} className="markdown-skill"><BookOpen aria-hidden="true" />{piece.raw}</span>;
-          if (open === null) return draw === null ? piece : <Fragment key={p}>{draw.text(piece, `${place}${key}.${p}`)}</Fragment>;
+          if (open === null) return draw === null ? piece : <Fragment key={p}>{draw.text(piece, `${place}${key}${at}.${p}`)}</Fragment>;
           return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part !== "string" ? <FilePathLink key={n} path={part.path} code={false} open={open} />
-            : draw === null ? part : <Fragment key={n}>{draw.text(part, `${place}${key}.${p}.${n}`)}</Fragment>)}</Fragment>;
-        })}</span>;
+            : draw === null ? part : <Fragment key={n}>{draw.text(part, `${place}${key}${at}.${p}.${n}`)}</Fragment>)}</Fragment>;
+        });
+        return <span key={key}>{images === null ? words(node.value, "") : images.split(node.value).map((piece, i) => typeof piece === "string"
+          ? <Fragment key={i}>{words(piece, `/${i}`)}</Fragment>
+          : <ImageChip key={i} mention={piece} onOpen={interactive ? images.open : undefined} />)}</span>;
+      }
       case "code": {
         const file = fileUriPath(node.value);
         if (open !== null && file !== null) return fadeIn(key, <FilePathLink key={key} path={file} code open={open} />);
