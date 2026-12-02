@@ -285,6 +285,24 @@ describe("agents that speak their replies", () => {
     });
   });
 
+  it("plays a reply lined up behind a stalled transcript as soon as that turn is dropped", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
+    const stalled = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("pane_id=w")) await stalled.promise;
+      return fetchNow(input, init);
+    }) as typeof fetch;
+    try {
+      await show({ w: "idle", x: "idle" });
+      await show({ w: "working", x: "working" });
+      await show({ w: "idle", x: "idle" });
+      await until(() => read.includes("x"));
+      // w works again while its transcript is still on the way: x's reply no longer waits for it
+      await show({ w: "working", x: "idle" });
+      await until(() => spoken.some((said) => said.includes(" of x.")));
+    } finally { stalled.resolve(); }
+  });
+
   it("forgets the agents whose panes are gone", async () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:a", "pc:gone"], mutedAgents: ["pc:gone"] }));
     await show({ a: "idle" });
