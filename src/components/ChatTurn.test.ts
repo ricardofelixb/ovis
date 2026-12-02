@@ -377,6 +377,15 @@ describe("a user message's images", () => {
     expect(chips(html)).toEqual(["[Image #2]"]);
   });
 
+  it("draws an image whose path holds Markdown's delimiters as its chip, and keeps them in the words around it", () => {
+    const odd = "/home/__tests__/.ovis/paste-20261103-065352-8f69b25b.png";
+    const html = render([text(`Explain ${imageMention(odd)}please, **really** and \` @${odd} \``)], { live: false }, "user");
+    expect(chips(html)).toEqual(["[Image #1]"]);
+    expect(html).toContain("<strong><span>really</span></strong>");
+    expect(html).toMatch(new RegExp(`<code>\\s?@${odd}\\s?</code>`));
+    expect(bubble(html)).toMatch(new RegExp(`^Explain \\[Image #1\\] please, really and \\s?@${odd}\\s?$`));
+  });
+
   it("shows a message that is only an image as its thumbnail, with no empty bubble", () => {
     const html = render([text(imageMention(shot))], { live: false }, "user");
     expect(numbers(html)).toEqual(["[Image #1]"]);
