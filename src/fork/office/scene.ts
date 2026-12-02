@@ -127,7 +127,7 @@ export function lifted(px: readonly Px[]): boolean[] {
 /** where the wall ends and the floor begins */
 export const yHorizon = (H: number): number => snap(snap(H) * 0.3);
 /** the board's height under the windows: one line of its text (layout.ts BOARD_LINE) with its bezel's room */
-export const BOARD_H = 20;
+const BOARD_H = 20;
 
 // The time of day from the local clock: the sky, the city, the sun or the moon and the light on the floor follow it.
 const PHASES = {
