@@ -113,7 +113,9 @@ let playback: Playback = { id: "", status: "idle" };
 /** The agent (its sidebar key) whose reply is being read by itself; "" for a tapped one. */
 let owner = "";
 /** Replies of agents that speak their replies (voice/speakReplies.ts) that ended while another was read. */
-let queue: { owner: string; id: string; markdown: string; voice: SpeechVoice }[] = [];
+let queue: { owner: string; id: string; markdown: string; voice: SpeechVoice; intro?: Intro }[] = [];
+/** Who speaks, said before a reply when the listener cannot see it; null when they can. Asked as the reply starts. */
+export type Intro = () => string | null;
 let session = 0;
 let context: AudioContext | null = null;
 const sources = new Set<AudioBufferSourceNode>();
@@ -157,18 +159,24 @@ export function stopSpeech(): void {
 /** Reads the next queued reply, or lets the audio rest when none waits. */
 function next(): void {
   const item = queue.shift();
-  if (item) play(item.id, item.markdown, item.voice, item.owner);
+  // the reply just before was the same agent's: the listener knows who goes on
+  if (item) play(item.id, introduced(item.owner === owner ? undefined : item.intro, item.markdown), item.voice, item.owner);
   else rest();
 }
+
+const introduced = (intro: Intro | undefined, markdown: string): string => {
+  const words = intro?.() ?? null;
+  return words === null ? markdown : `${words}\n\n${markdown}`;
+};
 
 /**
  * Reads reply `id` of agent `from` when the reply being read ends, at once when none is. Nothing taps for it, so a
  * browser that keeps audio for a gesture may refuse it: it then shows as failed, quietly, and the next one is tried.
  */
-export function queueSpeech(from: string, id: string, markdown: string, voice: SpeechVoice): void {
+export function queueSpeech(from: string, id: string, markdown: string, voice: SpeechVoice, intro?: Intro): void {
   if ((playback.id === id && playback.status !== "failed") || queue.some((item) => item.id === id)) return;
-  if (playback.status === "idle" || playback.status === "failed") play(id, markdown, voice, from);
-  else queue.push({ owner: from, id, markdown, voice });
+  if (playback.status === "idle" || playback.status === "failed") play(id, introduced(intro, markdown), voice, from);
+  else queue.push({ owner: from, id, markdown, voice, ...(intro ? { intro } : {}) });
 }
 
 /** Stops the reply agent `from` is speaking and drops its queued ones: it works again, or speaks no more. */
