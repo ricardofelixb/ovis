@@ -122,6 +122,13 @@ describe("fork settings compatibility", () => {
     expect(sanitizeSettings({ speakingAgents: "pc:a" }).speakingAgents).toEqual([]);
   });
 
+  it("keeps Speak everyone, its muted agents and Read back dictation apart from the agents switched on, all off at first", () => {
+    expect(loadSettings()).toMatchObject({ speakEveryone: false, mutedAgents: [], readBackDictation: false });
+    records.set("ovis:fork-settings", JSON.stringify({ speakEveryone: true, speakingAgents: ["pc:a"], mutedAgents: ["pc:b", "pc:b", 3], readBackDictation: true }));
+    expect(loadSettings()).toMatchObject({ speakEveryone: true, speakingAgents: ["pc:a"], mutedAgents: ["pc:b"], readBackDictation: true });
+    expect(sanitizeSettings({ speakEveryone: "yes", mutedAgents: "pc:b" })).toMatchObject({ speakEveryone: false, mutedAgents: [] });
+  });
+
   it("does not apply the migration to an upstream record or accept malformed switches", () => {
     records.set("ovis:settings", JSON.stringify({ theme: "dark", phoneTabs: "row" }));
     expect(loadSettings()).toMatchObject({ phoneTabs: "row", squareCorners: false });
