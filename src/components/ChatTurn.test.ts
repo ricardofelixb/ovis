@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openPage, type Page } from "../lib/page.fixture.ts";
+import * as clipboard from "../lib/clipboard.ts";
 
 import type { ConversationPart, ConversationTurn } from "../../shared/protocol.ts";
 import { ChatRowMemoryContext, type ChatRowMemory } from "../lib/chatRowState.tsx";
@@ -386,10 +387,11 @@ describe("a user message's images", () => {
     expect(bubble(html)).toBe("Explain [Image #1] please, really and  [Image #1]  or npm test");
   });
 
-  it("keeps an image's path as typed in a fenced code block, which shows its text verbatim", () => {
-    const html = render([text(`run\n\n\`\`\`\nopen @${shot} now\n\`\`\``)], { live: false }, "user");
-    expect(chips(html)).toEqual([]);
-    expect(html).toContain(`@${shot} now`);
+  it("draws an image named in a code block or display math as its chip too, the rest of the block as typed", () => {
+    const html = render([text(`run\n\n\`\`\`sh\nopen @${shot} now\n\`\`\`\n\n$$\nx = @${other}\n$$`)], { live: false }, "user");
+    expect(chips(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    const blocks = [...html.matchAll(/<pre class="hl-code"><code>(.*?)<\/code><\/pre>/gs)].map((match) => match[1]!.replace(/<[^>]*>/g, ""));
+    expect(blocks).toEqual(["open [Image #1] now", "x = [Image #2]"]);
   });
 
   it("shows a message that is only an image as its thumbnail, with no empty bubble", () => {
@@ -413,6 +415,16 @@ describe("a user message's images", () => {
       const chip = [...page.container.querySelectorAll<HTMLButtonElement>(".markdown-image-chip")][1]!;
       await act(async () => { chip.click(); });
       expect(opened).toEqual([[[shot, other], 1]]);
+    });
+
+    it("copies a code block naming an image with its path as typed", async () => {
+      const copied = spyOn(clipboard, "copyText").mockImplementation(() => Promise.resolve(true));
+      try {
+        const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`see\n\n\`\`\`\nopen @${shot}\n\`\`\``)] };
+        await page.render(createElement(SettingsProvider, { children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }));
+        await act(async () => { page.container.querySelector<HTMLButtonElement>(".markdown-code-copy")!.click(); });
+        expect(copied).toHaveBeenCalledWith(`open @${shot}`);
+      } finally { copied.mockRestore(); }
     });
   });
 });
