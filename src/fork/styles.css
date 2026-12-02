@@ -64,8 +64,3 @@
 .app.is-inbox .prompt-dock > .prompt-card {
   --prompt-card-strip: 0px;
 }
-
-/* Read back what I dictate (voice/readBack.tsx): the speaker in the composer's recording pill, lit while on */
-.voice-pill-button.fork-read-back[aria-pressed="true"] {
-  color: var(--accent);
-}

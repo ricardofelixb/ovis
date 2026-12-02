@@ -83,7 +83,6 @@ import { sideQuestionOf, sideQuestions } from "../lib/sideQuestions.ts";
 import { BackgroundTasks } from "./BackgroundTasks.tsx";
 import { isTaskAgent } from "../../shared/task-agents.ts";
 import { MicButton, VoiceRecordingPill, useDictation } from "./VoiceInput.tsx";
-import { useForkReadBack } from "../fork/voice/readBack.tsx";
 import { usePaneCommands } from "../lib/usePaneCommands.ts";
 import { useT } from "../lib/i18n.ts";
 import { failureReason, offersRetry, uploadFailure, type UserFailure } from "../lib/userError.ts";
@@ -635,7 +634,7 @@ export function Composer({
     highlightedSearchKey.current = searchKey;
   }
 
-  const dictation = useForkReadBack(useDictation, {
+  const dictation = useDictation({
     mode: "chat",
     // a watch-only composer takes no dictation either: its shortcut would write into the draft
     active: active && !inert && !viewOnly,
@@ -660,7 +659,7 @@ export function Composer({
       });
     },
     onNote: setNote,
-  }, machineId, paneId);
+  });
 
   const pasteCutNote = useRef<string | null>(null);
 

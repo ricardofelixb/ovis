@@ -40,8 +40,6 @@ export interface ForkSettings {
   /** Every agent reads its new replies aloud on this device, but `mutedAgents` (the office's speaker button). */
   speakEveryone: boolean;
   mutedAgents: string[];
-  /** The reply to a message dictated with the composer's mic is read aloud (voice/readBack.tsx). */
-  readBackDictation: boolean;
   muteSubAgents: boolean;
   notes: boolean;
   agentsView: AgentsView;
@@ -56,7 +54,7 @@ export const FORK_DEFAULTS: ForkSettings = {
   foldSubAgents: false, hideBrand: false,
   contextCircle: true, chatMotion: false, piLiveVoice: false,
   computerView: false, pullRequests: false, navigation: "upstream", readAloud: false, speakingAgents: [],
-  speakEveryone: false, mutedAgents: [], readBackDictation: false,
+  speakEveryone: false, mutedAgents: [],
   muteSubAgents: true, notes: false, agentsView: "default", officeThisWorkspace: false, officeFullHeight: false,
 };
 

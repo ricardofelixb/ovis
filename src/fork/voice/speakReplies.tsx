@@ -25,15 +25,6 @@ type Update = (change: Partial<Settings> | ((current: Settings) => Partial<Setti
 const speaks = (settings: Speaking, key: string): boolean =>
   settings.readAloud && (settings.speakEveryone ? !settings.mutedAgents.includes(key) : settings.speakingAgents.includes(key));
 
-// the agents whose next turn answers a message dictated with the composer's mic (readBack.tsx), and the ones in that turn
-const asked = new Set<string>();
-const answering = new Set<string>();
-/** Agent `key`'s next turn end is read aloud, whether it speaks or not: the user dictated the message it answers. Returns the undo, for a refused send. */
-export function readBackReply(key: string): () => void {
-  asked.add(key);
-  return () => { asked.delete(key); answering.delete(key); };
-}
-
 // the agents talked to in the office's talk mode (office/talk.tsx): they speak while it is open, their switch untouched
 const talking = new Set<string>();
 /** Agent `key` speaks its replies while talk mode is open; `null` closes it, stopping the replies only it asked for. */
@@ -165,7 +156,7 @@ export function observeTurns(seen: ReadonlyMap<string, string>, machines: readon
 const READS = 3;
 const READ_AGAIN_MS = 1500;
 
-/** Speaks the replies of the agents switched on, and the ones read back, from the turn ends this page sees. Mounted once (useForkApp). */
+/** Speaks the replies of the agents switched on from the turn ends this page sees. Mounted once (useForkApp). */
 export function useSpeakReplies(machines: readonly Machine[]): void {
   const { settings, update } = useSettings();
   const { readAloud, speakingAgents, speakEveryone, mutedAgents } = settings;
@@ -173,7 +164,7 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
   const now = useRef({ settings, machines, turns: new Map<string, number>(), spoken: new Map<string, string>(), line: [] as Slot[] });
   now.current.settings = settings;
   now.current.machines = machines;
-  const wanted = (key: string): boolean => speaksNow(now.current.settings, key) || (now.current.settings.readAloud && answering.has(key));
+  const wanted = (key: string): boolean => speaksNow(now.current.settings, key);
   const seen = useRef(new Map<string, string>());
 
   useEffect(() => {
@@ -182,9 +173,6 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
     const { turns, spoken, line } = now.current;
     for (const key of observed.began) {
       turns.set(key, (turns.get(key) ?? 0) + 1);
-      // the turn that answers a dictated message is read back, not the one it may have come in during
-      answering.delete(key);
-      if (asked.delete(key)) answering.add(key);
       dropSpeech(key);
     }
     for (const pane of observed.ended) {

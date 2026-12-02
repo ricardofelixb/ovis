@@ -9,7 +9,6 @@ import { useSettings, wantsVoiceInput } from "../lib/settings.ts";
 import { isMacPlatform, isVoiceShortcut } from "../lib/shortcuts.ts";
 import { applyDictation, useVoiceInput, type InsertedSpan, type VoiceError, type VoiceInput, type VoiceText, type VoiceUnavailable } from "../lib/voice.ts";
 import { VOICE_MAX_SECONDS, type VoiceMode } from "../../shared/voice.ts";
-import { ForkReadBackToggle } from "../fork/voice/readBack.tsx";
 
 export function errorNote(t: Translate, error: VoiceError | VoiceUnavailable): string | null {
   switch (error) {
@@ -323,7 +322,6 @@ export function VoiceRecordingPill({ dictation, align }: { dictation: Dictation;
       <span className={`voice-timer${state === "recording" && left <= 10 ? " is-ending" : ""}`} aria-hidden="true">
         {clock(state === "recording" && left <= 10 ? Math.max(0, left) : seconds)}
       </span>
-      <ForkReadBackToggle dictation={dictation} />
       <button type="button" className="voice-pill-button voice-done" aria-label={t("Insert dictation")} title={t("Insert dictation")}
         tabIndex={open ? 0 : -1} disabled={state === "transcribing"} onPointerDown={(event) => event.preventDefault()} onClick={() => voice.finish()}>
         <Check aria-hidden="true" />
