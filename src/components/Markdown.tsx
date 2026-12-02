@@ -406,8 +406,13 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   const fold = useMemo(() => foldCode(value), [value]);
   const folded = fold !== null && !expanded;
   const tail = useFindableTail<HTMLSpanElement>(folded, setExpanded);
+  // a user message's image named here is its chip, and the block plain text around it (InlineImages)
+  const images = useContext(InlineImagesContext);
+  const typed = (code: string): string => images === null ? code : images.restore(code);
+  const shown = folded ? fold.head : value;
+  const named = images?.split(shown) ?? [];
   const copy = async (): Promise<void> => {
-    const ok = await copyText(value);
+    const ok = await copyText(typed(value));
     setCopied(ok);
     setCopyFailed(!ok);
     if (ok) window.setTimeout(() => setCopied(false), 1500);
@@ -431,8 +436,10 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
         </button>
       </div>
       {copyFailed && <p className="markdown-code-error" role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
-      <HighlightedCode code={folded ? fold.head : value} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />
-      {folded && tail.findable && <span ref={tail.ref} className="markdown-code-tail">{value.slice(fold.head.length)}</span>}
+      {images !== null && named.some((piece) => typeof piece !== "string")
+        ? <pre className="hl-code"><code>{named.map((piece, index) => typeof piece === "string" ? piece : <ImageChip key={index} mention={piece} onOpen={images.open} />)}</code></pre>
+        : <HighlightedCode code={shown} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />}
+      {folded && tail.findable && <span ref={tail.ref} className="markdown-code-tail">{typed(value.slice(fold.head.length))}</span>}
       {fold !== null && (
         <button type="button" className="markdown-code-more" aria-expanded={expanded} onClick={toggle}>
           {expanded ? t("Show less") : t("Show all {n} lines", { n: fold.lines })}
@@ -445,6 +452,9 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
 function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
   const visualizations = new Map<string, number>();
   const draw = useContext(MarkdownTextContext);
+  const images = useContext(InlineImagesContext);
+  // a block naming a user message's image shows it as its chip in a code block, whatever its language
+  const namesImage = (value: string): boolean => images !== null && images.split(value).some((piece) => typeof piece !== "string");
   const place = useId();
   return <>{blocks.map((block, index): ReactNode => {
     const key = `${block.type}-${index}`;
@@ -460,7 +470,8 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
         return <p key={key} className={block.align ? "markdown-center" : undefined}>{block.lines.map((line, lineIndex) => <span key={lineIndex}><Inline nodes={line} standalone={standaloneImage(line)} />{lineIndex < block.lines.length - 1 && <br />}</span>)}</p>;
       case "list": return <List key={key} block={block} />;
       case "blockquote": return <blockquote key={key} {...draw?.piece(`${place}${key}`)}><Blocks blocks={block.blocks} /></blockquote>;
-      case "code": return block.language === "mermaid"
+      case "code": return namesImage(block.value) ? <CodeBlock key={key} language={block.language} value={block.value} />
+        : block.language === "mermaid"
         ? <MermaidDiagram key={key} value={block.value} />
         : block.language.toLowerCase() === "svg"
           ? <SvgFigure key={key} value={block.value} />
@@ -468,7 +479,8 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
           : block.language === "math"
             ? <MathExpression key={key} value={block.value} displayMode fallback={<CodeBlock language="math" value={block.value} />} />
             : <CodeBlock key={key} language={block.language} value={block.value} />;
-      case "math": return <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
+      case "math": return namesImage(block.value) ? <CodeBlock key={key} language="math" value={block.value} />
+        : <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
       case "hr": return <hr key={key} {...draw?.piece(`${place}${key}`)} />;
       case "table": return (
         <div className="markdown-table-wrap" key={key} {...draw?.piece(`${place}${key}`)}>
@@ -498,8 +510,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
 
 /**
  * An image held as a token (InlineImages) that landed in inline code or math leaves it for a text node of its own, which draws
- * its chip, as the sent words' plain copy does (SentWaiting.tsx); in a code block or display math, shown verbatim, it is its
- * path as typed again.
+ * its chip, as the sent words' plain copy does (SentWaiting.tsx); a code block or display math keeps it for CodeBlock to draw.
  */
 function imagesOutOfCode(blocks: MarkdownBlock[], held: ImageTokens): MarkdownBlock[] {
   const inline = (nodes: InlineNode[]): InlineNode[] => nodes.flatMap((node): InlineNode[] => {
@@ -513,7 +524,6 @@ function imagesOutOfCode(blocks: MarkdownBlock[], held: ImageTokens): MarkdownBl
   });
   return blocks.map((block): MarkdownBlock => {
     switch (block.type) {
-      case "code": case "math": return { ...block, value: held.restore(block.value) };
       case "heading": return { ...block, content: inline(block.content) };
       case "paragraph": return { ...block, lines: block.lines.map(inline) };
       case "list": return { ...block, items: block.items.map((item) => ({ ...item, content: inline(item.content), ...(item.blocks && { blocks: imagesOutOfCode(item.blocks, held) }) })) };

@@ -77,8 +77,8 @@ const TOKEN = /\uFFFC(\d+)\uFFFC/g;
 /**
  * `text` with each image `mentions` names (imageMentions) held as one token, so Markdown cannot cut a path holding
  * `__` or `*` apart: `split` turns the tokens in any part of `source` back into the images, in place, `token`
- * gives an image's own token, and `restore` puts the path back as typed where a token landed in a block shown
- * verbatim. Every other path stays as typed. Null when the message names no image.
+ * gives an image's own token, and `restore` puts the path back as typed, for a copy of the words a token
+ * landed in. Every other path stays as typed. Null when the message names no image.
  */
 export function imageMentionTokens(text: string, mentions: readonly ImageMention[]): ImageTokens | null {
   if (mentions.length === 0) return null;
