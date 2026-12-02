@@ -147,6 +147,14 @@ export function nearestCell(plan: DeskPlan, [x, y]: readonly [number, number], t
 }
 
 /**
+ * The rows of floor a dragged desk can be let go on, `lastRow` being the lowest desk's: a new row under it when the desks can
+ * still shrink to show it, else half a row when they can, else none. `room` and `rowsUsed` are deskPlan's.
+ */
+export function dropRows(width: number, desks: number, room: number | undefined, rowsUsed: number, lastRow: number): number {
+  return [lastRow + 2, lastRow + 1.5].find((rows) => deskPlan(width, desks, true, room, Math.max(rowsUsed, rows)).fits) ?? lastRow + 1;
+}
+
+/**
  * Where a dragged desk let go at [x, y] goes, `cells` being the other desks' spots and `from` the one it left: on another
  * desk's spot the two swap; else the free spot nearest, `from` when none is.
  */

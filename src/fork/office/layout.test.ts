@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { deskPlan, dropSpot, seatDesks, type Seat } from "./layout.ts";
+import { deskPlan, dropRows, dropSpot, seatDesks, type Seat } from "./layout.ts";
 
 // a two-column sidebar at Pixel HQ's scale: whole cells 134px apart, so half a cell is 67px across and half a row down
 const W = 268;
@@ -69,5 +69,10 @@ describe("dropping a dragged desk", () => {
     expect(swap).toBeUndefined();
     for (const k of others.values()) expect(meet(plan.at(spot), plan.at(k))).toBe(false);
     expect(plan.at(spot)).toEqual([32, plan.top + plan.cellH]);
+  });
+
+  // 400px of room: under a desk at row 1.5, row 2 still shows once the desks shrink, row 2.5 does not
+  it.each([[1.5, 3], [1, 3], [0, 2]])("reaches as far under the lowest desk, at row %d, as the desks can shrink to show: %d rows", (lastRow, rows) => {
+    expect(dropRows(W, 4, 400, 0, lastRow)).toBe(rows);
   });
 });

@@ -18,7 +18,7 @@ import { SpeakEveryoneButton, useSpeaksReplies } from "../voice/speakReplies.tsx
 import { useOfficeHeaderSlot } from "./headerSlot.tsx";
 import { useSpeaking } from "../voice/speech.ts";
 import { OfficeDesk, type Intern } from "./Desk.tsx";
-import { deskPlan, dropSpot, seatAt, seatDesks, since, type DeskPlan, type Seat as DeskSeat } from "./layout.ts";
+import { deskPlan, dropRows, dropSpot, seatAt, seatDesks, since, type DeskPlan, type Seat as DeskSeat } from "./layout.ts";
 import { moodOf, speciesOf } from "./Pet.tsx";
 import { OfficeBoard, OfficeRoom, type BoardPlace } from "./Room.tsx";
 import { lastViewedPane } from "../../lib/lastViewedPane.ts";
@@ -296,9 +296,9 @@ export function ForkAgentsOffice({ rows, machines, title, status, selected, onSe
               // two swap, else it takes the free spot nearest. Kept for this device; agents that are gone lose theirs
               drop: (to) => {
                 if (drag === null) return;
-                // a new row only when the desks can still shrink to show it: else the bottom row's desk swaps
-                const grows = deskPlan(width, desks.length, true, room ?? undefined, Math.max(rowsUsed, lastRow + 2)).fits;
-                const { spot, swap: there } = dropSpot(plan, dropAt(office.current, drag, to, plan, width, height), cells, drag.cell, plan.spots(Math.max(gridRows, lastRow + (grows ? 2 : 1))));
+                // a new row, or half of one, only when the desks can still shrink to show it: else the bottom row's desk swaps
+                const reach = dropRows(width, desks.length, room ?? undefined, rowsUsed, lastRow);
+                const { spot, swap: there } = dropSpot(plan, dropAt(office.current, drag, to, plan, width, height), cells, drag.cell, plan.spots(Math.max(gridRows, reach)));
                 const known = new Set(rows.map(keyOf));
                 const moved = { ...seats, [key]: seatAt(plan, width, plan.at(spot)), ...(there === undefined ? {} : { [there]: seatAt(plan, width, plan.at(drag.cell)) }) };
                 const next = Object.fromEntries(Object.entries(moved).filter(([other]) => known.has(other)));
