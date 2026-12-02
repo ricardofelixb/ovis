@@ -358,10 +358,13 @@ export function Composer({
   const dropPlaces = useCallback((next: string, clearedFill = false) => {
     forgetErased();
     takeOut([...placed.current.keys()]);
+    // with nothing left to undo, a label whose path the new draft lacks, typed again, is text
+    const saved = composerDrafts.read(draftKey).text;
+    for (const [n, path] of images.current.held) if (!saved.includes(`@${path}`)) images.current.held.delete(n);
     if (clearedFill) for (const id of places.current.keys()) { places.current.set(id, 0); orphans.current.add(id); }
     else { places.current.clear(); orphans.current.clear(); }
     placesText.current = next;
-  }, [forgetErased, takeOut]);
+  }, [draftKey, forgetErased, takeOut]);
   /**
    * Brings the places up to `current`, the draft as written: the draft store says by its replacement
    * count whether a write from elsewhere replaced it (composerDrafts.replacements); the only other
@@ -819,6 +822,8 @@ export function Composer({
   const uploadsRunning = useRef(0);
   const barePick = useRef<string | null>(null);
   const waitingMentions = useRef<{ id: number; path: string; name: string }[]>([]);
+  /** the attachments whose upload has not finished: one picked after them waits, so labels number in pick order */
+  const unfinished = useRef(new Set<number>());
   const placeWaitingMentions = useCallback(() => {
     if (waitingMentions.current.length === 0) return;
     syncPlaces(textRef.current);
@@ -835,6 +840,10 @@ export function Composer({
     const attached: string[] = [];
     for (const [index, { id, path, name }] of waiting.entries()) {
       if (removedAttachments.current.has(id)) continue;
+      if ([...unfinished.current].some((other) => other < id && !removedAttachments.current.has(other))) {
+        waitingMentions.current.push(...waiting.slice(index));
+        break;
+      }
       const place = places.current.get(id);
       // the box shows the image's label, and the message sends its path (lib/imageLabels.ts)
       const n = [...images.current.held].find(([, held]) => held === path)?.[0] ?? nextImageNumber(images.current.held, textRef.current);
@@ -950,6 +959,7 @@ export function Composer({
         })
         .then(
           (path) => {
+            unfinished.current.delete(attachment.id);
             if (path === undefined || !mounted.current || removedAttachments.current.has(attachment.id)) return;
             waitingMentions.current.push({ id: attachment.id, path, name: attachment.file.name });
             placeWaitingMentions();
@@ -969,6 +979,8 @@ export function Composer({
         )
         .finally(() => {
           uploadsRunning.current -= 1;
+          // a failed upload holds back no file picked after it
+          if (unfinished.current.delete(attachment.id) && mounted.current) placeWaitingMentions();
           pumpUploads();
         });
     }
@@ -1000,7 +1012,7 @@ export function Composer({
         };
       });
       syncPlaces(textRef.current);
-      for (const { id } of added) places.current.set(id, place);
+      for (const { id } of added) { places.current.set(id, place); unfinished.current.add(id); }
       setAttachments((current) => [...current, ...added]);
       setNote(leftOut);
       uploadQueue.current.push(...added);
@@ -1019,6 +1031,7 @@ export function Composer({
   const retryUpload = useCallback((attachment: Attachment) => {
     setNote(null);
     setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, state: "uploading" } : item)));
+    unfinished.current.add(attachment.id);
     uploadQueue.current.push(attachment);
     pumpUploads();
   }, [pumpUploads]);
