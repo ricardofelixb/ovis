@@ -4,7 +4,7 @@ import { BookOpen, Check, Copy, ImageOff, Maximize2 } from "lucide-react";
 
 import { foldCode, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock } from "../../shared/markdown.ts";
 import { codeIsFilePath, OpenFileContext, splitFilePaths } from "../lib/filePaths.ts";
-import { CodeFileName, FilePathLink } from "./FilePathLink.tsx";
+import { CodeFileName, FilePathLink, linkFilePaths } from "./FilePathLink.tsx";
 import { fileUriPath } from "../../shared/fileUri.ts";
 import { shouldOpenWebPage, WebPanelContext } from "../lib/webPanel.ts";
 import { MachineContext, MachineRosterContext } from "../lib/machineContext.tsx";
@@ -437,7 +437,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
       </div>
       {copyFailed && <p className="markdown-code-error" role="alert">{t("Couldn't copy. Select the text and copy it manually.")}</p>}
       {images !== null && named.some((piece) => typeof piece !== "string")
-        ? <pre className="hl-code"><code>{named.map((piece, index) => typeof piece === "string" ? piece : <ImageChip key={index} mention={piece} onOpen={images.open} />)}</code></pre>
+        ? <pre className="hl-code"><code>{named.map((piece, index) => typeof piece === "string" ? <Fragment key={index}>{linkFilePaths(piece, plain ? open : null)}</Fragment> : <ImageChip key={index} mention={piece} onOpen={images.open} />)}</code></pre>
         : <HighlightedCode code={shown} language={grammar} limit={CHAT_HIGHLIGHT_LIMIT} open={plain ? open : null} />}
       {folded && tail.findable && <span ref={tail.ref} className="markdown-code-tail">{typed(value.slice(fold.head.length))}</span>}
       {fold !== null && (
@@ -509,19 +509,43 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
 });
 
 /**
- * An image held as a token (InlineImages) that landed in inline code or math leaves it for a text node of its own, which draws
- * its chip, as the sent words' plain copy does (SentWaiting.tsx); a code block or display math keeps it for CodeBlock to draw.
+ * An image held as a token (InlineImages) that landed in inline code, math or a link's words leaves it for a text node of its own,
+ * which draws its chip, as the sent words' plain copy does (SentWaiting.tsx); a code block or display math keeps it for CodeBlock.
  */
 function imagesOutOfCode(blocks: MarkdownBlock[], held: ImageTokens): MarkdownBlock[] {
   const inline = (nodes: InlineNode[]): InlineNode[] => nodes.flatMap((node): InlineNode[] => {
     switch (node.type) {
       case "code": case "math": return held.split(node.value).map((piece): InlineNode => typeof piece !== "string" ? { type: "text", value: held.token(piece) }
         : piece.trim() === "" && piece !== node.value ? { type: "text", value: piece } : { ...node, value: piece });
-      case "strong": case "em": case "del": case "link": case "file": return [{ ...node, children: inline(node.children) }];
+      case "link": case "file": return runs(inline(node.children)).map((run): InlineNode => "token" in run ? { type: "text", value: run.token }
+        : run.nodes.every((child) => child.type === "text" && child.value.trim() === "") ? { type: "text", value: run.nodes.map((child) => child.type === "text" ? child.value : "").join("") }
+        : { ...node, children: run.nodes });
+      case "strong": case "em": case "del": return [{ ...node, children: inline(node.children) }];
       case "image": return [{ ...node, fallback: inline(node.fallback) }];
       default: return [node];
     }
   });
+  // a link's words cut around the images they name, so each chip opens its image and not the link
+  type Run = { token: string } | { nodes: InlineNode[] };
+  const runs = (nodes: InlineNode[]): Run[] => {
+    const out: Run[] = [];
+    const add = (node: InlineNode) => {
+      const last = out.at(-1);
+      if (last !== undefined && "nodes" in last) last.nodes.push(node); else out.push({ nodes: [node] });
+    };
+    for (const node of nodes) {
+      if (node.type === "text") {
+        for (const piece of held.split(node.value)) {
+          if (typeof piece !== "string") out.push({ token: held.token(piece) }); else if (piece !== "") add({ type: "text", value: piece });
+        }
+      } else if (node.type === "strong" || node.type === "em" || node.type === "del") {
+        for (const run of runs(node.children)) {
+          if ("token" in run) out.push(run); else add({ ...node, children: run.nodes });
+        }
+      } else add(node);
+    }
+    return out;
+  };
   return blocks.map((block): MarkdownBlock => {
     switch (block.type) {
       case "heading": return { ...block, content: inline(block.content) };
