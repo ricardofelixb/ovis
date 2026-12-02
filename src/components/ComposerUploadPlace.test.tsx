@@ -808,3 +808,98 @@ it("keeps the front path apart from the next word when the path it went in front
   expect(badges()).toEqual(["ready"]);
   expect(sendOff()).toBe(false);
 });
+
+// The box shows an upload as `[Image #n]`, as Claude Code's prompt does; the draft and the send keep its path
+async function pressEnter(keys: { ctrlKey?: boolean; altKey?: boolean } = {}): Promise<void> {
+  const event = new page.window.KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true, ...keys });
+  await act(async () => { box().dispatchEvent(event as unknown as Event); });
+}
+
+it("shows a pasted image as its label and sends its path, exactly as before", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("why so wide?");
+  await paste(0, "shot", "other");
+  await finish("shot");
+  await finish("other");
+  expect(box().value).toBe("[Image #1] [Image #2] why so wide?");
+  expect(composerDrafts.read(draftKey).text).toBe(`@${path("shot")} @${path("other")} why so wide?`);
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual([`@${path("shot")} @${path("other")} why so wide?`]);
+  expect(box().value).toBe("");
+});
+
+it("sends a queued message's labels as their paths", async () => {
+  const calls: unknown[][] = [];
+  await open(null, (...args) => { calls.push(args); return true; });
+  await type("steer");
+  await paste(5, "shot");
+  await finish("shot");
+  expect(box().value).toBe("steer [Image #1]");
+  await pressEnter({ ctrlKey: true });
+  expect(calls.map(([message, , , , now]) => [message, now])).toEqual([[`steer @${path("shot")}`, true]]);
+});
+
+it("shows a saved draft's uploads as labels after a reload and sends their paths", async () => {
+  const sent: string[] = [];
+  composerDrafts.set(draftKey, `@${path("a")} and @${path("b")} why?`, "replace");
+  await open(null, (message) => { sent.push(message); return true; });
+  expect(box().value).toBe("[Image #1] and [Image #2] why?");
+  await type("[Image #1] and [Image #2] why not?");
+  expect(composerDrafts.read(draftKey).text).toBe(`@${path("a")} and @${path("b")} why not?`);
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual([`@${path("a")} and @${path("b")} why not?`]);
+});
+
+it("drops an image whose label was edited, and keeps a label typed by hand as text", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("look");
+  await paste(4, "shot");
+  await finish("shot");
+  expect(box().value).toBe("look [Image #1]");
+  await type("look [Image #1 and [Image #2]");
+  expect(badges()).toEqual([]);
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual(["look [Image #1 and [Image #2]"]);
+});
+
+it("brings an image back when an undo restores its label", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("look");
+  await paste(4, "shot");
+  await finish("shot");
+  await type("look [Image #");
+  expect(badges()).toEqual([]);
+  await type("look [Image #1]");
+  expect(badges()).toEqual(["ready"]);
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual([`look @${path("shot")}`]);
+});
+
+it("takes an image's label out of the text with its attachment", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("left right");
+  await paste(5, "shot");
+  await finish("shot");
+  expect(box().value).toBe("left [Image #1] right");
+  await act(async () => { button("Remove shot.png").click(); });
+  expect(box().value).toBe("left right");
+  await type("left [Image #1] right");
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual(["left [Image #1] right"]);
+});
+
+it("keeps a sent image's label typed again as text", async () => {
+  await open(null, () => true);
+  await paste(0, "shot");
+  await finish("shot");
+  await act(async () => { button("Send message").click(); });
+  await type("[Image #1] again");
+  await paste(0, "next");
+  await finish("next");
+  expect(box().value).toBe("[Image #2] [Image #1] again");
+  expect(composerDrafts.read(draftKey).text).toBe(`@${path("next")} [Image #1] again`);
+});
