@@ -7,7 +7,7 @@ import { turnSkills } from "../lib/skillActivity.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { plainText } from "../lib/plainText.ts";
 import { SpeakButton } from "../fork/voice/SpeakButton.tsx";
-import { userGalleryImages } from "../lib/chatImages.ts";
+import { userMessageImages } from "../lib/chatImages.ts";
 import { answerItems, formatWorkDuration, runNames, splitTurn, turnSegments, type WorkSegment, visibleWorkParts, workBlockStartsOpen } from "../lib/workBlocks.ts";
 import { formatGoalTime, goalWaitSources, goalWaitUntil, turnGoal, type GoalState, type GoalStatus } from "../lib/goals.ts";
 import { teammateMessageParts, type TeammateMessage } from "../lib/teammateMessage.ts";
@@ -111,7 +111,7 @@ function GoalActivity({ goal }: { goal: GoalState }) {
 function UserImages({ paneId, parts, text }: { paneId: string; parts: ConversationPart[]; text: string }) {
   const t = useT();
   const machineId = useMachineId();
-  const images = userGalleryImages(machineId, paneId, parts, text, t);
+  const { images } = userMessageImages(machineId, paneId, parts, text, t);
   if (images.length === 0) return null;
   return <ImageGallery images={images} className="chat-user-images" />;
 }
