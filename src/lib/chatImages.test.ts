@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { userGalleryImages } from "./chatImages.ts";
+import { imageMentionSplitter, imageMentions, userMessageImages } from "./chatImages.ts";
 import { imageMention } from "./compose.ts";
 import { setPasteFolder } from "./pasteFolders.ts";
 
 const t = (text: string) => text;
-const images = (text: string) => userGalleryImages("fixture pc", "w1:p1", [], text, t);
+const images = (text: string) => userMessageImages("fixture pc", "w1:p1", [], text, t).images;
 
 describe("mentioned chat images", () => {
   it("shows a composer attachment under an iCloud folder containing spaces", () => {
@@ -71,7 +71,7 @@ describe("mentioned chat images", () => {
       expect(images("@/tmp/a.png Please review docs/paste-20261103-065352-8f69b25b.png now").map((image) => image.name)).toEqual(["/tmp/a.png"]);
       expect(images(`@${path.replace("shots", "Shots")} Fix footer`).map((image) => image.name)).toEqual(["/tmp/Shots.png"]);
       expect(images(`@/a/one.png @${path} @/b/two.gif`).map((image) => image.name)).toEqual(["/a/one.png", path, "/b/two.gif"]);
-      expect(userGalleryImages("other pc", "w1:p1", [], `@${path} Fix footer`, t).map((image) => image.name)).toEqual(["/tmp/shots.png"]);
+      expect(userMessageImages("other pc", "w1:p1", [], `@${path} Fix footer`, t).images.map((image) => image.name)).toEqual(["/tmp/shots.png"]);
       setPasteFolder("fixture pc", "C:\\Shots\\v2.webp old");
       expect(images(`@${windows} Fix footer`).map((image) => image.name)).toEqual([windows]);
     } finally {
@@ -80,8 +80,37 @@ describe("mentioned chat images", () => {
   });
 
   it("keeps native attachments before mentioned files", () => {
-    const gallery = userGalleryImages("local", "p:1", [{ kind: "image", ref: "codex-example", media_type: "image/jpeg" }], "@/My Images/.ovis/one-20261103-065352-8f69b25b.png", t);
+    const gallery = userMessageImages("local", "p:1", [{ kind: "image", ref: "codex-example", media_type: "image/jpeg" }], "@/My Images/.ovis/one-20261103-065352-8f69b25b.png", t).images;
     expect(gallery.map((image) => image.file)).toEqual(["image-1.jpg", "one-20261103-065352-8f69b25b.png"]);
     expect(new URL(gallery[0]!.src, "http://fixture").searchParams.get("ref")).toBe("codex-example");
+  });
+});
+
+describe("image labels", () => {
+  const one = "/My Images/.ovis/paste-20261103-065352-8f69b25b.png";
+  const two = "/tmp/.ovis/shot-20261103-065400-0123abcd.webp";
+
+  it("numbers each image a message names in order, after its attachments, one number per file", () => {
+    const text = `${imageMention(one)}left, @src/app.ts and ${imageMention(two)}right, again @${one}`;
+    expect(imageMentions("fixture pc", text, 1).map(({ path, n }) => [path, n])).toEqual([[one, 2], [two, 3], [one, 2]]);
+    for (const mention of imageMentions("fixture pc", text)) expect(text.slice(mention.start, mention.end)).toBe(`@${mention.path}`);
+    const { images, mentions } = userMessageImages("fixture pc", "w1:p1", [{ kind: "image", ref: "r", media_type: "image/png" }], text, t);
+    expect(images.map((image) => image.name)).toEqual(["Attached image", one, two]);
+    for (const mention of mentions) expect(images[mention.n - 1]!.name).toBe(mention.path);
+  });
+
+  it("splits words around the images only, leaving every other path as it was typed", () => {
+    const text = `see ${imageMention(one)}and @src/app.ts, /tmp/notes.md or @${two}`;
+    const split = imageMentionSplitter(imageMentions("fixture pc", text))!;
+    expect(split(text).map((piece) => typeof piece === "string" ? piece : `[Image #${piece.n}]`)).toEqual(["see ", "[Image #1]", " and @src/app.ts, /tmp/notes.md or ", "[Image #2]"]);
+    expect(split(`mail@${one}`)).toEqual([`mail@${one}`]);
+    expect(imageMentionSplitter(imageMentions("fixture pc", "look at @src/app.ts"))).toBeNull();
+  });
+
+  it("tells a message that is only images from one with words", () => {
+    expect(userMessageImages("fixture pc", "w1:p1", [], imageMention(one), t).words).toBe(false);
+    expect(userMessageImages("fixture pc", "w1:p1", [], ` ${imageMention(one)}\n${imageMention(two)}`, t).words).toBe(false);
+    expect(userMessageImages("fixture pc", "w1:p1", [], `${imageMention(one)}why?`, t).words).toBe(true);
+    expect(userMessageImages("fixture pc", "w1:p1", [], "", t).words).toBe(false);
   });
 });
