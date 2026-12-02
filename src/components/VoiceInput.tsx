@@ -9,6 +9,7 @@ import { useSettings, wantsVoiceInput } from "../lib/settings.ts";
 import { isMacPlatform, isVoiceShortcut } from "../lib/shortcuts.ts";
 import { applyDictation, useVoiceInput, type InsertedSpan, type VoiceError, type VoiceInput, type VoiceText, type VoiceUnavailable } from "../lib/voice.ts";
 import { VOICE_MAX_SECONDS, type VoiceMode } from "../../shared/voice.ts";
+import { forkMicProps } from "../fork/voice/readBack.ts";
 
 export function errorNote(t: Translate, error: VoiceError | VoiceUnavailable): string | null {
   switch (error) {
@@ -238,7 +239,7 @@ export function MicButton({ dictation, className = "", disabled = false }: { dic
   // a touch hold ends with no click: its gesture is stale by the next click (Enter or Space)
   const tapUpAt = useRef(-Infinity);
   return (
-    <span className={`voice-mic-wrap ${className}`} data-state={voice.state}>
+    <span className={`voice-mic-wrap ${className}`} data-state={voice.state} {...forkMicProps(dictation)}>
       <span className="voice-mic-ring" ref={voice.bindRing} aria-hidden="true" />
       <button
         type="button"

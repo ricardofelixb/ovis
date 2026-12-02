@@ -64,3 +64,16 @@
 .app.is-inbox .prompt-dock > .prompt-card {
   --prompt-card-strip: 0px;
 }
+
+/* Read back what I dictate is on (voice/readBack.ts): a dot on the composer's mic */
+.voice-mic-wrap[data-fork-read-back="true"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  pointer-events: none;
+}

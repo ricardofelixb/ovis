@@ -82,6 +82,20 @@ export function replyToSpeak(paneId: string, turn: ConversationTurn): { id: stri
 
 interface Pane { machineId: string; paneId: string; key: string }
 
+/** The office's Speak everyone switch, next to the talk mode toggle: every agent but the muted ones reads its replies aloud. */
+export function SpeakEveryoneButton() {
+  const t = useT();
+  const { settings: { speakEveryone }, update } = useSettings();
+  const label = speakEveryone ? t("Stop speaking everyone's replies") : t("Speak everyone's replies");
+  return <button type="button" className="fork-office-speak-everyone" aria-label={label} title={label} aria-pressed={speakEveryone} onClick={() => {
+    // the tap is what lets later replies play with none (iOS)
+    if (!speakEveryone) unlockSpeech();
+    update({ speakEveryone: !speakEveryone });
+  }}>
+    {speakEveryone ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+  </button>;
+}
+
 /** Whether `element` shows on the screen, in the window and in every box around it that clips. */
 function onScreen(element: Element): boolean {
   let { left, top, right, bottom } = element.getBoundingClientRect();
@@ -160,11 +174,12 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
     const { turns, spoken, back } = now.current;
     for (const key of observed.began) {
       turns.set(key, (turns.get(key) ?? 0) + 1);
+      // the turn that answers a dictated message is read back, not the one it may have come in during
       back.delete(key);
+      if (asked.delete(key)) back.add(key);
       dropSpeech(key);
     }
     for (const pane of observed.ended) {
-      if (asked.delete(pane.key)) back.add(pane.key);
       if (!wanted(pane.key)) continue;
       const turn = turns.get(pane.key) ?? 0;
       const current = () => turns.get(pane.key) === turn && wanted(pane.key);

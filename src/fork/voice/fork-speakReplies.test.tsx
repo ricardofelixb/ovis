@@ -1,11 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Volume2, VolumeX } from "lucide-react";
 import { paneStorageId, type Machine } from "../../../shared/machines.ts";
+import type { Dictation } from "../../components/VoiceInput.tsx";
 import type { Translate } from "../../lib/i18n.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider, type Settings } from "../../lib/settings.ts";
 import type { ConversationPart } from "../../../shared/protocol.ts";
-import { forkSpeakRepliesItem, readBackReply, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
+import { forkSpeakRepliesItem, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
+import { useForkReadBack } from "./readBack.ts";
 import { stopSpeech } from "./speech.ts";
 import { fakeBuffer, silentWav } from "./speech.fixture.ts";
 
@@ -171,16 +173,26 @@ describe("agents that speak their replies", () => {
     expect(read).toEqual(["e"]);
   });
 
-  it("reads the reply to a dictated message once, from an agent that does not speak otherwise", async () => {
-    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true }));
-    await show({ c: "idle" });
-    readBackReply("pc:c");
-    await show({ c: "working" });
-    await show({ c: "idle" });
+  it("reads the reply to a message dictated with the composer's mic once, from an agent that does not speak otherwise", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, readBackDictation: true }));
+    let composer: Dictation | undefined;
+    function Mic({ state }: { state: string }) { composer = useForkReadBack({ voice: { state }, forget() {} } as unknown as Dictation, "pc", "c"); return null; }
+    const view = (state: string, statuses: Record<string, string>) => page.render(<SettingsProvider><Mic state={state} /><Watcher at={machines(statuses)} /></SettingsProvider>);
+    await view("idle", { c: "idle" });
+    // a typed message
+    composer!.forget();
+    await view("idle", { c: "working" });
+    await view("idle", { c: "idle" });
+    expect(read).toEqual([]);
+    await view("recording", { c: "idle" });
+    await view("idle", { c: "idle" });
+    composer!.forget();
+    await view("idle", { c: "working" });
+    await view("idle", { c: "idle" });
     await speechRequested.promise;
     expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of c."]);
-    await show({ c: "working" });
-    await show({ c: "idle" });
+    await view("idle", { c: "working" });
+    await view("idle", { c: "idle" });
     expect(read).toEqual(["c"]);
   });
 
