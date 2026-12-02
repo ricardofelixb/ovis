@@ -41,6 +41,8 @@ describe("fork settings compatibility", () => {
   });
 
   it("gives a migrated device upstream's phone tabs and keeps one it chose", () => {
+    records.set("ovis:settings", JSON.stringify({ speechVoice: "george" }));
+    expect(loadSettings()).toMatchObject({ phoneTabs: "row", squareCorners: true });
     records.set("ovis:settings", JSON.stringify({ speechVoice: "george", phoneTabs: "header" }));
     expect(loadSettings().phoneTabs).toBe("header");
     records.set("ovis:settings", JSON.stringify({ speechVoice: "george" }));
