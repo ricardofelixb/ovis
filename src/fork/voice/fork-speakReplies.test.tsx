@@ -213,17 +213,28 @@ describe("agents that speak their replies", () => {
     expect(read).toEqual(["c"]);
   });
 
-  it("says no intro while the agent's chat is on screen", async () => {
-    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:d"] }));
+  const onScreenChat = async (pane: string, covered: boolean) => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: [`pc:${pane}`] }));
     const shown = { left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200, x: 0, y: 0 };
     page.window.HTMLElement.prototype.getBoundingClientRect = (() => shown) as never;
-    const Chat = () => <div className="terminal-stack" data-pane-owner={paneStorageId("pc", "d")} />;
+    // what lies on top there: the chat, or a full-screen surface over it (the office's talk mode)
+    document.elementFromPoint = () => document.querySelector(covered ? ".cover" : ".terminal-stack");
+    const Chat = () => <><div className="terminal-stack" data-pane-owner={paneStorageId("pc", pane)} /><div className="cover" /></>;
     const view = (statuses: Record<string, string>) => page.render(<SettingsProvider><Chat /><Watcher at={machines(statuses)} /></SettingsProvider>);
-    await view({ d: "idle" });
-    await view({ d: "working" });
-    await view({ d: "idle" });
+    await view({ [pane]: "idle" });
+    await view({ [pane]: "working" });
+    await view({ [pane]: "idle" });
     await speechRequested.promise;
+  };
+
+  it("says no intro while the agent's chat is on screen", async () => {
+    await onScreenChat("d", false);
     expect(spoken).toEqual(["Reply 1 of d."]);
+  });
+
+  it("says the intro while another surface covers the agent's chat", async () => {
+    await onScreenChat("i", true);
+    expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of i."]);
   });
 
   it("forgets the agents whose panes are gone", async () => {
