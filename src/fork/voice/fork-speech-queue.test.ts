@@ -156,6 +156,10 @@ it("opens a reply with its agent's intro, but not one right after the same agent
   await ends(4, true);
   await ends(5, false);
   expect(asked.slice(4)).toEqual(["Third reply.", "Fourth reply."]);
+  // the queue ran dry, but the reply just before was still this agent's
+  queueSpeech("pc:a", "a:12", "Fifth reply.", "alba", intro("Hey, it's pi from ovis."));
+  await starts(6);
+  expect(asked.slice(6)).toEqual(["Fifth reply."]);
 });
 
 it("keeps a reply paused while its later words arrive, the next one waiting", async () => {
