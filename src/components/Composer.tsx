@@ -150,9 +150,10 @@ type Attachment = {
 
 type UploadFailure = { attachment: Attachment; failure: UserFailure };
 
-/** Whether the browser's undo or redo made the box's input. */
-function undone(event: Event): boolean {
-  return "inputType" in event && typeof event.inputType === "string" && event.inputType.startsWith("history");
+/** The browser's undo or redo that made the box's input, if one did. */
+function undone(event: Event): BoxEdit["history"] {
+  const type = "inputType" in event ? event.inputType : undefined;
+  return type === "historyUndo" ? "undo" : type === "historyRedo" ? "redo" : undefined;
 }
 
 /** The textarea counts each CRLF as one character; upload places index the unmodified draft. */
@@ -329,15 +330,20 @@ export function Composer({
    * text back to what it was (an undo), or the path typed whole again, brings the tile back with it.
    */
   const movePlaces = useCallback((edit: TextEdit, next: string, undo = false) => {
+    const labels = images.current.labels;
     const before = placesText.current;
     for (const [id, at] of places.current) places.current.set(id, followPlace(at, edit, next));
     const back: { attachment: Attachment; mention: PlacedMention }[] = [];
     for (const [id, out] of erased.current) {
       const remains = out.remains && followMention(out.remains, edit);
-      // an image's label typed again by hand is text (lib/imageLabels.ts): only an undo brings the image back
-      const typed = !undo && labelsUpload(machineId, out.attachment.path ?? "");
-      if (next === out.before && !typed) back.push({ attachment: out.attachment, mention: out.mention });
-      else if (remains && !typed && mentionWhole(next, remains)) back.push({ attachment: out.attachment, mention: remains });
+      // an image's label typed again by hand is text: only an undo or redo to a text that showed it (lib/imageLabels.ts) brings the image back
+      const path = out.attachment.path ?? "";
+      const label = labelsUpload(machineId, path) ? (undo && labels.label(next, path)) || null : undefined;
+      // where that text showed it, removed with the spaces the box put around it
+      if (label) back.push({ attachment: out.attachment, mention: { ...out.mention, start: label.start, end: label.end } });
+      else if (label === null) { erased.current.set(id, { ...out, remains }); continue; }
+      else if (next === out.before) back.push({ attachment: out.attachment, mention: out.mention });
+      else if (remains && mentionWhole(next, remains)) back.push({ attachment: out.attachment, mention: remains });
       else { erased.current.set(id, { ...out, remains }); continue; }
       erased.current.delete(id);
     }
@@ -684,8 +690,8 @@ export function Composer({
 
   const pasteCutNote = useRef<string | null>(null);
 
-  /** `undo`: the browser's undo or redo made the edit */
-  const syncTextarea = (element: HTMLTextAreaElement, undo = false): void => {
+  /** `history`: the browser's undo or redo that made the edit */
+  const syncTextarea = (element: HTMLTextAreaElement, history?: BoxEdit["history"]): void => {
     const { value, selectionStart, selectionEnd } = element;
     // a textarea reports CRLF and CR as LF: a draft that holds them (a pasted clipboard) is not edited by that
     if (viewOnly || value === fieldText(boxed(composerDrafts.read(draftKey).text))) return;
@@ -707,10 +713,11 @@ export function Composer({
       placesText.current = fieldText(raw);
     }
     const edit = editBetween(placesText.current, value, { caret: selectionStart, selected: selection.current });
-    movePlaces(edit, value, undo);
+    // the labels first: an undo or redo brings back the images of the text it went to
+    setText(value, { edit, history });
+    movePlaces(edit, value, history !== undefined);
     selection.current = { start: selectionStart, end: selectionEnd };
     textRef.current = value;
-    setText(value, { edit, undo });
     setCaret(selectionStart);
     setMenuDismissed(false);
     setNote((current) => typeof current === "object" && current !== null && "failure" in current ? current : pasteCutNote.current);
