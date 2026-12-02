@@ -173,6 +173,23 @@ describe("agents that speak their replies", () => {
     expect(read).toEqual(["e"]);
   });
 
+  it("reads replies in the order their turns ended, however late a transcript comes", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
+    const late = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("pane_id=g")) await late.promise;
+      const response = await fetchNow(input, init);
+      if (String(input).includes("pane_id=h")) late.resolve();
+      return response;
+    }) as typeof fetch;
+    await show({ g: "idle", h: "idle" });
+    await show({ g: "working", h: "working" });
+    await show({ g: "idle", h: "working" });
+    await show({ g: "idle", h: "idle" });
+    await speechRequested.promise;
+    expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 2 of g."]);
+  });
+
   it("reads the reply to a message dictated with the composer's mic once, from an agent that does not speak otherwise", async () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, readBackDictation: true }));
     let composer: Dictation | undefined;
