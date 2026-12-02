@@ -98,7 +98,7 @@ export function SpeakEveryoneButton() {
   </button>;
 }
 
-/** Whether `element` shows on the screen, in the window and in every box around it that clips. */
+/** Whether `element` shows on the screen: in the window, in every box around it that clips, and on top at its middle. */
 function onScreen(element: Element): boolean {
   let { left, top, right, bottom } = element.getBoundingClientRect();
   left = Math.max(left, 0); top = Math.max(top, 0); right = Math.min(right, window.innerWidth); bottom = Math.min(bottom, window.innerHeight);
@@ -107,7 +107,10 @@ function onScreen(element: Element): boolean {
     const box = up.getBoundingClientRect();
     left = Math.max(left, box.left); top = Math.max(top, box.top); right = Math.min(right, box.right); bottom = Math.min(bottom, box.bottom);
   }
-  return right > left && bottom > top;
+  if (right <= left || bottom <= top) return false;
+  // nothing lies over it there, such as the office's full-screen talk mode
+  const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+  return hit !== null && element.contains(hit);
 }
 
 /**
