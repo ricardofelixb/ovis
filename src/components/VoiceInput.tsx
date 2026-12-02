@@ -9,7 +9,7 @@ import { useSettings, wantsVoiceInput } from "../lib/settings.ts";
 import { isMacPlatform, isVoiceShortcut } from "../lib/shortcuts.ts";
 import { applyDictation, useVoiceInput, type InsertedSpan, type VoiceError, type VoiceInput, type VoiceText, type VoiceUnavailable } from "../lib/voice.ts";
 import { VOICE_MAX_SECONDS, type VoiceMode } from "../../shared/voice.ts";
-import { forkMicProps } from "../fork/voice/readBack.ts";
+import { forkMicProps } from "../fork/voice/readBack.tsx";
 
 export function errorNote(t: Translate, error: VoiceError | VoiceUnavailable): string | null {
   switch (error) {

@@ -1,14 +1,15 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { act } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { paneStorageId, type Machine } from "../../../shared/machines.ts";
-import type { Dictation, DictationOptions } from "../../components/VoiceInput.tsx";
+import { VoiceRecordingPill, type Dictation, type DictationOptions } from "../../components/VoiceInput.tsx";
 import { composerDraftKey, composerDrafts } from "../../lib/composerDraft.ts";
 import type { Translate } from "../../lib/i18n.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider, type Settings } from "../../lib/settings.ts";
 import type { ConversationPart } from "../../../shared/protocol.ts";
 import { forkSpeakRepliesItem, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
-import { useForkReadBack } from "./readBack.ts";
+import { useForkReadBack } from "./readBack.tsx";
 import { stopSpeech } from "./speech.ts";
 import { fakeBuffer, silentWav } from "./speech.fixture.ts";
 
@@ -228,6 +229,31 @@ describe("agents that speak their replies", () => {
     await turn();
     expect(read).toEqual(["c"]);
     composerDrafts.set(key, "", "box");
+  });
+
+  it("switches read back from a speaker in the composer's recording pill, leaving the take running", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true }));
+    const taken: string[] = [];
+    const recording = (options?: DictationOptions) => ({
+      voice: { state: "recording", elapsedMs: 0, silent: false, bindBars() {}, bindMeter() {}, cancel: () => taken.push("cancel"), finish: () => taken.push("finish") },
+      partial: "", forget() {}, options,
+    }) as unknown as Dictation;
+    const options: DictationOptions = { mode: "chat", connected: true, polish: false, box: { current: null }, onNote() {}, read: () => "", write() {} };
+    function Pills() {
+      const composer = useForkReadBack(recording, options, "pc", "p");
+      return <><div className="composer"><VoiceRecordingPill dictation={composer} align="start" /></div><div className="terminal"><VoiceRecordingPill dictation={recording()} align="end" /></div></>;
+    }
+    await page.render(<SettingsProvider><Pills /></SettingsProvider>);
+    expect(page.container.querySelector(".terminal .fork-read-back")).toBeNull();
+    const toggle = page.one<HTMLButtonElement>(".composer .fork-read-back");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { toggle.click(); });
+    expect(page.one(".composer .fork-read-back").getAttribute("aria-pressed")).toBe("true");
+    expect(JSON.parse(window.localStorage.getItem("ovis:fork-settings")!)).toMatchObject({ readBackDictation: true });
+    expect(taken).toEqual([]);
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: false, readBackDictation: true }));
+    await page.render(<SettingsProvider key="off"><Pills /></SettingsProvider>);
+    expect(page.container.querySelector(".fork-read-back")).toBeNull();
   });
 
   const onScreenChat = async (pane: string, covered: boolean) => {
