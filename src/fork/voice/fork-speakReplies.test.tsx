@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Volume2, VolumeX } from "lucide-react";
 import { paneStorageId, type Machine } from "../../../shared/machines.ts";
-import type { Dictation } from "../../components/VoiceInput.tsx";
+import type { Dictation, DictationOptions } from "../../components/VoiceInput.tsx";
+import { composerDraftKey, composerDrafts } from "../../lib/composerDraft.ts";
 import type { Translate } from "../../lib/i18n.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider, type Settings } from "../../lib/settings.ts";
@@ -190,27 +191,43 @@ describe("agents that speak their replies", () => {
     expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 2 of g."]);
   });
 
-  it("reads the reply to a message dictated with the composer's mic once, from an agent that does not speak otherwise", async () => {
+  it("reads back only the reply to an accepted message holding text the composer's mic wrote, once", async () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, readBackDictation: true }));
+    const key = composerDraftKey(paneStorageId("pc", "c"));
+    let dictate: DictationOptions["write"] = () => {};
     let composer: Dictation | undefined;
-    function Mic({ state }: { state: string }) { composer = useForkReadBack({ voice: { state }, forget() {} } as unknown as Dictation, "pc", "c"); return null; }
-    const view = (state: string, statuses: Record<string, string>) => page.render(<SettingsProvider><Mic state={state} /><Watcher at={machines(statuses)} /></SettingsProvider>);
-    await view("idle", { c: "idle" });
-    // a typed message
-    composer!.forget();
-    await view("idle", { c: "working" });
-    await view("idle", { c: "idle" });
+    const fakeDictation = (options: DictationOptions) => { dictate = options.write; return { voice: { state: "idle" }, forget() {} } as unknown as Dictation; };
+    const options = { read: () => composerDrafts.read(key).text, write: (value: string) => composerDrafts.set(key, value, "box") } as DictationOptions;
+    function Mic() { composer = useForkReadBack(fakeDictation, options, "pc", "c"); return null; }
+    const view = (statuses: Record<string, string>) => page.render(<SettingsProvider><Mic /><Watcher at={machines(statuses)} /></SettingsProvider>);
+    // as Composer's send: the claim, then the agent's answer settles the draft, or refuses it
+    const send = (text: string, accepted: boolean) => {
+      composerDrafts.set(key, text, "box");
+      expect(composerDrafts.claim(key, text)).toBe(true);
+      const id = composerDrafts.sendOf(key);
+      composer!.forget();
+      if (accepted) composerDrafts.settle(key, text, id);
+      composerDrafts.end(key, id);
+    };
+    const turn = async () => { await view({ c: "working" }); await view({ c: "idle" }); };
+    await view({ c: "idle" });
+    // a take that wrote nothing, or whose words were deleted, then a typed message
+    dictate("scratch that", 12);
+    send("typed words", true);
+    await turn();
     expect(read).toEqual([]);
-    await view("recording", { c: "idle" });
-    await view("idle", { c: "idle" });
-    composer!.forget();
-    await view("idle", { c: "working" });
-    await view("idle", { c: "idle" });
+    // a dictated message the agent refused, then an unrelated turn
+    dictate("dictated words", 14);
+    send("dictated words", false);
+    await turn();
+    expect(read).toEqual([]);
+    send("dictated words", true);
+    await turn();
     await speechRequested.promise;
     expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of c."]);
-    await view("idle", { c: "working" });
-    await view("idle", { c: "idle" });
+    await turn();
     expect(read).toEqual(["c"]);
+    composerDrafts.set(key, "", "box");
   });
 
   const onScreenChat = async (pane: string, covered: boolean) => {
