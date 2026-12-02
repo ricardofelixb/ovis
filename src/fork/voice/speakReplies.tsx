@@ -25,7 +25,7 @@ type Update = (change: Partial<Settings> | ((current: Settings) => Partial<Setti
 const speaks = (settings: Speaking, key: string): boolean =>
   settings.readAloud && (settings.speakEveryone ? !settings.mutedAgents.includes(key) : settings.speakingAgents.includes(key));
 
-// the agents whose next turn answers a message dictated with the composer's mic (readBack.ts), and the ones in that turn
+// the agents whose next turn answers a message dictated with the composer's mic (readBack.tsx), and the ones in that turn
 const asked = new Set<string>();
 const answering = new Set<string>();
 /** Agent `key`'s next turn end is read aloud, whether it speaks or not: the user dictated the message it answers. Returns the undo, for a refused send. */

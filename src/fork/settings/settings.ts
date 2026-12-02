@@ -40,7 +40,7 @@ export interface ForkSettings {
   /** Every agent reads its new replies aloud on this device, but `mutedAgents` (the office's speaker button). */
   speakEveryone: boolean;
   mutedAgents: string[];
-  /** The reply to a message dictated with the composer's mic is read aloud (voice/readBack.ts). */
+  /** The reply to a message dictated with the composer's mic is read aloud (voice/readBack.tsx). */
   readBackDictation: boolean;
   muteSubAgents: boolean;
   notes: boolean;

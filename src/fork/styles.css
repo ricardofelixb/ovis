@@ -65,15 +65,7 @@
   --prompt-card-strip: 0px;
 }
 
-/* Read back what I dictate is on (voice/readBack.ts): a dot on the composer's mic */
-.voice-mic-wrap[data-fork-read-back="true"]::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  pointer-events: none;
+/* Read back what I dictate (voice/readBack.tsx): the speaker in the composer's recording pill, lit while on */
+.voice-pill-button.fork-read-back[aria-pressed="true"] {
+  color: var(--accent);
 }
