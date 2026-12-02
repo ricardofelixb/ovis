@@ -14,6 +14,15 @@ export function labelsUpload(machineId: string, path: string): boolean {
   return UPLOAD.test(path) && imageMentions(machineId, `@${path}`).length === 1;
 }
 
+/** How the box went from one text to the next: the edit it made, read from its selection, or an undo or redo. */
+export interface BoxEdit { readonly edit?: TextEdit; readonly undo?: boolean }
+
+/** Whether `edit` turns `before` into `after`. */
+function turns(before: string, after: string, { start, removed, inserted }: TextEdit): boolean {
+  return after.length - before.length === inserted - removed && before.slice(0, start) === after.slice(0, start)
+    && before.slice(start + removed) === after.slice(start + inserted);
+}
+
 /** A label in the box and the image it stands for. */
 interface Label extends PlacedMention { readonly path: string }
 
@@ -51,8 +60,12 @@ function changed(before: string, after: string, labels: readonly Label[]): TextE
 export class ImageLabels {
   /** each image's number */
   private readonly numbers = new Map<string, number>();
-  /** the labels of each box text shown lately, which an undo back to that text brings back */
+  /** the labels of each box text shown lately */
   private readonly shown = new Map<string, readonly Label[]>();
+  /** the labels each box text last showed images with, which an undo back to that text brings back, though it was typed again as text since */
+  private readonly undone = new Map<string, readonly Label[]>();
+  /** the box text an image's label was just put in, which the box writes next */
+  private placed: string | null = null;
 
   constructor(private readonly machineId: string) {}
 
@@ -81,9 +94,15 @@ export class ImageLabels {
     return box;
   }
 
-  /** The saved draft for the box's `box`, edited from `from`: each label still standing for its image as that image's path. */
-  draft(box: string, from?: string): string {
-    const labels = this.shown.get(box) ?? this.follow(box, from);
+  /**
+   * The saved draft for the box's `box`, edited from `from`: each label still standing for its image as that
+   * image's path. `how`: the edit the box made, read from its selection, or an undo or redo. Only an undo
+   * brings back the labels a text had before: the same text typed again keeps them text.
+   */
+  draft(box: string, from?: string, how: BoxEdit = {}): string {
+    const known = from === undefined || box === from || how.undo === true || box === this.placed;
+    if (box === this.placed) this.placed = null;
+    const labels = (how.undo === true ? this.undone.get(box) : undefined) ?? (known ? this.shown.get(box) : undefined) ?? this.follow(box, from, how.edit);
     let saved = "", at = 0;
     for (const { start, end, path } of labels) {
       saved += `${box.slice(at, start)}@${path}`;
@@ -103,12 +122,13 @@ export class ImageLabels {
     this.numbers.set(path, n);
     const labels = [...this.follow(box, from), { ...label, path }].sort((a, b) => a.start - b.start);
     this.remember(box, labels);
+    this.placed = box;
   }
 
   /** Its label, typed again or brought back by an undo, is text from now on. */
   forget(path: string): void {
     this.numbers.delete(path);
-    for (const [box, labels] of this.shown) this.shown.set(box, labels.filter((label) => label.path !== path));
+    for (const texts of [this.shown, this.undone]) for (const [box, labels] of texts) texts.set(box, labels.filter((label) => label.path !== path));
   }
 
   /** Forgets every image the saved draft `saved` no longer holds (a send, or a draft replaced from elsewhere). */
@@ -117,10 +137,10 @@ export class ImageLabels {
     for (const path of [...this.numbers.keys()]) if (!kept.has(path)) this.forget(path);
   }
 
-  private follow(box: string, from: string | undefined): readonly Label[] {
+  private follow(box: string, from: string | undefined, made?: TextEdit): readonly Label[] {
     const before = from === undefined ? undefined : this.shown.get(from);
     if (from === undefined || before === undefined) return [];
-    const edit = changed(from, box, before);
+    const edit = made !== undefined && turns(from, box, made) ? made : changed(from, box, before);
     const labels = before.flatMap((label) => {
       const moved = followMention(label, edit);
       return moved !== null && mentionWhole(box, moved) ? [{ ...moved, path: label.path }] : [];
@@ -130,8 +150,10 @@ export class ImageLabels {
   }
 
   private remember(box: string, labels: readonly Label[]): void {
-    this.shown.delete(box);
-    this.shown.set(box, labels);
-    if (this.shown.size > KEPT) this.shown.delete(this.shown.keys().next().value!);
+    for (const texts of labels.length > 0 ? [this.shown, this.undone] : [this.shown]) {
+      texts.delete(box);
+      texts.set(box, labels);
+      if (texts.size > KEPT) texts.delete(texts.keys().next().value!);
+    }
   }
 }

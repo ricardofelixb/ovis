@@ -11,6 +11,8 @@ function put(labels: ImageLabels, box: string, at: number, name: string): string
   const mention = `${imageLabel(n)} `;
   const next = insertMentionAt(box, mention, at);
   labels.place(box, next.text, placedMention(next, mention), path(name), n);
+  // the box writes it next, as the composer's insertMention does
+  labels.draft(next.text, box);
   return next.text;
 }
 
@@ -58,7 +60,16 @@ describe("image labels in the message box", () => {
     expect(labels.draft("look [Image #1 ", box)).toBe("look [Image #1 ");
     expect(labels.draft("look ", box)).toBe("look ");
     expect(labels.draft("look again [Image #1]", "look ")).toBe("look again [Image #1]");
-    expect(labels.draft(box, "look again [Image #1]")).toBe(`look @${path("a")} `);
+    expect(labels.draft(box, "look again [Image #1]")).toBe(box);
+    expect(labels.draft(box, "look again [Image #1]", { undo: true })).toBe(`look @${path("a")} `);
+  });
+
+  it("follows the edit the box made: a label typed after the image's own is text when the image's is taken out", () => {
+    const labels = new ImageLabels("pc");
+    const box = put(labels, labels.box(""), 0, "a");
+    const typed = "[Image #1] [Image #1]";
+    expect(labels.draft(typed, box)).toBe(`@${path("a")} [Image #1]`);
+    expect(labels.draft("[Image #1]", typed, { edit: { start: 0, removed: 11, inserted: 0 } })).toBe("[Image #1]");
   });
 
   it("keeps an image's number when one before it is deleted", () => {

@@ -67,7 +67,7 @@ import {
 import { composerLabelDraw } from "../lib/composerLabelFit.ts";
 import { composerFull, formatChars, pasteOverflow } from "../lib/composerLength.ts";
 import { normalizeComposerImageFile } from "../lib/composerImageMime.ts";
-import { ImageLabels, imageLabel, labelsUpload } from "../lib/imageLabels.ts";
+import { ImageLabels, imageLabel, labelsUpload, type BoxEdit } from "../lib/imageLabels.ts";
 import { paneStatus } from "../lib/status.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { ContextRing } from "./ComposerContextRing.tsx";
@@ -149,6 +149,11 @@ type Attachment = {
 };
 
 type UploadFailure = { attachment: Attachment; failure: UserFailure };
+
+/** Whether the browser's undo or redo made the box's input. */
+function undone(event: Event): boolean {
+  return "inputType" in event && typeof event.inputType === "string" && event.inputType.startsWith("history");
+}
 
 /** The textarea counts each CRLF as one character; upload places index the unmodified draft. */
 function draftOffset(text: string, offset: number): number {
@@ -241,17 +246,17 @@ export function Composer({
   const images = useRef({ key: draftKey, labels: new ImageLabels(machineId) });
   if (images.current.key !== draftKey) images.current = { key: draftKey, labels: new ImageLabels(machineId) };
   const boxed = useCallback((draft: string) => images.current.labels.box(draft), []);
-  /** `from`: the box's text this one was edited from, which says where its labels went */
-  const drafted = useCallback((value: string, from?: string) => images.current.labels.draft(value, from), []);
+  /** `from`: the box's text this one was edited from, which with `how` says where its labels went */
+  const drafted = useCallback((value: string, from?: string, how?: BoxEdit) => images.current.labels.draft(value, from, how), []);
   const text = useMemo(() => boxed(saved), [boxed, saved, draftKey]);
   // each time the terminal disconnects: a send that waited for the lock goes only on the connection it was pressed on (#2369)
   const drops = useRef(0);
   const wasConnected = useRef(connected);
   if (wasConnected.current !== connected) { if (!connected) drops.current++; wasConnected.current = connected; }
   // the box's own writes: its upload places (below) move with them, so they are no replacement
-  const setText = useCallback((value: string | ((previous: string) => string)) => composerDrafts.set(draftKey, (previous) => {
+  const setText = useCallback((value: string | ((previous: string) => string), how?: BoxEdit) => composerDrafts.set(draftKey, (previous) => {
     const from = boxed(previous);
-    return drafted(typeof value === "string" ? value : value(from), from);
+    return drafted(typeof value === "string" ? value : value(from), from, how);
   }, "box"), [boxed, draftKey, drafted]);
   const commentsKey = replyCommentsKey(paneStorageId(machineId, paneId));
   const comments = useReplyComments(commentsKey);
@@ -323,14 +328,16 @@ export function Composer({
    * its file (what is left of the path stays as the user's text, untouched); an edit that brings the
    * text back to what it was (an undo), or the path typed whole again, brings the tile back with it.
    */
-  const movePlaces = useCallback((edit: TextEdit, next: string) => {
+  const movePlaces = useCallback((edit: TextEdit, next: string, undo = false) => {
     const before = placesText.current;
     for (const [id, at] of places.current) places.current.set(id, followPlace(at, edit, next));
     const back: { attachment: Attachment; mention: PlacedMention }[] = [];
     for (const [id, out] of erased.current) {
       const remains = out.remains && followMention(out.remains, edit);
-      if (next === out.before) back.push({ attachment: out.attachment, mention: out.mention });
-      else if (remains && mentionWhole(next, remains)) back.push({ attachment: out.attachment, mention: remains });
+      // an image's label typed again by hand is text (lib/imageLabels.ts): only an undo brings the image back
+      const typed = !undo && labelsUpload(machineId, out.attachment.path ?? "");
+      if (next === out.before && !typed) back.push({ attachment: out.attachment, mention: out.mention });
+      else if (remains && !typed && mentionWhole(next, remains)) back.push({ attachment: out.attachment, mention: remains });
       else { erased.current.set(id, { ...out, remains }); continue; }
       erased.current.delete(id);
     }
@@ -352,7 +359,7 @@ export function Composer({
     if (back.length > 0) announce(back.map(({ attachment }) => t("{name} attached", { name: attachment.file.name })).join(" "));
     settleOrphans(next);
     placesText.current = next;
-  }, [announce, announceDetached, settleOrphans, t]);
+  }, [announce, announceDetached, machineId, settleOrphans, t]);
   /**
    * The draft replaced by a write that is not this box's own edit (another tab, a restored send): no
    * place or placed path points into it any more. Only withdrawing our own untouched restored fill
@@ -677,7 +684,8 @@ export function Composer({
 
   const pasteCutNote = useRef<string | null>(null);
 
-  const syncTextarea = (element: HTMLTextAreaElement): void => {
+  /** `undo`: the browser's undo or redo made the edit */
+  const syncTextarea = (element: HTMLTextAreaElement, undo = false): void => {
     const { value, selectionStart, selectionEnd } = element;
     // a textarea reports CRLF and CR as LF: a draft that holds them (a pasted clipboard) is not edited by that
     if (viewOnly || value === fieldText(boxed(composerDrafts.read(draftKey).text))) return;
@@ -698,10 +706,11 @@ export function Composer({
       compositionStart.current = fieldOffset(raw, compositionStart.current);
       placesText.current = fieldText(raw);
     }
-    movePlaces(editBetween(placesText.current, value, { caret: selectionStart, selected: selection.current }), value);
+    const edit = editBetween(placesText.current, value, { caret: selectionStart, selected: selection.current });
+    movePlaces(edit, value, undo);
     selection.current = { start: selectionStart, end: selectionEnd };
     textRef.current = value;
-    setText(value);
+    setText(value, { edit, undo });
     setCaret(selectionStart);
     setMenuDismissed(false);
     setNote((current) => typeof current === "object" && current !== null && "failure" in current ? current : pasteCutNote.current);
@@ -720,13 +729,14 @@ export function Composer({
     const limitedText = nextText.slice(0, MAX_COMPOSER_CHARS);
     const clampedCaret = Math.min(nextCaret, MAX_COMPOSER_CHARS);
     syncPlaces(textRef.current);
-    movePlaces(editBetween(placesText.current, limitedText, { caret: clampedCaret }), limitedText);
+    const edit = editBetween(placesText.current, limitedText, { caret: clampedCaret });
+    movePlaces(edit, limitedText);
     textRef.current = limitedText;
     caretRef.current = clampedCaret;
     // committed now and the caret placed in the same task: a placement deferred to the next frame
     // would land on whatever was typed or selected meanwhile, behind a key typed right after a completion
     flushSync(() => {
-      setText(limitedText);
+      setText(limitedText, { edit });
       setCaret(clampedCaret);
       setMenuDismissed(false);
     });
@@ -1771,8 +1781,8 @@ export function Composer({
             selection.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
           }}
           // React's onChange can omit an input whose value its tracker already saw.
-          onInput={(event) => syncTextarea(event.currentTarget)}
-          onChange={(event) => syncTextarea(event.currentTarget)}
+          onInput={(event) => syncTextarea(event.currentTarget, undone(event.nativeEvent))}
+          onChange={(event) => syncTextarea(event.currentTarget, undone(event.nativeEvent))}
         />
         <textarea
           ref={measurementRef}

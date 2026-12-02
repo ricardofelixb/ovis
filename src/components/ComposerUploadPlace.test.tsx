@@ -195,7 +195,7 @@ it("removes an image restored by undo while Send awaited its acknowledgement", a
   await act(async () => { button("Send message").click(); });
   await select(cut, cut + 1);
   await type(whole.slice(0, cut) + whole.slice(cut + 1), cut);
-  await type(whole);
+  await undo(whole);
   await act(async () => { acknowledge(true); });
   await act(async () => { button("Remove shot.png").click(); });
   await act(async () => { button("Send message").click(); });
@@ -713,7 +713,7 @@ it.each([
   await type(erased, caret);
   expect(tiles().length).toBe(0);
   // the undo: the text as it was before that edit
-  await type(whole, whole.length);
+  await undo(whole, whole.length);
   expect(box().value).toBe(whole);
   expect(badges()).toEqual(["ready"]);
   expect(hint()).toBe("");
