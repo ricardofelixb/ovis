@@ -67,6 +67,7 @@ import {
 import { composerLabelDraw } from "../lib/composerLabelFit.ts";
 import { composerFull, formatChars, pasteOverflow } from "../lib/composerLength.ts";
 import { normalizeComposerImageFile } from "../lib/composerImageMime.ts";
+import { expandImageLabels, imageLabel, labelImages, nextImageNumber, type DraftImages } from "../lib/imageLabels.ts";
 import { paneStatus } from "../lib/status.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { ContextRing } from "./ComposerContextRing.tsx";
@@ -233,15 +234,22 @@ export function Composer({
   const removedAttachments = useRef(new Set<number>());
   const fileRequest = useRef(0);
   const draftKey = composerDraftKey(paneStorageId(machineId, paneId));
-  const { text, sending } = useSyncExternalStore(composerDrafts.subscribe, () => composerDrafts.read(draftKey));
+  const { text: saved, sending } = useSyncExternalStore(composerDrafts.subscribe, () => composerDrafts.read(draftKey));
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
+  /** the draft's images by their `[Image #n]` label (lib/imageLabels.ts): the box shows the label, the saved draft and the send hold the path */
+  const images = useRef<{ key: string; held: DraftImages }>({ key: draftKey, held: new Map() });
+  if (images.current.key !== draftKey) images.current = { key: draftKey, held: new Map() };
+  const boxed = useCallback((draft: string) => labelImages(machineId, draft, images.current.held), [machineId]);
+  const drafted = useCallback((value: string) => expandImageLabels(value, images.current.held), []);
+  const text = useMemo(() => boxed(saved), [boxed, saved, draftKey]);
   // each time the terminal disconnects: a send that waited for the lock goes only on the connection it was pressed on (#2369)
   const drops = useRef(0);
   const wasConnected = useRef(connected);
   if (wasConnected.current !== connected) { if (!connected) drops.current++; wasConnected.current = connected; }
   // the box's own writes: its upload places (below) move with them, so they are no replacement
-  const setText = useCallback((value: string | ((previous: string) => string)) => composerDrafts.set(draftKey, value, "box"), [draftKey]);
+  const setText = useCallback((value: string | ((previous: string) => string)) => composerDrafts.set(draftKey,
+    typeof value === "string" ? drafted(value) : (previous) => drafted(value(boxed(previous))), "box"), [boxed, draftKey, drafted]);
   const commentsKey = replyCommentsKey(paneStorageId(machineId, paneId));
   const comments = useReplyComments(commentsKey);
   const commentsHeld = comments.length > 0 && commentsWait(text, answerHint !== null);
@@ -421,14 +429,15 @@ export function Composer({
     if (restored !== null) {
       if (restored === filledFrom.current || textRef.current.trim() !== "" || sending) return;
       if (holdsQuoteLine(restored)) composerDrafts.markAgentOnly(draftKey);
-      replaceText(restored);
-      caretRef.current = restored.length;
-      setCaret(restored.length);
+      const fill = boxed(restored);
+      replaceText(fill);
+      caretRef.current = fill.length;
+      setCaret(fill.length);
       filledFrom.current = restored;
       return;
     }
     if (filledFrom.current === null) return;
-    if (textRef.current === filledFrom.current) {
+    if (drafted(textRef.current) === filledFrom.current) {
       replaceText("");
       caretRef.current = 0;
       setCaret(0);
@@ -666,7 +675,7 @@ export function Composer({
   const syncTextarea = (element: HTMLTextAreaElement): void => {
     const { value, selectionStart, selectionEnd } = element;
     // a textarea reports CRLF and CR as LF: a draft that holds them (a pasted clipboard) is not edited by that
-    if (viewOnly || value === fieldText(composerDrafts.read(draftKey).text)) return;
+    if (viewOnly || value === fieldText(boxed(composerDrafts.read(draftKey).text))) return;
     barePick.current = null;
     syncPlaces(textRef.current);
     // The first actual input adopts the field's line endings. Translate the tracked ranges
@@ -773,10 +782,10 @@ export function Composer({
   useEffect(() => onQuoted(paneStorageId(machineId, paneId), () => {
     const element = textareaRef.current;
     element?.focus({ preventScroll: true });
-    const quoted = composerDrafts.read(draftKey).text;
+    const quoted = boxed(composerDrafts.read(draftKey).text);
     setTextAndCaret(quoted, quoted.length);
     if (element) element.scrollTop = element.scrollHeight;
-  }), [draftKey, machineId, paneId, setTextAndCaret]);
+  }), [boxed, draftKey, machineId, paneId, setTextAndCaret]);
 
   /** the box's selection, or the caret where the box does not hold this text yet */
   const readSelection = useCallback((): { start: number; end: number; direction?: "forward" | "backward" | "none" } => {
@@ -827,7 +836,9 @@ export function Composer({
     for (const [index, { id, path, name }] of waiting.entries()) {
       if (removedAttachments.current.has(id)) continue;
       const place = places.current.get(id);
-      const mention = imageMention(path);
+      // the box shows the image's label, and the message sends its path (lib/imageLabels.ts)
+      const n = [...images.current.held].find(([, held]) => held === path)?.[0] ?? nextImageNumber(images.current.held, textRef.current);
+      const mention = `${imageLabel(n)} `;
       /** where this path went in, once it went in */
       let inserted: PlacedMention | undefined;
       // no place: the draft it was pasted in was written over from elsewhere (syncPlaces), and the
@@ -851,7 +862,7 @@ export function Composer({
           }
           return at;
         };
-        const next = insertMentionAt(text, mention, landing(place));
+        const next = insertMentionAt(text, mention, landing(place), drafted(text).length - text.length + imageMention(path).length - mention.length);
         // no room for the whole path: this attachment and the ones picked after it stay waiting, in
         // their order, Send stays off, and the next edit of the text tries again (the effect below);
         // a cut path would name a file that is not there, so the tile says how much to cut instead
@@ -875,6 +886,7 @@ export function Composer({
           const moved = followMention(earlier, shift);
           if (moved !== null) placed.current.set(other, moved);
         }
+        images.current.held.set(n, path);
         insertMention(next, selected);
         inserted = placedMention(next, mention);
         placed.current.set(id, inserted);
@@ -885,7 +897,7 @@ export function Composer({
       attached.push(t("{name} attached", { name }));
     }
     if (attached.length > 0) announce(attached.join(" "));
-  }, [announce, insertMention, readSelection, syncPlaces, t, takeOut]);
+  }, [announce, drafted, insertMention, readSelection, syncPlaces, t, takeOut]);
 
   useEffect(() => {
     if (waitingMentions.current.length === 0) return;
@@ -1034,6 +1046,9 @@ export function Composer({
       // would wait for the next edit: try them now
       placeWaitingMentions();
     }
+    // its label, typed again, is text: only after the write above, which still reads the draft with it
+    const path = attachmentsRef.current.find((item) => item.id === attachment.id)?.path ?? attachment.path;
+    for (const [n, held] of images.current.held) if (held === path) images.current.held.delete(n);
   }, [movePlaces, placeWaitingMentions, releasePreview, setText, syncPlaces]);
 
   /** `clearDraft`: the terminal draft a DraftRefusal named, which the user asked to clear and send over;
@@ -1057,9 +1072,16 @@ export function Composer({
     }
     // the pick alone, unchanged: its space only closed the menu here, and OpenCode would send `/new ` as a prompt
     const picked = carried.length === 0 && text === barePick.current && /^\/\S+ $/u.test(text);
-    const message = carried.length > 0 ? messageWithComments(carried, text) : picked ? text.trimEnd() : text;
-    if (message.length > MAX_COMPOSER_CHARS) { setNote(t("Too long with the comments: remove a comment or shorten the message.")); return false; }
+    // the draft as saved, each image's label as its path: what the agent and the transcript read
+    const draft = drafted(text);
+    const message = carried.length > 0 ? messageWithComments(carried, draft) : picked ? draft.trimEnd() : draft;
+    if (message.length > MAX_COMPOSER_CHARS) {
+      setNote(carried.length > 0 ? t("Too long with the comments: remove a comment or shorten the message.")
+        : t("{max}-character limit · {count} over", { max: formatChars(MAX_COMPOSER_CHARS), count: formatChars(message.length - MAX_COMPOSER_CHARS) }));
+      return false;
+    }
     const sentComments = carried;
+    /** what the box showed, which the acknowledgement takes out of it; `draft` is the same text as saved */
     const sent = text;
     const sentAttachments = attachments;
     let sendId: number | undefined;
@@ -1073,12 +1095,15 @@ export function Composer({
       // a send for a pane another herdr has replaced since leaves the new pane's box alone (#1608)
       // the places as they are now: the acknowledgement below is this box's own edit, and moves them
       if (result === true && mounted.current) syncPlaces(textRef.current);
-      const acknowledged = result === true ? composerDrafts.settle(draftKey, sent, sendId) : null;
+      const acknowledged = result === true ? composerDrafts.settle(draftKey, draft, sendId) : null;
       if (result === true && sentComments.length > 0) replyComments.removeSent(commentsKey, sentComments);
       if (!mounted.current) return;
       if (typeof result !== "boolean") setNote(result);
       if (acknowledged === null) return;
-      const { text: rest, edited } = acknowledged;
+      const { text: left, edited } = acknowledged;
+      // a sent image's label typed again is text
+      if (!edited) for (const [n, path] of images.current.held) if (!left.includes(path)) images.current.held.delete(n);
+      const rest = boxed(left);
       // the sent prefix left the box: the places after it move back with the rest (unless another tab
       // wrote the draft meanwhile, which syncPlaces counts as a replacement); an edited draft stays as it was
       if (composerDrafts.replacements(draftKey) !== seenReplacements.current) syncPlaces(rest);
@@ -1103,7 +1128,7 @@ export function Composer({
     const claim = (): boolean => {
       if (!mounted.current || !connectedRef.current || drops.current !== pressedOn || draftKeyRef.current !== draftKey) return false;
       const waiting = new Set(replyComments.read(commentsKey).map((item) => item.id));
-      if (!sentComments.every((item) => waiting.has(item.id)) || !composerDrafts.claim(draftKey, sent)) return false;
+      if (!sentComments.every((item) => waiting.has(item.id)) || !composerDrafts.claim(draftKey, draft)) return false;
       sendId = composerDrafts.sendOf(draftKey);
       replyComments.reserve(sentComments);
       dictation.forget();
@@ -1130,7 +1155,7 @@ export function Composer({
     return underSendLock(draftKey, () => {
       try { return claim(); } finally { release(); }
     });
-  }, [agent, askSideQuestion, attachments, closeSideQuestion, carried, commentsKey, connected, dictation.forget, draftKey, forgetErased, kind, machineId, movePlaces, onClaim, onOpenHistory, onSend, paneId, releasePreview, replaceText, roomless, sending, syncPlaces, t, terminalTyped, text, uploading, viewOnly]);
+  }, [agent, askSideQuestion, attachments, boxed, closeSideQuestion, carried, commentsKey, connected, dictation.forget, draftKey, drafted, forgetErased, kind, machineId, movePlaces, onClaim, onOpenHistory, onSend, paneId, releasePreview, replaceText, roomless, sending, syncPlaces, t, terminalTyped, text, uploading, viewOnly]);
   /** a side question's answer put in the box, quoted, after what is there: the person sends it, or not */
   const addToMessage = useCallback((quoted: string) => {
     const current = textRef.current.trimEnd();
@@ -1247,8 +1272,8 @@ export function Composer({
     const waiting = pasted.current;
     if (waiting === null) return;
     pasted.current = null;
-    if (waiting.key === draftKey && waiting.text === text) send();
-  }, [draftKey, send, text]);
+    if (waiting.key === draftKey && waiting.text === saved) send();
+  }, [draftKey, saved, send]);
   const pasteAndSend = useCallback(() => {
     if (pasteReadingRef.current || composingRef.current) return;
     if (!connected || sending || textRef.current !== "" || attachmentsRef.current.length > 0) return;

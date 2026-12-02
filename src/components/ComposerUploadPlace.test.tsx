@@ -66,6 +66,8 @@ async function open(restored: string | null = null, onSend: ComposerProps["onSen
   await page.render(<Composer {...props} restored={restored} />);
 }
 const box = () => page.one<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+/** the draft as saved and sent: the box shows each upload's path as its `[Image #n]` label */
+const draft = () => composerDrafts.read(draftKey).text;
 const png = (name: string) => new File([new Uint8Array([1])], `${name}.png`, { type: "image/png" });
 /** The user's edit sets both the value and caret before dispatching input. */
 async function type(value: string, caret = value.length): Promise<void> {
@@ -163,7 +165,7 @@ it("keeps a space typed between the path and its separator on Remove", async () 
   await type("leftright");
   await pick(4, "shot");
   await finish("shot");
-  const text = box().value, at = text.indexOf(".png") + 4;
+  const text = box().value, at = text.indexOf("]") + 1;
   await select(at);
   await type(`${text.slice(0, at)} note${text.slice(at)}`, at + 5);
   await act(async () => { button("Remove shot.png").click(); });
@@ -180,7 +182,7 @@ it("removes an image restored by undo while Send awaited its acknowledgement", a
   await type("before after");
   await paste(7, "shot");
   await finish("shot");
-  const whole = box().value, cut = whole.indexOf(".png");
+  const whole = box().value, cut = whole.indexOf("]");
   await act(async () => { button("Send message").click(); });
   await select(cut, cut + 1);
   await type(whole.slice(0, cut) + whole.slice(cut + 1), cut);
@@ -188,7 +190,7 @@ it("removes an image restored by undo while Send awaited its acknowledgement", a
   await act(async () => { acknowledge(true); });
   await act(async () => { button("Remove shot.png").click(); });
   await act(async () => { button("Send message").click(); });
-  expect(sent).toEqual([whole, "before after"]);
+  expect(sent).toEqual([`before @${path("shot")} after`, "before after"]);
 });
 
 it("keeps a selected slash command and its arguments separate from the arriving path", async () => {
@@ -212,7 +214,7 @@ it("keeps pick order when a selection moves a batch and the second upload finish
   await select(3, 10);
   await finish("two");
   await finish("one");
-  expect(box().value).toBe(`@${path("one")} @${path("two")} before after`);
+  expect(draft()).toBe(`@${path("one")} @${path("two")} before after`);
 });
 
 it("pastes at the visible caret on line two of a restored CRLF draft", async () => {
@@ -232,7 +234,7 @@ it("keeps the second-line pick point through a textarea edit that normalizes CRL
   await pick(4, "shot");
   await type("one\ntwo words!");
   await finish("shot");
-  expect(box().value).toBe(`one\n@${path("shot")} two words!`);
+  expect(draft()).toBe(`one\n@${path("shot")} two words!`);
 });
 
 it("releases Send when another tab clears and restores a full draft with a waiting image", async () => {
@@ -260,7 +262,7 @@ it("puts a pasted image's path where it was pasted, after edits made before and 
   // the user has selected "so", and the box is not focused: both stay as they are
   box().setSelectionRange(0, 2);
   await finish("shot");
-  expect(box().value).toBe(`so before @${path("shot")} after more`);
+  expect(draft()).toBe(`so before @${path("shot")} after more`);
   expect([box().selectionStart, box().selectionEnd, box() === document.activeElement]).toEqual([0, 2, false]);
 });
 
@@ -271,7 +273,7 @@ it("keeps the selected text and moves the selection with it when the path goes b
   await pasteFiles("shot");
   await finish("shot");
   const value = box().value;
-  expect(value).toBe(`before @${path("shot")} after`);
+  expect(value).toBe("before [Image #1] after");
   expect(value.slice(box().selectionStart, box().selectionEnd)).toBe("after");
 });
 
@@ -281,7 +283,7 @@ it("keeps the order of files picked together, however their uploads finish", asy
   await pick(14, "one", "two");
   await finish("two");
   await finish("one");
-  expect(box().value).toBe(`look at these @${path("one")} @${path("two")} please`);
+  expect(draft()).toBe(`look at these @${path("one")} @${path("two")} please`);
 });
 
 it("waits for a Korean IME composition to end, then goes before the syllable composed at its place", async () => {
@@ -295,7 +297,7 @@ it("waits for a Korean IME composition to end, then goes before the syllable com
   await type("before 한after", 8);
   expect(box().value).toBe("before 한after");
   await compose("end");
-  expect(box().value).toBe(`before @${path("shot")} 한after`);
+  expect(draft()).toBe(`before @${path("shot")} 한after`);
 });
 
 it("never puts the path of an upload started in a draft cleared elsewhere into the new one, and detaches its file", async () => {
@@ -322,7 +324,7 @@ it("puts the path of an upload whose draft was typed over whole before the new w
   await type("b", 1);
   await type("brand new after");
   await finish("shot");
-  expect(box().value).toBe(`@${path("shot")} brand new after`);
+  expect(draft()).toBe(`@${path("shot")} brand new after`);
   expect(badges()).toEqual(["ready"]);
 });
 
@@ -333,7 +335,7 @@ it("moves a later paste's place once for each path placed before it, whichever u
   await paste(4, "early");
   await finish("early");
   await finish("late");
-  expect(box().value).toBe(`one @${path("early")} two @${path("late")} three`);
+  expect(draft()).toBe(`one @${path("early")} two @${path("late")} three`);
 });
 
 it("keeps the order of files picked together inside a leading slash command", async () => {
@@ -342,7 +344,7 @@ it("keeps the order of files picked together inside a leading slash command", as
   await pick(3, "one", "two");
   await finish("one");
   await finish("two");
-  expect(box().value).toBe(`/review @${path("one")} @${path("two")} the menu`);
+  expect(draft()).toBe(`/review @${path("one")} @${path("two")} the menu`);
 });
 
 it("takes a removed attachment's path out of the text when it was placed before a line break", async () => {
@@ -350,7 +352,7 @@ it("takes a removed attachment's path out of the text when it was placed before 
   await type("before\nafter", 6);
   await paste(6, "shot");
   await finish("shot");
-  expect(box().value).toBe(`before @${path("shot")}\nafter`);
+  expect(draft()).toBe(`before @${path("shot")}\nafter`);
   const remove = button("Remove shot.png");
   await act(async () => { remove.click(); });
   expect(box().value).toBe("before\nafter");
@@ -362,7 +364,7 @@ it("keeps the user's own space when a path placed after it, before a line break,
   await type("before \nafter", 7);
   await paste(7, "shot");
   await finish("shot");
-  expect(box().value).toBe(`before @${path("shot")}\nafter`);
+  expect(draft()).toBe(`before @${path("shot")}\nafter`);
   const remove = button("Remove shot.png");
   await act(async () => { remove.click(); });
   expect(box().value).toBe("before \nafter");
@@ -377,7 +379,7 @@ it("puts a retried upload's path where the paste was made", async () => {
   const retry = button("Try again");
   await act(async () => { retry.click(); });
   await finish("shot");
-  expect(box().value).toBe(`so before @${path("shot")} after`);
+  expect(draft()).toBe(`so before @${path("shot")} after`);
 });
 
 // an edit made in the box never discards a file: its place goes where the edit began
@@ -390,7 +392,7 @@ it("keeps a file pasted during a Korean composition in an empty box, and puts it
   await type("한", 1);
   await finish("shot");
   await compose("end");
-  expect(box().value).toBe(`@${path("shot")} 한`);
+  expect(draft()).toBe(`@${path("shot")} 한`);
   expect(tiles().length).toBe(1);
 });
 
@@ -402,7 +404,7 @@ it("keeps a file whose draft was backspaced empty, and puts its path before what
   await type("", 0);
   await type("look at this");
   await finish("shot");
-  expect(box().value).toBe(`@${path("shot")} look at this`);
+  expect(draft()).toBe(`@${path("shot")} look at this`);
   expect(badges()).toEqual(["ready"]);
 });
 
@@ -415,7 +417,7 @@ it("keeps a failed upload and its Try again when the box is emptied", async () =
   await type("", 0);
   await act(async () => { button("Try again").click(); });
   await finish("shot");
-  expect(box().value).toBe(`@${path("shot")} `);
+  expect(draft()).toBe(`@${path("shot")} `);
 });
 
 it("keeps a selection that ends at the place before the path, and puts the path before one that spans it, Send not held", async () => {
@@ -424,7 +426,7 @@ it("keeps a selection that ends at the place before the path, and puts the path 
   await paste(12, "shot");
   await select(8, 12);
   await finish("shot");
-  expect(box().value).toBe(`look at this @${path("shot")} `);
+  expect(draft()).toBe(`look at this @${path("shot")} `);
   expect(box().value.slice(box().selectionStart, box().selectionEnd)).toBe("this");
 
   await type("before after", 7);
@@ -432,8 +434,9 @@ it("keeps a selection that ends at the place before the path, and puts the path 
   await select(3, 10);
   await finish("next");
   // nothing waits: the path goes before the selection's first word, the selection stays on the same text
-  const placed = `@${path("next")} `;
+  const placed = "[Image #2] ";
   expect(box().value).toBe(`${placed}before after`);
+  expect(draft()).toBe(`@${path("next")} before after`);
   expect(box().value.slice(box().selectionStart, box().selectionEnd)).toBe("ore aft");
   expect(badges()).toEqual(["ready"]);
   expect(sendOff()).toBe(false);
@@ -447,7 +450,7 @@ it("takes a removed attachment's path out of the text when it was placed before 
   await type("before\tafter", 6);
   await paste(6, "shot");
   await finish("shot");
-  expect(box().value).toBe(`before @${path("shot")}\tafter`);
+  expect(draft()).toBe(`before @${path("shot")}\tafter`);
   await act(async () => { button("Remove shot.png").click(); });
   expect(box().value).toBe("before\tafter");
 });
@@ -461,7 +464,7 @@ it("never puts the path inside an emoji typed over the place", async () => {
   await type("x\u{1F603}b", 4);
   await finish("shot");
   // the emoji typed over the place stays whole: no half of it is cut off by the path
-  expect(box().value).toBe(`x @${path("shot")} \u{1F603}b`);
+  expect(draft()).toBe(`x @${path("shot")} \u{1F603}b`);
 });
 
 it("follows the copy of repeated words the caret typed in", async () => {
@@ -471,7 +474,7 @@ it("follows the copy of repeated words the caret typed in", async () => {
   await select(0);
   await type("go go go now", 3);
   await finish("shot");
-  expect(box().value).toBe(`go go go @${path("shot")} now`);
+  expect(draft()).toBe(`go go go @${path("shot")} now`);
 });
 
 it("never puts the path into a draft another tab replaced, whatever the two share", async () => {
@@ -515,7 +518,7 @@ it("puts a path that waited on a restored /command in once the untouched fill is
   await finish("shot");
   expect(box().value).toBe("/compact");
   await page.render(<Composer {...props} restored={null} />);
-  expect(box().value).toBe(`@${path("shot")} `);
+  expect(draft()).toBe(`@${path("shot")} `);
 });
 
 it("puts a file picked during an IME composition before the syllable being composed", async () => {
@@ -527,7 +530,7 @@ it("puts a file picked during an IME composition before the syllable being compo
   await type("abc 한", 5);
   await finish("shot");
   await compose("end");
-  expect(box().value).toBe(`abc @${path("shot")} 한`);
+  expect(draft()).toBe(`abc @${path("shot")} 한`);
 });
 
 it("puts a file picked while a syllable is being composed in an empty box in when the IME commits it, with no click", async () => {
@@ -541,7 +544,7 @@ it("puts a file picked while a syllable is being composed in an empty box in whe
   await type("", 0);
   await type("한", 1);
   await compose("end");
-  expect(box().value).toBe(`@${path("shot")} 한`);
+  expect(draft()).toBe(`@${path("shot")} 한`);
   expect(badges()).toEqual(["ready"]);
 });
 
@@ -554,7 +557,7 @@ it("puts the path before a word typed over a selection that ends at the place, n
   await type("fix t bug", 5);
   await type("fix that bug", 8);
   await finish("shot");
-  expect(box().value).toBe(`fix @${path("shot")} that bug`);
+  expect(draft()).toBe(`fix @${path("shot")} that bug`);
 });
 
 it.each([["a composing keyboard", ["n", "ne", "new"]], ["a Korean IME", ["한", "한국"]]] as const)("puts the path before a whole draft typed over with %s, never inside the first word", async (_name, steps) => {
@@ -566,7 +569,7 @@ it.each([["a composing keyboard", ["n", "ne", "new"]], ["a Korean IME", ["한", 
   for (const step of steps) await type(step, step.length);
   await compose("end");
   await finish("shot");
-  expect(box().value).toBe(`@${path("shot")} ${steps.at(-1)}`);
+  expect(draft()).toBe(`@${path("shot")} ${steps.at(-1)}`);
 });
 
 // a draft another tab rewrites is replaced, even when the new text begins with the old one
@@ -597,14 +600,14 @@ it("keeps the path of a quote added after the pick, as an append that moves no p
   await paste(8, "shot");
   await act(async () => { composerDrafts.set(draftKey, "look at this\n\n> quoted", "append"); });
   await finish("shot");
-  expect(box().value).toBe(`look at @${path("shot")} this\n\n> quoted`);
+  expect(draft()).toBe(`look at @${path("shot")} this\n\n> quoted`);
 });
 
 // once placed, the tile follows the path: when it is gone from the message, the tile says so and Send waits
 it.each([
   // "at @path" selected and typed over with "the cat": " this" stays
   ["a selection over it typed over", async (value: string) => { await select(5, value.length - 5); await type(`look the cat${value.slice(-5)}`, 12); }],
-  ["backspace through it", async (value: string) => { const cut = value.indexOf(".png"); await type(value.slice(0, cut) + value.slice(cut + 1), cut); }],
+  ["backspace through it", async (value: string) => { const cut = value.indexOf("]"); await type(value.slice(0, cut) + value.slice(cut + 1), cut); }],
   ["the whole draft typed over", async (value: string) => { await select(0, value.length); await type("n", 1); await type("new words"); }],
   ["another tab replacing the draft", async () => { await writeInOtherTab("something else"); }],
 ] as const)("detaches the file once its placed path is no longer in the message, %s; nothing new on screen, Send not held", async (_name, edit) => {
@@ -625,9 +628,9 @@ it("removes the path the upload put in, not the user's own copy of it earlier", 
   await type(`see @${path("shot")} x`);
   await paste((box().value).length, "shot");
   await finish("shot");
-  expect(box().value).toBe(`see @${path("shot")} x @${path("shot")} `);
+  expect(draft()).toBe(`see @${path("shot")} x @${path("shot")} `);
   await act(async () => { button("Remove shot.png").click(); });
-  expect(box().value).toBe(`see @${path("shot")} x`);
+  expect(draft()).toBe(`see @${path("shot")} x`);
 });
 
 
@@ -640,9 +643,9 @@ it("keeps a path placed while a send was on its way attached once the send is ac
   await type("first second");
   await paste(12, "shot");
   await finish("shot");
-  expect(box().value).toBe(`first second @${path("shot")} `);
+  expect(draft()).toBe(`first second @${path("shot")} `);
   await act(async () => { acknowledge(true); });
-  expect(box().value).toBe(` second @${path("shot")} `);
+  expect(draft()).toBe(` second @${path("shot")} `);
   expect(badges()).toEqual(["ready"]);
   await act(async () => { button("Remove shot.png").click(); });
   expect(box().value).toBe(" second");
@@ -682,12 +685,12 @@ it("puts the path before a word typed on straight from where it was pasted, neve
   await type("screen", 6);
   await type("screenshot", 10);
   await finish("shot");
-  expect(box().value).toBe(`@${path("shot")} screenshot`);
+  expect(draft()).toBe(`@${path("shot")} screenshot`);
 });
 
 // an undo of the edit that took a file out brings its path and its tile back
 it.each([
-  ["a character deleted from the path", (value: string) => { const cut = value.indexOf(".png"); return [value.slice(0, cut) + value.slice(cut + 1), cut] as const; }],
+  ["a character deleted from the path", (value: string) => { const cut = value.indexOf("]"); return [value.slice(0, cut) + value.slice(cut + 1), cut] as const; }],
   ["the whole draft typed over", () => ["new words", 9] as const],
 ] as const)("brings the path and its tile back when %s is undone", async (_name, erase) => {
   await open();
@@ -715,13 +718,14 @@ it("leaves what is left of a partly deleted path as the user's own text, and sen
   await paste(8, "shot");
   await finish("shot");
   const whole = box().value;
-  const cut = whole.indexOf(".png");
+  const cut = whole.indexOf("]");
   const partly = whole.slice(0, cut) + whole.slice(cut + 1);
   await type(partly, cut);
   expect(tiles().length).toBe(0);
   expect(box().value).toBe(partly);
   expect(sent).toEqual([]);
   await act(async () => { button("Send message").click(); });
+  // the label, cut, is text: the image is not sent
   expect(sent).toEqual([partly]);
 });
 
@@ -731,12 +735,12 @@ it.each([["pasted", "paste"], ["picked", "pick"]] as const)("keeps a placed path
   await type("see ", 4);
   await paste(4, "a");
   await finish("a");
-  const a = `@${path("a")}`;
+  const a = "[Image #1]";
   expect(box().value).toBe(`see ${a} `);
-  // the box holds the path as the browser shows it, with the caret after "@/tmp/"
-  if (how === "paste") await paste(4 + "@/tmp/".length, "b"); else await pick(4 + "@/tmp/".length, "b");
+  // the box holds the label as the browser shows it, with the caret after "[Ima"
+  if (how === "paste") await paste(4 + "[Ima".length, "b"); else await pick(4 + "[Ima".length, "b");
   await finish("b");
-  const b = `@${path("b")}`;
+  const b = "[Image #2]";
   expect(box().value).toBe(`see ${b} ${a} `);
   expect(badges()).toEqual(["ready", "ready"]);
   await act(async () => { button("Remove a.png").click(); });
@@ -752,9 +756,9 @@ it.each([["b", "c", "d"], ["b", "d", "c"], ["c", "b", "d"], ["c", "d", "b"], ["d
   await type("see ", 4);
   await paste(4, "a");
   await finish("a");
-  await pick(4 + "@/tmp/".length, "b", "c", "d");
+  await pick(4 + "[Ima".length, "b", "c", "d");
   for (const name of [first, second, third]) await finish(name);
-  expect(box().value).toBe(`see @${path("b")} @${path("c")} @${path("d")} @${path("a")} `);
+  expect(draft()).toBe(`see @${path("b")} @${path("c")} @${path("d")} @${path("a")} `);
   expect(badges()).toEqual(["ready", "ready", "ready", "ready"]);
 });
 
@@ -765,15 +769,15 @@ it.each([
     await type("x", 1);
     await paste(1, "one");
     await finish("one");
-    await paste(1 + ` @${path("one")}`.length, "two");
+    await paste(1 + " [Image #1]".length, "two");
     await finish("two");
   }],
 ] as const)("keeps the other path apart from the word before it when the first is removed: %s", async (_name, setUp) => {
   await open();
   await setUp();
-  expect(box().value).toBe(`x @${path("one")} @${path("two")} `);
+  expect(draft()).toBe(`x @${path("one")} @${path("two")} `);
   await act(async () => { button("Remove one.png").click(); });
-  expect(box().value).toBe(`x @${path("two")} `);
+  expect(draft()).toBe(`x @${path("two")} `);
   expect(badges()).toEqual(["ready"]);
   expect(sendOff()).toBe(false);
 });
@@ -797,11 +801,11 @@ it("keeps the front path apart from the next word when the path it went in front
   await type("see", 3);
   await paste(3, "a");
   await finish("a");
-  const a = `@${path("a")}`;
+  const a = "[Image #1]";
   await type(`see ${a} more`);
-  await paste(4 + "@/tmp/".length, "b");
+  await paste(4 + "[Ima".length, "b");
   await finish("b");
-  const b = `@${path("b")}`;
+  const b = "[Image #2]";
   expect(box().value).toBe(`see ${b} ${a} more`);
   await act(async () => { button("Remove a.png").click(); });
   expect(box().value).toBe(`see ${b} more`);
@@ -835,9 +839,9 @@ it("sends a queued message's labels as their paths", async () => {
   await type("steer");
   await paste(5, "shot");
   await finish("shot");
-  expect(box().value).toBe("steer [Image #1]");
+  expect(box().value).toBe("steer [Image #1] ");
   await pressEnter({ ctrlKey: true });
-  expect(calls.map(([message, , , , now]) => [message, now])).toEqual([[`steer @${path("shot")}`, true]]);
+  expect(calls.map(([message, , , , now]) => [message, now])).toEqual([[`steer @${path("shot")} `, true]]);
 });
 
 it("shows a saved draft's uploads as labels after a reload and sends their paths", async () => {
@@ -857,7 +861,7 @@ it("drops an image whose label was edited, and keeps a label typed by hand as te
   await type("look");
   await paste(4, "shot");
   await finish("shot");
-  expect(box().value).toBe("look [Image #1]");
+  expect(box().value).toBe("look [Image #1] ");
   await type("look [Image #1 and [Image #2]");
   expect(badges()).toEqual([]);
   await act(async () => { button("Send message").click(); });
@@ -872,10 +876,10 @@ it("brings an image back when an undo restores its label", async () => {
   await finish("shot");
   await type("look [Image #");
   expect(badges()).toEqual([]);
-  await type("look [Image #1]");
+  await type("look [Image #1] ");
   expect(badges()).toEqual(["ready"]);
   await act(async () => { button("Send message").click(); });
-  expect(sent).toEqual([`look @${path("shot")}`]);
+  expect(sent).toEqual([`look @${path("shot")} `]);
 });
 
 it("takes an image's label out of the text with its attachment", async () => {
