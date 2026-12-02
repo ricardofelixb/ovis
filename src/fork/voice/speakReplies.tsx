@@ -209,8 +209,12 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
     }
   }, [machines]);
 
-  useEffect(() => { if (!readAloud) stopSpeech(); }, [readAloud]);
-  useEffect(() => { dropSpeechUnless(wanted); }, [speakEveryone, speakingAgents, mutedAgents]);
+  useEffect(() => {
+    if (!readAloud) stopSpeech(); else dropSpeechUnless(wanted);
+    // a turn lined up or being read for an agent that stopped speaking is over: switched on again, it speaks its next one
+    const { turns, line } = now.current;
+    for (const key of new Set(line.map(({ pane }) => pane.key))) if (!wanted(key)) turns.set(key, (turns.get(key) ?? 0) + 1);
+  }, [readAloud, speakEveryone, speakingAgents, mutedAgents]);
 
   // a gone pane's key leaves, so a pane that later takes its id starts as the others; a PC loading or hidden here is not judged
   useEffect(() => {
