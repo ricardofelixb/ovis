@@ -78,6 +78,15 @@ async function type(value: string, caret = value.length): Promise<void> {
     field.dispatchEvent(new page.window.Event("input", { bubbles: true }) as unknown as Event);
   });
 }
+/** the browser's undo (or redo) of the box's last edit, back to `value` */
+async function undo(value: string, caret = value.length): Promise<void> {
+  await act(async () => {
+    const field = box();
+    field.value = value;
+    field.setSelectionRange(caret, caret);
+    field.dispatchEvent(new page.window.InputEvent("input", { bubbles: true, inputType: "historyUndo" }) as unknown as Event);
+  });
+}
 /** The user's selection, as React sees it on the focused box before the next edit. */
 async function select(start: number, end = start): Promise<void> {
   await act(async () => {
@@ -877,7 +886,7 @@ it("brings an image back when an undo restores its label", async () => {
   await finish("shot");
   await type("look [Image #");
   expect(badges()).toEqual([]);
-  await type("look [Image #1] ");
+  await undo("look [Image #1] ");
   expect(badges()).toEqual(["ready"]);
   await act(async () => { button("Send message").click(); });
   expect(sent).toEqual([`look @${path("shot")} `]);
@@ -969,4 +978,30 @@ it("numbers images as the sent message does, whatever labels are typed as text",
   expect(box().value).toBe("[Image #1] and [Image #7] mean [Image #1] ");
   await act(async () => { button("Send message").click(); });
   expect(sent).toEqual([`[Image #1] and [Image #7] mean @${path("shot")} `]);
+});
+
+it("keeps a deleted label typed again by hand as text: only an undo brings its image back", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("look");
+  await paste(4, "shot");
+  await finish("shot");
+  await type("look ");
+  await type("look [Image #1] ");
+  expect(badges()).toEqual([]);
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual(["look [Image #1] "]);
+});
+
+it("keeps a label typed after the image's own as text when the image's is selected and deleted", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await paste(0, "shot");
+  await finish("shot");
+  await type("[Image #1] [Image #1]");
+  await select(0, 11);
+  await type("[Image #1]", 0);
+  expect(badges()).toEqual([]);
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual(["[Image #1]"]);
 });
