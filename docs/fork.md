@@ -441,7 +441,6 @@ New devices use upstream behavior. Migrated devices retain the previous fork beh
 
 | Preference | New device | Migrated fork device | Control |
 | --- | --- | --- | --- |
-| Phone tabs | Row | Header, unless explicitly chosen otherwise | Existing Phone tabs setting |
 | Angular boxes | Rounded | Square | Square corners |
 | Lens control | Header buttons | Toggle in More | View toggle in More |
 | Sidebar pictures | Agent marks | Friend pictures | Agents section (Default, Friends, Pixel office) |
@@ -473,7 +472,7 @@ Branch in the header, Collapse offline PCs, Taller prompt cards, Compact tab men
 
 `src/fork/settings/settings.ts` owns fork settings, sanitization, migration, scopes, storage and root data attributes. `src/fork/settings/SettingsRows.tsx` owns the translated controls, rendered through a small Settings-panel insertion. Upstream settings extend `ForkSettings` and spread the defaults/scope/sanitizer rather than duplicating each field.
 
-The migration follows the existing legacy-settings approach. Only a main record containing a historical fork-only field (`contextCircle`, `speechVoice`, `liveVoice`, `followOmarchy` or `enterKey`) receives the old fork defaults. An upstream-only record, an absent record and an empty record do not. Explicit values always win, including `false`, a customized key bar, and `phoneTabs: "row"`. Existing dedicated storage keys take precedence over old values in the main record.
+The migration follows the existing legacy-settings approach. Only a main record containing a historical fork-only field (`contextCircle`, `speechVoice`, `liveVoice`, `followOmarchy` or `enterKey`) receives the old fork defaults. An upstream-only record, an absent record and an empty record do not. Explicit values always win, including `false` and a customized key bar. Phone tabs get upstream's default there too; a stored choice stays. Existing dedicated storage keys take precedence over old values in the main record.
 
 Fork choices also live in `ovis:fork-settings`. This protects them when an older upstream tab saves a main settings record that does not know these fields. Reads do not write storage. Reset and subsequent explicit changes persist in the fork key, so reloading cannot reapply an old default over a new choice. No server env default was added: device-local migration preserves each phone/desktop's choices without changing another install's behavior. A device with no surviving settings record cannot be identified as an old fork device; it correctly receives upstream defaults.
 

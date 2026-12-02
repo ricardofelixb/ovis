@@ -107,7 +107,7 @@ export function migrateForkSettings(raw: unknown): unknown {
   const keyBarDefaults = Object.hasOwn(record, "keyBarItems") || Object.hasOwn(record, "keyBarExtras")
     ? {} : { keyBarItems: legacyKeyBarItems };
   // Once a new setting is explicit it always wins, including false and a reset to upstream defaults.
-  return { phoneTabs: "header", ...keyBarDefaults, squareCorners: true, moreViewToggle: true,
+  return { ...keyBarDefaults, squareCorners: true, moreViewToggle: true,
     agentFriends: true, friendBadge: true, foldSubAgents: true, hideBrand: true, chatMotion: true,
     piLiveVoice: true, computerView: true, pullRequests: true, navigation: "rail", readAloud: true, notes: true, ...withNavigation(record) };
 }
