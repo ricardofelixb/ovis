@@ -163,12 +163,12 @@ describe("agents that speak their replies", () => {
   });
 
   it("speaks for every agent but the muted ones while Speak everyone is on", async () => {
-    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true, mutedAgents: ["pc:b"] }));
-    await show({ a: "idle", b: "idle" });
-    await show({ a: "working", b: "working" });
-    await show({ a: "idle", b: "idle" });
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true, mutedAgents: ["pc:f"] }));
+    await show({ e: "idle", f: "idle" });
+    await show({ e: "working", f: "working" });
+    await show({ e: "idle", f: "idle" });
     await speechRequested.promise;
-    expect(read).toEqual(["a"]);
+    expect(read).toEqual(["e"]);
   });
 
   it("reads the reply to a dictated message once, from an agent that does not speak otherwise", async () => {
@@ -185,16 +185,16 @@ describe("agents that speak their replies", () => {
   });
 
   it("says no intro while the agent's chat is on screen", async () => {
-    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:a"] }));
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:d"] }));
     const shown = { left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200, x: 0, y: 0 };
     page.window.HTMLElement.prototype.getBoundingClientRect = (() => shown) as never;
-    const Chat = () => <div className="terminal-stack" data-pane-owner={paneStorageId("pc", "a")} />;
+    const Chat = () => <div className="terminal-stack" data-pane-owner={paneStorageId("pc", "d")} />;
     const view = (statuses: Record<string, string>) => page.render(<SettingsProvider><Chat /><Watcher at={machines(statuses)} /></SettingsProvider>);
-    await view({ a: "idle" });
-    await view({ a: "working" });
-    await view({ a: "idle" });
+    await view({ d: "idle" });
+    await view({ d: "working" });
+    await view({ d: "idle" });
     await speechRequested.promise;
-    expect(spoken).toEqual(["Reply 1 of a."]);
+    expect(spoken).toEqual(["Reply 1 of d."]);
   });
 
   it("forgets the agents whose panes are gone", async () => {
