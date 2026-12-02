@@ -119,8 +119,8 @@ describe("agents that speak their replies", () => {
     globalThis.fetch = realFetch;
   });
 
-  const machines = (statuses: Record<string, string>): Machine[] => [{ id: "pc", name: "pc", state: "connected", snapshot: {
-    panes: Object.entries(statuses).map(([pane_id, agent_status]) => ({ pane_id, agent: "pi", agent_status, workspace_id: "w1" })),
+  const machines = (statuses: Record<string, string>, parents: Record<string, string> = {}): Machine[] => [{ id: "pc", name: "pc", state: "connected", snapshot: {
+    panes: Object.entries(statuses).map(([pane_id, agent_status]) => ({ pane_id, agent: "pi", agent_status, workspace_id: "w1", parent_pane_id: parents[pane_id] })),
     workspaces: [{ workspace_id: "w1", label: "ovis" }],
   } }] as unknown as Machine[];
   function Watcher({ at }: { at: Machine[] }) { useSpeakReplies(at); return null; }
@@ -188,28 +188,78 @@ describe("agents that speak their replies", () => {
     expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 2 of g."]);
   });
 
-  const onScreenChat = async (pane: string, covered: boolean) => {
+  // a turn of `pane` ends while `Shown` is drawn on a screen where `top` is what lies on top at every point
+  const endUnder = async (pane: string, Shown: () => React.JSX.Element, top: string, parents: Record<string, string> = {}) => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: [`pc:${pane}`] }));
     const shown = { left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200, x: 0, y: 0 };
     page.window.HTMLElement.prototype.getBoundingClientRect = (() => shown) as never;
-    // what lies on top there: the chat, or a full-screen surface over it (the office's talk mode)
-    document.elementFromPoint = () => document.querySelector(covered ? ".cover" : ".terminal-stack");
-    const Chat = () => <><div className="terminal-stack" data-pane-owner={paneStorageId("pc", pane)} /><div className="cover" /></>;
-    const view = (statuses: Record<string, string>) => page.render(<SettingsProvider><Chat /><Watcher at={machines(statuses)} /></SettingsProvider>);
+    document.elementFromPoint = () => document.querySelector(top);
+    const view = (statuses: Record<string, string>) => page.render(<SettingsProvider><Shown /><div className="cover" /><Watcher at={machines(statuses, parents)} /></SettingsProvider>);
     await view({ [pane]: "idle" });
     await view({ [pane]: "working" });
     await view({ [pane]: "idle" });
     await speechRequested.promise;
   };
+  const chat = (pane: string, lens = "is-chat") => () => <div className={`terminal-stack ${lens}`} data-pane-owner={paneStorageId("pc", pane)} />;
 
   it("says no intro while the agent's chat is on screen", async () => {
-    await onScreenChat("d", false);
+    await endUnder("d", chat("d"), ".terminal-stack");
     expect(spoken).toEqual(["Reply 1 of d."]);
   });
 
   it("says the intro while another surface covers the agent's chat", async () => {
-    await onScreenChat("i", true);
+    await endUnder("i", chat("i"), ".cover");
     expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of i."]);
+  });
+
+  it("says the intro while only the agent's terminal shows, not its chat", async () => {
+    await endUnder("n", chat("n", ""), ".terminal-stack");
+    expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of n."]);
+  });
+
+  it("says the intro for a sub-agent whose pet is hidden behind its agent's desk's +N", async () => {
+    const desk = () => <li className="fork-office-desk" data-machine="pc" data-pane="lead" />;
+    await endUnder("o", desk, ".fork-office-desk", { o: "lead" });
+    expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of o."]);
+  });
+
+  it("says no intro for a sub-agent whose own pet shows at its agent's desk", async () => {
+    const desk = () => <li className="fork-office-desk" data-machine="pc" data-pane="lead"><button type="button" className="fork-office-intern" data-key="pc:q" /></li>;
+    await endUnder("q", desk, ".fork-office-intern", { q: "lead" });
+    expect(spoken).toEqual(["Reply 1 of q."]);
+  });
+
+  it("speaks a turn that was already running when the page loaded", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
+    await show({ r: "working" });
+    await show({ r: "idle" });
+    await speechRequested.promise;
+    expect(read).toEqual(["r"]);
+  });
+
+  it("drops a reply waiting behind a slow transcript once its agent works again", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
+    const late = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("pane_id=s")) await late.promise;
+      return fetchNow(input, init);
+    }) as typeof fetch;
+    const until = async (done: () => boolean) => {
+      const deadline = Date.now() + 3000;
+      while (!done()) { if (Date.now() > deadline) throw new Error(`still waiting, spoken: ${spoken.join(" | ")}`); await Bun.sleep(10); }
+    };
+    await show({ s: "idle", u: "idle", v: "idle" });
+    await show({ s: "working", u: "working", v: "working" });
+    await show({ s: "idle", u: "idle", v: "working" });
+    await until(() => read.includes("u"));
+    // u's reply waits in line behind s's, and u works again before s's transcript comes
+    await show({ s: "idle", u: "working", v: "working" });
+    late.resolve();
+    await until(() => spoken.some((said) => said.includes(" of s.")));
+    // s stops for a new turn: what plays next is v's reply, never u's dropped one
+    await show({ s: "working", u: "working", v: "idle" });
+    await until(() => spoken.some((said) => said.includes(" of v.")));
+    expect(spoken.filter((said) => said.includes(" of u."))).toEqual([]);
   });
 
   it("forgets the agents whose panes are gone", async () => {
