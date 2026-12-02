@@ -1,18 +1,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Volume2, VolumeX } from "lucide-react";
-import type { Machine } from "../../../shared/machines.ts";
+import { paneStorageId, type Machine } from "../../../shared/machines.ts";
 import type { Translate } from "../../lib/i18n.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider, type Settings } from "../../lib/settings.ts";
 import type { ConversationPart } from "../../../shared/protocol.ts";
-import { forkSpeakRepliesItem, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
+import { forkSpeakRepliesItem, readBackReply, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
 import { stopSpeech } from "./speech.ts";
 import { fakeBuffer, silentWav } from "./speech.fixture.ts";
 
 const t = ((key: string) => key) as Translate;
 
 describe("Speak replies menu item", () => {
-  const settings = (readAloud: boolean, speakingAgents: string[] = []) => ({ readAloud, speakingAgents });
+  const settings = (readAloud: boolean, speakingAgents: string[] = [], speakEveryone = false, mutedAgents: string[] = []) => ({ readAloud, speakingAgents, speakEveryone, mutedAgents });
 
   it("is offered only while Read aloud is on", () => {
     expect(forkSpeakRepliesItem("pc:a", settings(false), () => {}, t)).toEqual([]);
@@ -27,6 +27,18 @@ describe("Speak replies menu item", () => {
     expect(changes[0]!({ speakingAgents: ["pc:b"] } as Settings)).toEqual({ speakingAgents: ["pc:b", "pc:a"] });
     forkSpeakRepliesItem("pc:a", settings(true, ["pc:a"]), update, t)[0]!.run();
     expect(changes[1]!({ speakingAgents: ["pc:a", "pc:b"] } as Settings)).toEqual({ speakingAgents: ["pc:b"] });
+  });
+
+  it("mutes just that agent while Speak everyone is on, keeping the agents switched on for when it is off", () => {
+    const changes: ((current: Settings) => Partial<Settings>)[] = [];
+    const update = (change: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => { if (typeof change === "function") changes.push(change); };
+    const item = (muted: string[]) => forkSpeakRepliesItem("pc:a", settings(true, ["pc:a"], true, muted), update, t)[0]!;
+    expect([item([]), item(["pc:a"])].map(({ label, icon, checked }) => ({ label, icon, checked }))).toEqual([
+      { label: "Mute replies", icon: VolumeX, checked: true }, { label: "Speak replies", icon: Volume2, checked: false }]);
+    item([]).run();
+    expect(changes[0]!({ speakingAgents: ["pc:a"], mutedAgents: ["pc:b"] } as Settings)).toEqual({ mutedAgents: ["pc:b", "pc:a"] });
+    item(["pc:a"]).run();
+    expect(changes[1]!({ speakingAgents: ["pc:a"], mutedAgents: ["pc:a"] } as Settings)).toEqual({ mutedAgents: [] });
   });
 });
 
@@ -109,6 +121,7 @@ describe("agents that speak their replies", () => {
 
   const machines = (statuses: Record<string, string>): Machine[] => [{ id: "pc", name: "pc", state: "connected", snapshot: {
     panes: Object.entries(statuses).map(([pane_id, agent_status]) => ({ pane_id, agent: "pi", agent_status, workspace_id: "w1" })),
+    workspaces: [{ workspace_id: "w1", label: "ovis" }],
   } }] as unknown as Machine[];
   function Watcher({ at }: { at: Machine[] }) { useSpeakReplies(at); return null; }
   const show = (statuses: Record<string, string>) => page.render(<SettingsProvider><Watcher at={machines(statuses)} /></SettingsProvider>);
@@ -121,7 +134,7 @@ describe("agents that speak their replies", () => {
     await show({ a: "done", b: "done" });
     await speechRequested.promise;
     expect(read).toEqual(["a"]);
-    expect(spoken).toEqual(["Reply 1 of a."]);
+    expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of a."]);
     await show({ a: "done", b: "idle" });
     await show({ a: "idle", b: "idle" });
     expect(read).toEqual(["a"]);
@@ -136,22 +149,57 @@ describe("agents that speak their replies", () => {
 
   it("speaks for the agent talked to in talk mode while it is open, its own switch untouched", async () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: [] }));
-    talkTo("pc:t", { readAloud: true, speakingAgents: [] });
+    talkTo("pc:t", { readAloud: true, speakingAgents: [], speakEveryone: false, mutedAgents: [] });
     await show({ t: "idle" });
     await show({ t: "working" });
     await show({ t: "done" });
     await speechRequested.promise;
     expect(spoken).toEqual(["Reply 1 of t."]);
-    talkTo(null, { readAloud: true, speakingAgents: [] });
+    talkTo(null, { readAloud: true, speakingAgents: [], speakEveryone: false, mutedAgents: [] });
     await show({ t: "working" });
     await show({ t: "done" });
     expect(read).toEqual(["t"]);
     expect(JSON.parse(window.localStorage.getItem("ovis:fork-settings")!).speakingAgents).toEqual([]);
   });
 
+  it("speaks for every agent but the muted ones while Speak everyone is on", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true, mutedAgents: ["pc:b"] }));
+    await show({ a: "idle", b: "idle" });
+    await show({ a: "working", b: "working" });
+    await show({ a: "idle", b: "idle" });
+    await speechRequested.promise;
+    expect(read).toEqual(["a"]);
+  });
+
+  it("reads the reply to a dictated message once, from an agent that does not speak otherwise", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true }));
+    await show({ c: "idle" });
+    readBackReply("pc:c");
+    await show({ c: "working" });
+    await show({ c: "idle" });
+    await speechRequested.promise;
+    expect(spoken).toEqual(["Hey, it's pi from ovis.", "Reply 1 of c."]);
+    await show({ c: "working" });
+    await show({ c: "idle" });
+    expect(read).toEqual(["c"]);
+  });
+
+  it("says no intro while the agent's chat is on screen", async () => {
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:a"] }));
+    const shown = { left: 0, top: 0, right: 200, bottom: 200, width: 200, height: 200, x: 0, y: 0 };
+    page.window.HTMLElement.prototype.getBoundingClientRect = (() => shown) as never;
+    const Chat = () => <div className="terminal-stack" data-pane-owner={paneStorageId("pc", "a")} />;
+    const view = (statuses: Record<string, string>) => page.render(<SettingsProvider><Chat /><Watcher at={machines(statuses)} /></SettingsProvider>);
+    await view({ a: "idle" });
+    await view({ a: "working" });
+    await view({ a: "idle" });
+    await speechRequested.promise;
+    expect(spoken).toEqual(["Reply 1 of a."]);
+  });
+
   it("forgets the agents whose panes are gone", async () => {
-    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:a", "pc:gone"] }));
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:a", "pc:gone"], mutedAgents: ["pc:gone"] }));
     await show({ a: "idle" });
-    expect(JSON.parse(window.localStorage.getItem("ovis:fork-settings")!).speakingAgents).toEqual(["pc:a"]);
+    expect(JSON.parse(window.localStorage.getItem("ovis:fork-settings")!)).toMatchObject({ speakingAgents: ["pc:a"], mutedAgents: [] });
   });
 });
