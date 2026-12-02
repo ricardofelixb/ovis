@@ -9,6 +9,7 @@ import { ChatRowMemoryContext, type ChatRowMemory } from "../lib/chatRowState.ts
 import { SettingsProvider } from "../lib/settings.ts";
 import { imageMention } from "../lib/compose.ts";
 import { ImageViewerContext } from "./ChatWork.tsx";
+import { OpenFileContext } from "../lib/filePaths.ts";
 import { Turn } from "./ChatTurn.tsx";
 
 const text = (value: string): ConversationPart => ({ kind: "text", text: value });
@@ -415,6 +416,34 @@ describe("a user message's images", () => {
       const chip = [...page.container.querySelectorAll<HTMLButtonElement>(".markdown-image-chip")][1]!;
       await act(async () => { chip.click(); });
       expect(opened).toEqual([[[shot, other], 1]]);
+    });
+
+    it("keeps the other file paths of a plain code block naming an image openable", async () => {
+      const files: string[] = [];
+      const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`see\n\n\`\`\`text\nsee /work/src/app.ts and @${shot}\n\`\`\``)] };
+      await page.render(createElement(SettingsProvider, { children: createElement(OpenFileContext.Provider, { value: (path: string) => { files.push(path); },
+        children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }) }));
+      const code = page.container.querySelector("pre")!;
+      expect(code.querySelector(".markdown-image-chip")?.textContent).toBe("[Image #1]");
+      await act(async () => { code.querySelector<HTMLButtonElement>(".markdown-file")!.click(); });
+      expect(files).toEqual(["/work/src/app.ts"]);
+    });
+
+    it("opens an image named in a link's words as its own chip, beside the link, not the link", async () => {
+      const opened: number[] = [];
+      const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`check [ see @${shot} here ](https://example.com) and [**bold @${shot} too**](/work/a.ts)`)] };
+      await page.render(createElement(SettingsProvider, { children: createElement(ImageViewerContext.Provider, {
+        value: (_images, index) => { opened.push(index); },
+        children: createElement(OpenFileContext.Provider, { value: () => {},
+          children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }) }),
+      }) }));
+      const chips = [...page.container.querySelectorAll<HTMLButtonElement>(".markdown-image-chip")];
+      expect(chips.map((chip) => chip.closest("a, .markdown-file") === null)).toEqual([true, true]);
+      expect([...page.container.querySelectorAll("a")].map((link) => link.textContent?.trim())).toEqual(["see", "here"]);
+      expect([...page.container.querySelectorAll(".markdown-file strong")].map((label) => label.textContent?.trim())).toEqual(["bold", "too"]);
+      const chip = chips[0]!;
+      await act(async () => { chip.click(); });
+      expect(opened).toEqual([0]);
     });
 
     it("copies a code block naming an image with its path as typed", async () => {
