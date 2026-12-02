@@ -6,6 +6,8 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { ConversationPart, ConversationTurn } from "../../shared/protocol.ts";
 import { ChatRowMemoryContext, type ChatRowMemory } from "../lib/chatRowState.tsx";
 import { SettingsProvider } from "../lib/settings.ts";
+import { imageMention } from "../lib/compose.ts";
+import { ImageViewerContext } from "./ChatWork.tsx";
 import { Turn } from "./ChatTurn.tsx";
 
 const text = (value: string): ConversationPart => ({ kind: "text", text: value });
@@ -352,5 +354,50 @@ describe("an agent turn's folded work, drawn again", () => {
     expect(opened()).toEqual(["false"]);
     await remount([tool("ls"), commentary("One shelf."), answer("Checking it.")]);
     expect(opened()).toEqual(["false"]);
+  });
+});
+
+describe("a user message's images", () => {
+  const shot = "/work/My App/.ovis/paste-20261202-080000-0a1b2c3d.png";
+  const other = "/work/.ovis/shot-20261202-080100-0a1b2c3e.png";
+  const chips = (html: string) => [...html.matchAll(/class="markdown-image-chip"[^>]*>([^<]*)</g)].map((match) => match[1]);
+  const numbers = (html: string) => [...html.matchAll(/class="chat-user-image-number"[^>]*>([^<]*)</g)].map((match) => match[1]);
+  const bubble = (html: string) => (/class="chat-bubble-body">(.*?)<\/div><\/div>/s.exec(html)?.[1] ?? "").replace(/<[^>]*>/g, "");
+
+  it("draws each image the words name as a numbered chip in its place, its thumbnail numbered the same, other paths as typed", () => {
+    const html = render([text(`${imageMention(shot)}why does this differ from ${imageMention(other)}in @src/app.ts?`)], { live: false }, "user");
+    expect(chips(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    expect(numbers(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    expect(bubble(html)).toBe("[Image #1] why does this differ from [Image #2] in @src/app.ts?");
+  });
+
+  it("numbers the images the words name after the message's attachments", () => {
+    const html = render([{ kind: "image", ref: "r", media_type: "image/png" }, text(`see ${imageMention(shot)}`)], { live: false }, "user");
+    expect(numbers(html)).toEqual(["[Image #1]", "[Image #2]"]);
+    expect(chips(html)).toEqual(["[Image #2]"]);
+  });
+
+  it("shows a message that is only an image as its thumbnail, with no empty bubble", () => {
+    const html = render([text(imageMention(shot))], { live: false }, "user");
+    expect(numbers(html)).toEqual(["[Image #1]"]);
+    expect(html).not.toContain("chat-bubble");
+  });
+
+  describe("mounted", () => {
+    let page: Page;
+    beforeEach(() => { page = openPage(); });
+    afterEach(async () => { await page.close(); });
+
+    it("opens the chip's own image in the viewer the thumbnails open", async () => {
+      const opened: [string[], number][] = [];
+      const turn: ConversationTurn = { role: "user", ts: null, parts: [text(`${imageMention(shot)}and ${imageMention(other)}`)] };
+      await page.render(createElement(SettingsProvider, { children: createElement(ImageViewerContext.Provider, {
+        value: (images, index) => { opened.push([images.map((image) => image.name), index]); },
+        children: createElement(Turn, { paneId: "w1:p1", turn, rowKey: "turn:1", live: false, waiting: false, showThinking: false }),
+      }) }));
+      const chip = [...page.container.querySelectorAll<HTMLButtonElement>(".markdown-image-chip")][1]!;
+      await act(async () => { chip.click(); });
+      expect(opened).toEqual([[[shot, other], 1]]);
+    });
   });
 });
