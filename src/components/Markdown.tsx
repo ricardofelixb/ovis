@@ -488,7 +488,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   const images = useContext(InlineImagesContext);
   const held = images !== null && images.text === children ? images : null;
   const blocks = useMemo(() => held === null ? parseMarkdown(children, 0, html, visualizations)
-    : restoreCode(parseMarkdown(held.source, 0, html, visualizations), held.restore), [children, held, html, visualizations]);
+    : imagesOutOfCode(parseMarkdown(held.source, 0, html, visualizations), held), [children, held, html, visualizations]);
   // always a provider, which passes on the names around it when it has none of its own: the pane's skill names
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot
@@ -496,23 +496,28 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   return <SkillMatcherContext.Provider value={skills ?? around}><ParsedMarkdown blocks={blocks} className={className} /></SkillMatcherContext.Provider>;
 });
 
-/** A token an image was held as (InlineImages) that landed in code or math shows its path as typed again. */
-function restoreCode(blocks: MarkdownBlock[], restore: (value: string) => string): MarkdownBlock[] {
-  const inline = (nodes: InlineNode[]): InlineNode[] => nodes.map((node): InlineNode => {
+/**
+ * An image held as a token (InlineImages) that landed in inline code or math leaves it for a text node of its own, which draws
+ * its chip, as the sent words' plain copy does (SentWaiting.tsx); in a code block or display math, shown verbatim, it is its
+ * path as typed again.
+ */
+function imagesOutOfCode(blocks: MarkdownBlock[], held: ImageTokens): MarkdownBlock[] {
+  const inline = (nodes: InlineNode[]): InlineNode[] => nodes.flatMap((node): InlineNode[] => {
     switch (node.type) {
-      case "code": case "math": return { ...node, value: restore(node.value) };
-      case "strong": case "em": case "del": case "link": case "file": return { ...node, children: inline(node.children) };
-      case "image": return { ...node, fallback: inline(node.fallback) };
-      default: return node;
+      case "code": case "math": return held.split(node.value).map((piece): InlineNode => typeof piece !== "string" ? { type: "text", value: held.token(piece) }
+        : piece.trim() === "" && piece !== node.value ? { type: "text", value: piece } : { ...node, value: piece });
+      case "strong": case "em": case "del": case "link": case "file": return [{ ...node, children: inline(node.children) }];
+      case "image": return [{ ...node, fallback: inline(node.fallback) }];
+      default: return [node];
     }
   });
   return blocks.map((block): MarkdownBlock => {
     switch (block.type) {
-      case "code": case "math": return { ...block, value: restore(block.value) };
+      case "code": case "math": return { ...block, value: held.restore(block.value) };
       case "heading": return { ...block, content: inline(block.content) };
       case "paragraph": return { ...block, lines: block.lines.map(inline) };
-      case "list": return { ...block, items: block.items.map((item) => ({ ...item, content: inline(item.content), ...(item.blocks && { blocks: restoreCode(item.blocks, restore) }) })) };
-      case "blockquote": return { ...block, blocks: restoreCode(block.blocks, restore) };
+      case "list": return { ...block, items: block.items.map((item) => ({ ...item, content: inline(item.content), ...(item.blocks && { blocks: imagesOutOfCode(item.blocks, held) }) })) };
+      case "blockquote": return { ...block, blocks: imagesOutOfCode(block.blocks, held) };
       case "table": return { ...block, header: block.header.map(inline), rows: block.rows.map((row) => row.map(inline)) };
       default: return block;
     }

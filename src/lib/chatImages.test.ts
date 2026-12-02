@@ -108,7 +108,7 @@ describe("image labels", () => {
     expect(imageMentionTokens("look at @src/app.ts", imageMentions("fixture pc", "look at @src/app.ts"))).toBeNull();
   });
 
-  it("holds each image as one token Markdown cannot cut, and gives code its path back", () => {
+  it("holds each image as one token Markdown cannot cut, found again wherever it lands, or read back as typed", () => {
     const odd = "/home/__tests__/.ovis/paste-20261103-065352-8f69b25b.png";
     const text = `Explain @${odd} and **this**`;
     const tokens = imageMentionTokens(text, imageMentions("fixture pc", text))!;
@@ -116,6 +116,8 @@ describe("image labels", () => {
     expect(tokens.source).toContain("**this**");
     expect(tokens.split(tokens.source).map((piece) => typeof piece === "string" ? piece : piece.path)).toEqual(["Explain ", odd, " and **this**"]);
     expect(tokens.restore(tokens.source)).toBe(text);
+    const [mention] = imageMentions("fixture pc", text);
+    expect(tokens.split(`(${tokens.token(mention!)})`)).toEqual(["(", mention!, ")"]);
   });
 
   it("tells a message that is only images from one with words", () => {

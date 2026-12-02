@@ -69,20 +69,21 @@ export function imageMentions(machineId: string, text: string, attached = 0): Im
 export type ImageSplit = string | ImageMention;
 
 /** The words of a message whose images are held as tokens: see `imageMentionTokens`. */
-export interface ImageTokens { source: string; split: (text: string) => ImageSplit[]; restore: (value: string) => string }
+export interface ImageTokens { source: string; split: (text: string) => ImageSplit[]; token: (mention: ImageMention) => string; restore: (value: string) => string }
 
 // U+FFFC stands in for an object in text, and Markdown reads it, with the digits, as part of a word
 const TOKEN = /\uFFFC(\d+)\uFFFC/g;
 
 /**
  * `text` with each image `mentions` names (imageMentions) held as one token, so Markdown cannot cut a path holding
- * `__` or `*` apart: `split` turns the tokens in any part of `source` back into the images, in place, and
- * `restore` puts the path back as typed where a token landed in code. Every other path stays as typed. Null
- * when the message names no image.
+ * `__` or `*` apart: `split` turns the tokens in any part of `source` back into the images, in place, `token`
+ * gives an image's own token, and `restore` puts the path back as typed where a token landed in a block shown
+ * verbatim. Every other path stays as typed. Null when the message names no image.
  */
 export function imageMentionTokens(text: string, mentions: readonly ImageMention[]): ImageTokens | null {
   if (mentions.length === 0) return null;
-  const source = mentions.reduceRight((rest, mention, index) => `${rest.slice(0, mention.start)}\uFFFC${index}\uFFFC${rest.slice(mention.end)}`, text);
+  const tokenAt = (index: number): string => `\uFFFC${index}\uFFFC`;
+  const source = mentions.reduceRight((rest, mention, index) => rest.slice(0, mention.start) + tokenAt(index) + rest.slice(mention.end), text);
   const split = (words: string): ImageSplit[] => {
     const out: ImageSplit[] = [];
     let cursor = 0;
@@ -100,7 +101,7 @@ export function imageMentionTokens(text: string, mentions: readonly ImageMention
     const mention = mentions[Number(index)];
     return mention === undefined ? token : text.slice(mention.start, mention.end);
   });
-  return { source, split, restore };
+  return { source, split, token: (mention) => tokenAt(mentions.findIndex((held) => held.start === mention.start)), restore };
 }
 
 /** A user message's images, attachments first, the images its words name, and whether it has words besides them. */
