@@ -168,6 +168,15 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
   now.current.machines = machines;
   const wanted = (key: string): boolean => speaksNow(now.current.settings, key);
   const seen = useRef(new Map<string, string>());
+  // the head of the line goes to the read-aloud queue while its reply is read, in the order turns ended; a dropped turn
+  // leaves its place at once, so the replies behind it never wait for its transcript
+  const drain = (): void => {
+    const { line } = now.current;
+    while (line[0] !== undefined && (line[0].reply !== undefined || !line[0].current())) {
+      const { pane: from, current: still, reply: done } = line.shift()!;
+      if (done && still()) queueSpeech(from.key, done.id, done.text, now.current.settings.speechVoice, () => introOf(now.current.machines, from));
+    }
+  };
 
   useEffect(() => {
     const observed = observeTurns(seen.current, machines);
@@ -177,6 +186,7 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
       turns.set(key, (turns.get(key) ?? 0) + 1);
       dropSpeech(key);
     }
+    drain();
     for (const pane of observed.ended) {
       if (!wanted(pane.key)) continue;
       const turn = turns.get(pane.key) ?? 0;
@@ -200,11 +210,7 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
         return null;
       })().then((reply) => {
         slot.reply = reply;
-        // the replies at the head of the line go to the read-aloud queue, in the order their turns ended
-        while (line[0]?.reply !== undefined) {
-          const { pane: from, current: still, reply: done } = line.shift()!;
-          if (done && still()) queueSpeech(from.key, done.id, done.text, now.current.settings.speechVoice, () => introOf(now.current.machines, from));
-        }
+        drain();
       });
     }
   }, [machines]);
@@ -214,6 +220,7 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
     // a turn lined up or being read for an agent that stopped speaking is over: switched on again, it speaks its next one
     const { turns, line } = now.current;
     for (const key of new Set(line.map(({ pane }) => pane.key))) if (!wanted(key)) turns.set(key, (turns.get(key) ?? 0) + 1);
+    drain();
   }, [readAloud, speakEveryone, speakingAgents, mutedAgents]);
 
   // a gone pane's key leaves, so a pane that later takes its id starts as the others; a PC loading or hidden here is not judged
