@@ -76,8 +76,11 @@ export function replyToSpeak(paneId: string, turn: ConversationTurn): { id: stri
 }
 
 interface Pane { machineId: string; paneId: string; key: string }
-/** A turn end waiting for its transcript: `reply` stays undefined until it is read, null when there is none to speak. */
-interface Slot { pane: Pane; reply?: { id: string; text: string } | null }
+/**
+ * A turn end waiting for its transcript: `reply` stays undefined until it is read, null when there is none to speak.
+ * `current` says whether it is still to be spoken: its agent has not worked again, nor stopped speaking.
+ */
+interface Slot { pane: Pane; current: () => boolean; reply?: { id: string; text: string } | null }
 
 /** The office's Speak everyone switch, next to the talk mode toggle: every agent but the muted ones reads its replies aloud. */
 export function SpeakEveryoneButton() {
@@ -109,25 +112,24 @@ function onScreen(element: Element): boolean {
 }
 
 /**
- * Whether the listener sees who speaks: the page is in front, and the agent's pane shows, or its desk in the office (a
- * sub-agent's is its top agent's). A desk on another floor of the office is not drawn, a scrolled-away one is clipped.
+ * Whether the listener sees who speaks: the page is in front, and the agent's chat shows (not its terminal, nor a
+ * command peeked at over it), or its pet in the office: its desk's, or a sub-agent's own at its top agent's desk, not one
+ * behind the desk's +N. A desk on another floor of the office is not drawn, a scrolled-away one is clipped.
  */
-function inSight(machines: readonly Machine[], { machineId, paneId }: Pane): boolean {
+function inSight({ machineId, paneId, key }: Pane): boolean {
   if (document.hidden || !document.hasFocus()) return false;
   const shows = (selector: string, match: (element: Element) => boolean): boolean => [...document.querySelectorAll(selector)].some((element) => match(element) && onScreen(element));
   const owner = paneStorageId(machineId, paneId);
-  if (shows(".terminal-stack[data-pane-owner]", (stack) => stack.getAttribute("data-pane-owner") === owner)) return true;
-  const panes = machines.find((machine) => machine.id === machineId)?.snapshot?.panes ?? [];
-  const desks = new Set<string>();
-  for (let id: string | undefined = paneId; id !== undefined && !desks.has(id); id = panes.find((pane) => pane.pane_id === id)?.parent_pane_id) desks.add(id);
-  return shows(".fork-office-desk[data-pane]", (desk) => desk.getAttribute("data-machine") === machineId && desks.has(desk.getAttribute("data-pane")!));
+  return shows(".terminal-stack.is-chat:not(.is-peek)", (stack) => stack.getAttribute("data-pane-owner") === owner)
+    || shows(".fork-office-desk[data-pane]", (desk) => desk.getAttribute("data-machine") === machineId && desk.getAttribute("data-pane") === paneId)
+    || shows(".fork-office-intern[data-key]", (pet) => pet.getAttribute("data-key") === key);
 }
 
 /** "Hey, it's Claude Code from ovis.": who speaks, when the listener cannot see it. In English, as the voice speaks only English. */
 function introOf(machines: readonly Machine[], pane: Pane): string | null {
   const snapshot = machines.find((machine) => machine.id === pane.machineId)?.snapshot;
   const found = snapshot?.panes.find((candidate) => candidate.pane_id === pane.paneId);
-  if (found?.agent == null || talking.has(pane.key) || inSight(machines, pane)) return null;
+  if (found?.agent == null || talking.has(pane.key) || inSight(pane)) return null;
   const workspace = snapshot?.workspaces.find((place) => place.workspace_id === found.workspace_id)?.label;
   return workspace ? `Hey, it's ${agentDisplayName(found.agent)} from ${workspace}.` : `Hey, it's ${agentDisplayName(found.agent)}.`;
 }
@@ -178,9 +180,10 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
     for (const pane of observed.ended) {
       if (!wanted(pane.key)) continue;
       const turn = turns.get(pane.key) ?? 0;
-      const current = () => turns.get(pane.key) === turn && wanted(pane.key);
+      // a turn that was running when the page loaded began unseen: it is turn 0
+      const current = () => (turns.get(pane.key) ?? 0) === turn && wanted(pane.key);
       // its place in the line is kept from now: a later turn end whose transcript comes first waits for it
-      const slot: Slot = { pane };
+      const slot: Slot = { pane, current };
       line.push(slot);
       void (async () => {
         for (let read = 0; read < READS && current(); read++) {
@@ -196,11 +199,11 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
         }
         return null;
       })().then((reply) => {
-        slot.reply = current() ? reply : null;
+        slot.reply = reply;
         // the replies at the head of the line go to the read-aloud queue, in the order their turns ended
         while (line[0]?.reply !== undefined) {
-          const { pane: from, reply: done } = line.shift()!;
-          if (done) queueSpeech(from.key, done.id, done.text, now.current.settings.speechVoice, () => introOf(now.current.machines, from));
+          const { pane: from, current: still, reply: done } = line.shift()!;
+          if (done && still()) queueSpeech(from.key, done.id, done.text, now.current.settings.speechVoice, () => introOf(now.current.machines, from));
         }
       });
     }
