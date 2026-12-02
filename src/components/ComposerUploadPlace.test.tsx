@@ -931,3 +931,41 @@ it("numbers images picked together in their order, however their uploads finish"
   expect(box().value).toBe("look [Image #1] [Image #2] ");
   expect(draft()).toBe(`look @${path("one")} @${path("two")} `);
 });
+
+it("puts a file that is no image in as its path, and takes the whole path out with its tile", async () => {
+  const sent: string[] = [];
+  const pdf = "/tmp/proj/.ovis/doc-20261116-101010-0123abcd.pdf";
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("read");
+  await paste(4, "doc", "shot");
+  await act(async () => { pendingUpload("doc").resolve(pdf); });
+  await finish("shot");
+  expect(box().value).toBe(`read @${pdf} [Image #1] `);
+  await act(async () => { button("Remove doc.png").click(); });
+  expect(box().value).toBe("read [Image #1] ");
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual([`read @${path("shot")} `]);
+});
+
+it("keeps a label typed elsewhere after its image was deleted as text", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await paste(0, "shot");
+  await finish("shot");
+  await type("");
+  expect(badges()).toEqual([]);
+  await type("note [Image #1]");
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual(["note [Image #1]"]);
+});
+
+it("numbers images as the sent message does, whatever labels are typed as text", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("[Image #1] and [Image #7] mean");
+  await paste(30, "shot");
+  await finish("shot");
+  expect(box().value).toBe("[Image #1] and [Image #7] mean [Image #1] ");
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual([`[Image #1] and [Image #7] mean @${path("shot")} `]);
+});
