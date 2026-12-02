@@ -197,7 +197,7 @@ describe("agents that speak their replies", () => {
     let dictate: DictationOptions["write"] = () => {};
     let composer: Dictation | undefined;
     const fakeDictation = (options: DictationOptions) => { dictate = options.write; return { voice: { state: "idle" }, forget() {} } as unknown as Dictation; };
-    const options = { read: () => composerDrafts.read(key).text, write: (value: string) => composerDrafts.set(key, value, "box") } as DictationOptions;
+    const options: DictationOptions = { mode: "chat", connected: true, polish: false, box: { current: null }, onNote() {}, read: () => composerDrafts.read(key).text, write: (value) => composerDrafts.set(key, value, "box") };
     function Mic() { composer = useForkReadBack(fakeDictation, options, "pc", "c"); return null; }
     const view = (statuses: Record<string, string>) => page.render(<SettingsProvider><Mic /><Watcher at={machines(statuses)} /></SettingsProvider>);
     // as Composer's send: the claim, then the agent's answer settles the draft, or refuses it
