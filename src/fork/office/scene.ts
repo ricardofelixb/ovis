@@ -163,11 +163,14 @@ export function sceneLayout(width: number, height: number, room = height) {
   const cx = two ? x0 + wA + Math.floor(gap / 2) : snap(W * 0.5), rr = Math.max(8, Math.min(14, Math.floor(gap / 2) - 2) || 14);
   const sign: Box | null = gap >= 44 && base - 48 >= 88 ? { x: cx - 16, y: 48, w: 32, h: 32 } : null;
   // the board: a dot-matrix strip between the plant and the water cooler, when it fits between them; under the windows,
-  // or as low as the baseboard lets it on a wall too short for that (the least wall, layout.ts, still fits it under them)
+  // or as low as the baseboard lets it on a wall too short for that (the least wall, layout.ts, still fits it under them).
+  // `boardSpot` is where it goes when the office needs it anyway: on a narrow wall it reaches over the plant instead,
+  // never over the cooler or the rack
   const sill = winY + winH + 4, bx = x0 - 2, bw = cw - 8 - bx, bh = BOARD_H;
   const by = snap(Math.min(base - bh - 6, sill + Math.max(6, (base - sill - bh) / 2 - 4)));
   const board: Box | null = bw >= 96 ? { x: bx, y: by, w: bw, h: bh } : null;
-  return { W, H, yH, base, rackX, rackW, cw, wins, cx, cy: 26, rr, sign, board };
+  const boardSpot: Box = board ?? { x: 8, y: by, w: Math.max(8, cw - 16), h: bh };
+  return { W, H, yH, base, rackX, rackW, cw, wins, cx, cy: 26, rr, sign, board, boardSpot };
 }
 
 export interface SceneOptions {
