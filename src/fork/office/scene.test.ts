@@ -17,7 +17,6 @@ describe("the pixel office's room", () => {
     expect(edges.filter((c) => c !== ROOM.floor && c !== ROOM.tile)).toEqual([]);
   });
 
-  // a Xiaomi Fold's drawer: the office is shorter than the sidebar's default, so its wall is between the least one and 520
   /** whether the board, with its bezel and studs, meets the water cooler or the rack, and whether it ends above the baseboard */
   const clash = (L: ReturnType<typeof sceneLayout>, B: Box): boolean[] => {
     const cooler = { x: L.cw, y: L.base - 54, w: 20, h: 54 }, rack = { x: L.rackX - 6, y: 0, w: L.rackW + 6, h: L.base };
@@ -25,8 +24,9 @@ describe("the pixel office's room", () => {
     return [meets(cooler), meets(rack), B.y + B.h + 2 > L.base];
   };
 
+  // a Xiaomi Fold's drawer, 300px wide: its office is shorter than the sidebar's default, so its wall is too
   it.each([440, 480, 512])("keeps the board between the plant and the water cooler on a %ipx wall, clear of the cooler and the rack", (room) => {
-    const L = sceneLayout(380, room, room);
+    const L = sceneLayout(300, room, room);
     expect(L.board).toEqual(L.boardSpot);
     expect(clash(L, L.boardSpot)).toEqual([false, false, false]);
   });
