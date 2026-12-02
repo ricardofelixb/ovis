@@ -23,7 +23,7 @@ import { svgFigurePalette, svgFigureUrl } from "../lib/svgFigure.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { lazyChunk } from "../lib/lazyChunk.ts";
 import type { SkillMatcher } from "../lib/skillMentions.ts";
-import type { ImageMention, ImageSplit } from "../lib/chatImages.ts";
+import type { ImageMention, ImageTokens } from "../lib/chatImages.ts";
 import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettings } from "../lib/settings.ts";
@@ -32,8 +32,11 @@ import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from ".
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
 
-/** The images a user message's words name (lib/chatImages.ts): each is drawn as its chip, which opens it. */
-export interface InlineImages { split: (text: string) => ImageSplit[]; open: (mention: ImageMention) => void }
+/**
+ * The images a user message's words (`text`) name, held as tokens through the parse (lib/chatImages.ts):
+ * each is drawn as its chip, which opens it.
+ */
+export interface InlineImages extends ImageTokens { text: string; open: (mention: ImageMention) => void }
 export const InlineImagesContext = createContext<InlineImages | null>(null);
 
 /** An image a message names, labelled in its place as Claude Code labels a pasted one. */
@@ -482,13 +485,39 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
   visualizations?: boolean;
 }) {
-  const blocks = useMemo(() => parseMarkdown(children, 0, html, visualizations), [children, html, visualizations]);
+  const images = useContext(InlineImagesContext);
+  const held = images !== null && images.text === children ? images : null;
+  const blocks = useMemo(() => held === null ? parseMarkdown(children, 0, html, visualizations)
+    : restoreCode(parseMarkdown(held.source, 0, html, visualizations), held.restore), [children, held, html, visualizations]);
   // always a provider, which passes on the names around it when it has none of its own: the pane's skill names
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot
   const around = useContext(SkillMatcherContext);
   return <SkillMatcherContext.Provider value={skills ?? around}><ParsedMarkdown blocks={blocks} className={className} /></SkillMatcherContext.Provider>;
 });
+
+/** A token an image was held as (InlineImages) that landed in code or math shows its path as typed again. */
+function restoreCode(blocks: MarkdownBlock[], restore: (value: string) => string): MarkdownBlock[] {
+  const inline = (nodes: InlineNode[]): InlineNode[] => nodes.map((node): InlineNode => {
+    switch (node.type) {
+      case "code": case "math": return { ...node, value: restore(node.value) };
+      case "strong": case "em": case "del": case "link": case "file": return { ...node, children: inline(node.children) };
+      case "image": return { ...node, fallback: inline(node.fallback) };
+      default: return node;
+    }
+  });
+  return blocks.map((block): MarkdownBlock => {
+    switch (block.type) {
+      case "code": case "math": return { ...block, value: restore(block.value) };
+      case "heading": return { ...block, content: inline(block.content) };
+      case "paragraph": return { ...block, lines: block.lines.map(inline) };
+      case "list": return { ...block, items: block.items.map((item) => ({ ...item, content: inline(item.content), ...(item.blocks && { blocks: restoreCode(item.blocks, restore) }) })) };
+      case "blockquote": return { ...block, blocks: restoreCode(block.blocks, restore) };
+      case "table": return { ...block, header: block.header.map(inline), rows: block.rows.map((row) => row.map(inline)) };
+      default: return block;
+    }
+  });
+}
 
 function withoutLinks(nodes: InlineNode[]): InlineNode[] {
   return nodes.flatMap((node): InlineNode[] => {

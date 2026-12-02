@@ -68,30 +68,39 @@ export function imageMentions(machineId: string, text: string, attached = 0): Im
 
 export type ImageSplit = string | ImageMention;
 
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The words of a message whose images are held as tokens: see `imageMentionTokens`. */
+export interface ImageTokens { source: string; split: (text: string) => ImageSplit[]; restore: (value: string) => string }
+
+// U+FFFC stands in for an object in text, and Markdown reads it, with the digits, as part of a word
+const TOKEN = /\uFFFC(\d+)\uFFFC/g;
 
 /**
- * Splits words around the images `mentions` names, as typed and bounded by spaces, leaving every other
- * path as it was: a Markdown text node holds part of a message, so it is matched by the names, longest
- * first, not by place. Null when the message names no image.
+ * `text` with each image `mentions` names (imageMentions) held as one token, so Markdown cannot cut a path holding
+ * `__` or `*` apart: `split` turns the tokens in any part of `source` back into the images, in place, and
+ * `restore` puts the path back as typed where a token landed in code. Every other path stays as typed. Null
+ * when the message names no image.
  */
-export function imageMentionSplitter(mentions: readonly ImageMention[]): ((text: string) => ImageSplit[]) | null {
-  const byPath = new Map(mentions.map((mention) => [mention.path, mention]));
-  if (byPath.size === 0) return null;
-  const pattern = new RegExp(`(^|\\s)@(${[...byPath.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|")})(?=\\s|$)`, "g");
-  return (text) => {
+export function imageMentionTokens(text: string, mentions: readonly ImageMention[]): ImageTokens | null {
+  if (mentions.length === 0) return null;
+  const source = mentions.reduceRight((rest, mention, index) => `${rest.slice(0, mention.start)}\uFFFC${index}\uFFFC${rest.slice(mention.end)}`, text);
+  const split = (words: string): ImageSplit[] => {
     const out: ImageSplit[] = [];
     let cursor = 0;
-    for (const match of text.matchAll(pattern)) {
-      const start = match.index + (match[1] ?? "").length;
-      if (start > cursor) out.push(text.slice(cursor, start));
-      const mention = byPath.get(match[2] ?? "")!;
+    for (const match of words.matchAll(TOKEN)) {
+      const mention = mentions[Number(match[1])];
+      if (mention === undefined) continue;
+      if (match.index > cursor) out.push(words.slice(cursor, match.index));
       out.push(mention);
-      cursor = start + 1 + mention.path.length;
+      cursor = match.index + match[0].length;
     }
-    if (cursor < text.length || out.length === 0) out.push(text.slice(cursor));
+    if (cursor < words.length || out.length === 0) out.push(words.slice(cursor));
     return out;
   };
+  const restore = (value: string): string => value.replace(TOKEN, (token: string, index: string) => {
+    const mention = mentions[Number(index)];
+    return mention === undefined ? token : text.slice(mention.start, mention.end);
+  });
+  return { source, split, restore };
 }
 
 /** A user message's images, attachments first, the images its words name, and whether it has words besides them. */

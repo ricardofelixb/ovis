@@ -8,7 +8,7 @@ import { Markdown, ReservedImage, type InlineImages } from "./Markdown.tsx";
 import { ChatRowMemoryContext, useChatRowToggle, useRowFocus } from "../lib/chatRowState.tsx";
 import { useWholeOutput as useScopedOutput } from "../lib/useWholeOutput.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
-import { imageMentionSplitter, toolGalleryImage, userMessageImages } from "../lib/chatImages.ts";
+import { imageMentionTokens, toolGalleryImage, userMessageImages } from "../lib/chatImages.ts";
 import { formatWorkDuration, todoGroups, visibleWorkParts, workFailed, workSummary, type TodoAttempt, type TodoGroup, type ToolPart as ToolPartType } from "../lib/workBlocks.ts";
 import { phaseRows, planRows, taskRows, todoRows, type ChecklistRow } from "../lib/checklist.ts";
 import { isTodoTool, parseTodoAnswer, todoCallSummary, todoSnapshot, type TodoItem, type TodoStatus } from "../lib/todos.ts";
@@ -239,8 +239,8 @@ export function useUserImages(paneId: string, parts: readonly ConversationPart[]
   const openViewer = useContext(ImageViewerContext);
   return useMemo(() => {
     const { images, mentions, words } = userMessageImages(machineId, paneId, parts, text, t);
-    const split = imageMentionSplitter(mentions);
-    return { images, words, inline: split === null ? null : { split, open: (mention) => openViewer(images, mention.n - 1) } };
+    const tokens = imageMentionTokens(text, mentions);
+    return { images, words, inline: tokens === null ? null : { ...tokens, text, open: (mention) => openViewer(images, mention.n - 1) } };
   }, [machineId, paneId, parts, text, t, openViewer]);
 }
 

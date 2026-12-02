@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { imageMentionSplitter, imageMentions, userMessageImages } from "./chatImages.ts";
+import { imageMentions, imageMentionTokens, userMessageImages, type ImageSplit } from "./chatImages.ts";
 import { imageMention } from "./compose.ts";
 import { setPasteFolder } from "./pasteFolders.ts";
 
@@ -101,10 +101,21 @@ describe("image labels", () => {
 
   it("splits words around the images only, leaving every other path as it was typed", () => {
     const text = `see ${imageMention(one)}and @src/app.ts, /tmp/notes.md or @${two}`;
-    const split = imageMentionSplitter(imageMentions("fixture pc", text))!;
-    expect(split(text).map((piece) => typeof piece === "string" ? piece : `[Image #${piece.n}]`)).toEqual(["see ", "[Image #1]", " and @src/app.ts, /tmp/notes.md or ", "[Image #2]"]);
-    expect(split(`mail@${one}`)).toEqual([`mail@${one}`]);
-    expect(imageMentionSplitter(imageMentions("fixture pc", "look at @src/app.ts"))).toBeNull();
+    const tokens = imageMentionTokens(text, imageMentions("fixture pc", text))!;
+    const shown = (pieces: ImageSplit[]) => pieces.map((piece) => typeof piece === "string" ? piece : `[Image #${piece.n}]`);
+    expect(shown(tokens.split(tokens.source))).toEqual(["see ", "[Image #1]", " and @src/app.ts, /tmp/notes.md or ", "[Image #2]"]);
+    expect(tokens.split(`mail@${one}`)).toEqual([`mail@${one}`]);
+    expect(imageMentionTokens("look at @src/app.ts", imageMentions("fixture pc", "look at @src/app.ts"))).toBeNull();
+  });
+
+  it("holds each image as one token Markdown cannot cut, and gives code its path back", () => {
+    const odd = "/home/__tests__/.ovis/paste-20261103-065352-8f69b25b.png";
+    const text = `Explain @${odd} and **this**`;
+    const tokens = imageMentionTokens(text, imageMentions("fixture pc", text))!;
+    expect(tokens.source).not.toContain("__");
+    expect(tokens.source).toContain("**this**");
+    expect(tokens.split(tokens.source).map((piece) => typeof piece === "string" ? piece : piece.path)).toEqual(["Explain ", odd, " and **this**"]);
+    expect(tokens.restore(tokens.source)).toBe(text);
   });
 
   it("tells a message that is only images from one with words", () => {

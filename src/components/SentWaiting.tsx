@@ -35,7 +35,7 @@ function SentMessage({ text, capped = false, children }: { text: string; capped?
     {images.length > 0 && <ImageGallery images={images} className="chat-user-images" numbered />}
     <div className="chat-user-row">
       {words && <div className={capped ? "chat-bubble is-capped" : "chat-bubble"}><div className="chat-bubble-body">
-        {inline === null ? text : inline.split(text).map((piece, index) => typeof piece === "string" ? piece : <ImageChip key={index} mention={piece} onOpen={inline.open} />)}
+        {inline === null ? text : inline.split(inline.source).map((piece, index) => typeof piece === "string" ? piece : <ImageChip key={index} mention={piece} onOpen={inline.open} />)}
       </div></div>}
       {children}
     </div>
