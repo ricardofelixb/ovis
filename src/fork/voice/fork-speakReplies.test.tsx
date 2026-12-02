@@ -1,9 +1,10 @@
+import { act } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Volume2, VolumeX } from "lucide-react";
 import { paneStorageId, type Machine } from "../../../shared/machines.ts";
 import type { Translate } from "../../lib/i18n.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
-import { SettingsProvider, type Settings } from "../../lib/settings.ts";
+import { SettingsProvider, useSettings, type Settings } from "../../lib/settings.ts";
 import type { ConversationPart } from "../../../shared/protocol.ts";
 import { forkSpeakRepliesItem, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
 import { stopSpeech } from "./speech.ts";
@@ -123,7 +124,8 @@ describe("agents that speak their replies", () => {
     panes: Object.entries(statuses).map(([pane_id, agent_status]) => ({ pane_id, agent: "pi", agent_status, workspace_id: "w1", parent_pane_id: parents[pane_id] })),
     workspaces: [{ workspace_id: "w1", label: "ovis" }],
   } }] as unknown as Machine[];
-  function Watcher({ at }: { at: Machine[] }) { useSpeakReplies(at); return null; }
+  let change: ((next: Partial<Settings>) => void) | null = null;
+  function Watcher({ at }: { at: Machine[] }) { useSpeakReplies(at); change = useSettings().update; return null; }
   const show = (statuses: Record<string, string>) => page.render(<SettingsProvider><Watcher at={machines(statuses)} /></SettingsProvider>);
 
   it("speaks each finished turn of an agent switched on once, and nothing that was there on load", async () => {
@@ -237,29 +239,50 @@ describe("agents that speak their replies", () => {
     expect(read).toEqual(["r"]);
   });
 
-  it("drops a reply waiting behind a slow transcript once its agent works again", async () => {
+  const until = async (done: () => boolean) => {
+    const deadline = Date.now() + 3000;
+    while (!done()) { if (Date.now() > deadline) throw new Error(`still waiting, spoken: ${spoken.join(" | ")}`); await Bun.sleep(10); }
+  };
+  // the transcript of `s` comes late, the reply of `u` waits in line behind it, `meanwhile` happens before s's comes and
+  // gives the statuses it left, `v` ends after. Each test has its panes: the speech of a reply id is kept between tests.
+  const lineUp = async ([s, u, v]: string[], meanwhile: (statuses: Record<string, string>) => Promise<Record<string, string>>) => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
     const late = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes("pane_id=s")) await late.promise;
+      if (String(input).includes(`pane_id=${s}`)) await late.promise;
       return fetchNow(input, init);
     }) as typeof fetch;
-    const until = async (done: () => boolean) => {
-      const deadline = Date.now() + 3000;
-      while (!done()) { if (Date.now() > deadline) throw new Error(`still waiting, spoken: ${spoken.join(" | ")}`); await Bun.sleep(10); }
-    };
-    await show({ s: "idle", u: "idle", v: "idle" });
-    await show({ s: "working", u: "working", v: "working" });
-    await show({ s: "idle", u: "idle", v: "working" });
-    await until(() => read.includes("u"));
-    // u's reply waits in line behind s's, and u works again before s's transcript comes
-    await show({ s: "idle", u: "working", v: "working" });
+    const of = (pane: string) => (said: string) => said.includes(` of ${pane}.`);
+    await show({ [s!]: "idle", [u!]: "idle", [v!]: "idle" });
+    await show({ [s!]: "working", [u!]: "working", [v!]: "working" });
+    await show({ [s!]: "idle", [u!]: "idle", [v!]: "working" });
+    await until(() => read.includes(u!));
+    const after = await meanwhile({ [s!]: "idle", [u!]: "idle", [v!]: "working" });
     late.resolve();
-    await until(() => spoken.some((said) => said.includes(" of s.")));
-    // s stops for a new turn: what plays next is v's reply, never u's dropped one
-    await show({ s: "working", u: "working", v: "idle" });
-    await until(() => spoken.some((said) => said.includes(" of v.")));
-    expect(spoken.filter((said) => said.includes(" of u."))).toEqual([]);
+    // s stops for a new turn, so its reply stops if it plays: what plays next is v's reply, never u's dropped one
+    await show({ ...after, [s!]: "working", [v!]: "idle" });
+    await until(() => spoken.some(of(v!)));
+    expect(spoken.filter(of(u!))).toEqual([]);
+  };
+
+  it("drops a reply waiting behind a slow transcript once its agent works again", async () => {
+    await lineUp(["s", "u", "v"], async (statuses) => { await show({ ...statuses, u: "working" }); return { ...statuses, u: "working" }; });
+  });
+
+  it("drops a reply waiting behind a slow transcript when Read aloud goes off, even if back on before its turn", async () => {
+    await lineUp(["s2", "u2", "v2"], async (statuses) => {
+      await act(() => change!({ readAloud: false })); await show(statuses);
+      await act(() => change!({ readAloud: true })); await show(statuses);
+      return statuses;
+    });
+  });
+
+  it("drops a reply waiting behind a slow transcript when its agent is muted, even if unmuted before its turn", async () => {
+    await lineUp(["s3", "u3", "v3"], async (statuses) => {
+      await act(() => change!({ mutedAgents: ["pc:u3"] })); await show(statuses);
+      await act(() => change!({ mutedAgents: [] })); await show(statuses);
+      return statuses;
+    });
   });
 
   it("forgets the agents whose panes are gone", async () => {
