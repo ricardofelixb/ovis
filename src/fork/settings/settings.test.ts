@@ -29,7 +29,7 @@ describe("fork settings compatibility", () => {
   });
 
   it("preserves implicit fork defaults without changing storage while loading", () => {
-    const raw = JSON.stringify({ contextCircle: true, speechVoice: "george", openLiveWork: true });
+    const raw = JSON.stringify({ contextCircle: true, speechVoice: "george" });
     records.set("ovis:settings", raw);
     expect(loadSettings()).toMatchObject({ phoneTabs: "header",
       squareCorners: true, moreViewToggle: true, agentsView: "friends", friendBadge: true, foldSubAgents: true, hideBrand: true,

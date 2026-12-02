@@ -20,7 +20,6 @@ const legacyKeyBarItems: KeyBarItem[] = KEY_BAR_FULL_ITEMS.filter((item) => item
 /** Fork choices. New devices keep upstream's behavior. */
 export interface ForkSettings {
   followOmarchy: boolean;
-  openLiveWork: boolean;
   speechVoice: SpeechVoice;
   liveVoice: PiVoice | "pi";
   squareCorners: boolean;
@@ -47,7 +46,7 @@ export interface ForkSettings {
 }
 
 export const FORK_DEFAULTS: ForkSettings = {
-  followOmarchy: false, openLiveWork: true,
+  followOmarchy: false,
   speechVoice: SPEECH_DEFAULT_VOICE, liveVoice: "pi",
   squareCorners: false, moreViewToggle: false, friendBadge: false,
   foldSubAgents: false, hideBrand: false,

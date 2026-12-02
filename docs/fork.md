@@ -448,7 +448,6 @@ New devices use upstream behavior. Migrated devices retain the previous fork beh
 | Chat previews and send-follow | Upstream transcript/follow rules | Live preview, word fade, pop animation and immediate follow | Animated replies |
 | Extra views/actions | Absent | Pi voice, Computer, PRs and read-aloud available | Their individual feature switches |
 | Terminal key bar | Upstream layout without Super | Existing saved layout, or the old fork layout including Super | The editor offers Super with Computer view. `src/fork/computer/fork-key-bar.test.tsx` checks custom chord creation and storage. |
-| Running work starts open | Open, as upstream | Existing choice | Existing Open work while the agent runs control |
 
 ### Installation-specific code (pile C)
 
@@ -468,7 +467,7 @@ New devices use upstream behavior. Migrated devices retain the previous fork beh
 
 ### Dropped fork features
 
-Branch in the header, Collapse offline PCs, Taller prompt cards, Compact tab menus, Sidebar pane actions and Context circle were deleted, with no setting left behind: those screens behave as upstream's do. The tailnet presence pipeline (`server/tailnet.ts`, `tailnet_offline`) went with Collapse offline PCs: the fork no longer polls Tailscale presence. Upstream's own `server/tailscale.ts` (the `/api/access` reads) is untouched. A migrated device's stored values for those keys are ignored and dropped on the next save. The validation appendix below is a record of the earlier refactor and still names them.
+Branch in the header, Collapse offline PCs, Taller prompt cards, Compact tab menus, Sidebar pane actions, Context circle and Open work while the agent runs were deleted, with no setting left behind: those screens behave as upstream's do (upstream's Collapse work alone folds running work). The tailnet presence pipeline (`server/tailnet.ts`, `tailnet_offline`) went with Collapse offline PCs: the fork no longer polls Tailscale presence. Upstream's own `server/tailscale.ts` (the `/api/access` reads) is untouched. A migrated device's stored values for those keys are ignored and dropped on the next save. The validation appendix below is a record of the earlier refactor and still names them.
 
 ## Settings and migration
 
