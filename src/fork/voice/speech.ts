@@ -110,7 +110,7 @@ function keptAudio(id: string, voice: SpeechVoice, text: string): Arriving[] {
 }
 
 let playback: Playback = { id: "", status: "idle" };
-/** The agent (its sidebar key) whose reply is being read by itself; "" for a tapped one. */
+/** The agent (its sidebar key) whose reply is or was last read by itself; "" for a tapped one or after a Stop. */
 let owner = "";
 /** Replies of agents that speak their replies (voice/speakReplies.ts) that ended while another was read. */
 let queue: { owner: string; id: string; markdown: string; voice: SpeechVoice; intro?: Intro }[] = [];
@@ -152,6 +152,8 @@ export const speechBusy = (): boolean => playback.status === "loading" || playba
 
 export function stopSpeech(): void {
   queue = [];
+  // after a Stop the next reply says again who speaks
+  owner = "";
   halt();
   rest();
 }
@@ -175,7 +177,7 @@ const introduced = (intro: Intro | undefined, markdown: string): string => {
  */
 export function queueSpeech(from: string, id: string, markdown: string, voice: SpeechVoice, intro?: Intro): void {
   if ((playback.id === id && playback.status !== "failed") || queue.some((item) => item.id === id)) return;
-  if (playback.status === "idle" || playback.status === "failed") play(id, introduced(intro, markdown), voice, from);
+  if (playback.status === "idle" || playback.status === "failed") play(id, introduced(from === owner ? undefined : intro, markdown), voice, from);
   else queue.push({ owner: from, id, markdown, voice, ...(intro ? { intro } : {}) });
 }
 
