@@ -67,7 +67,7 @@ import {
 import { composerLabelDraw } from "../lib/composerLabelFit.ts";
 import { composerFull, formatChars, pasteOverflow } from "../lib/composerLength.ts";
 import { normalizeComposerImageFile } from "../lib/composerImageMime.ts";
-import { expandImageLabels, imageLabel, labelImages, nextImageNumber, type DraftImages } from "../lib/imageLabels.ts";
+import { ImageLabels, imageLabel, labelsUpload } from "../lib/imageLabels.ts";
 import { paneStatus } from "../lib/status.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { ContextRing } from "./ComposerContextRing.tsx";
@@ -237,19 +237,22 @@ export function Composer({
   const { text: saved, sending } = useSyncExternalStore(composerDrafts.subscribe, () => composerDrafts.read(draftKey));
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
-  /** the draft's images by their `[Image #n]` label (lib/imageLabels.ts): the box shows the label, the saved draft and the send hold the path */
-  const images = useRef<{ key: string; held: DraftImages }>({ key: draftKey, held: new Map() });
-  if (images.current.key !== draftKey) images.current = { key: draftKey, held: new Map() };
-  const boxed = useCallback((draft: string) => labelImages(machineId, draft, images.current.held), [machineId]);
-  const drafted = useCallback((value: string) => expandImageLabels(value, images.current.held), []);
+  /** the draft's images as `[Image #n]` labels (lib/imageLabels.ts): the box shows the label, the saved draft and the send hold the path */
+  const images = useRef({ key: draftKey, labels: new ImageLabels(machineId) });
+  if (images.current.key !== draftKey) images.current = { key: draftKey, labels: new ImageLabels(machineId) };
+  const boxed = useCallback((draft: string) => images.current.labels.box(draft), []);
+  /** `from`: the box's text this one was edited from, which says where its labels went */
+  const drafted = useCallback((value: string, from?: string) => images.current.labels.draft(value, from), []);
   const text = useMemo(() => boxed(saved), [boxed, saved, draftKey]);
   // each time the terminal disconnects: a send that waited for the lock goes only on the connection it was pressed on (#2369)
   const drops = useRef(0);
   const wasConnected = useRef(connected);
   if (wasConnected.current !== connected) { if (!connected) drops.current++; wasConnected.current = connected; }
   // the box's own writes: its upload places (below) move with them, so they are no replacement
-  const setText = useCallback((value: string | ((previous: string) => string)) => composerDrafts.set(draftKey,
-    typeof value === "string" ? drafted(value) : (previous) => drafted(value(boxed(previous))), "box"), [boxed, draftKey, drafted]);
+  const setText = useCallback((value: string | ((previous: string) => string)) => composerDrafts.set(draftKey, (previous) => {
+    const from = boxed(previous);
+    return drafted(typeof value === "string" ? value : value(from), from);
+  }, "box"), [boxed, draftKey, drafted]);
   const commentsKey = replyCommentsKey(paneStorageId(machineId, paneId));
   const comments = useReplyComments(commentsKey);
   const commentsHeld = comments.length > 0 && commentsWait(text, answerHint !== null);
@@ -358,13 +361,12 @@ export function Composer({
   const dropPlaces = useCallback((next: string, clearedFill = false) => {
     forgetErased();
     takeOut([...placed.current.keys()]);
-    // with nothing left to undo, a label whose path the new draft lacks, typed again, is text
-    const saved = composerDrafts.read(draftKey).text;
-    for (const [n, path] of images.current.held) if (!saved.includes(`@${path}`)) images.current.held.delete(n);
+    // with nothing left to undo, a label whose image the new draft lacks, typed again, is text
+    images.current.labels.keepOnly(drafted(next));
     if (clearedFill) for (const id of places.current.keys()) { places.current.set(id, 0); orphans.current.add(id); }
     else { places.current.clear(); orphans.current.clear(); }
     placesText.current = next;
-  }, [draftKey, forgetErased, takeOut]);
+  }, [drafted, forgetErased, takeOut]);
   /**
    * Brings the places up to `current`, the draft as written: the draft store says by its replacement
    * count whether a write from elsewhere replaced it (composerDrafts.replacements); the only other
@@ -845,9 +847,10 @@ export function Composer({
         break;
       }
       const place = places.current.get(id);
-      // the box shows the image's label, and the message sends its path (lib/imageLabels.ts)
-      const n = [...images.current.held].find(([, held]) => held === path)?.[0] ?? nextImageNumber(images.current.held, textRef.current);
-      const mention = `${imageLabel(n)} `;
+      // the box shows an image as its label, and the message sends its path (lib/imageLabels.ts); another file goes in as its path
+      const labelled = labelsUpload(machineId, path);
+      const n = labelled ? images.current.labels.next(drafted(textRef.current)) : 0;
+      const mention = labelled ? `${imageLabel(n)} ` : imageMention(path);
       /** where this path went in, once it went in */
       let inserted: PlacedMention | undefined;
       // no place: the draft it was pasted in was written over from elsewhere (syncPlaces), and the
@@ -895,9 +898,9 @@ export function Composer({
           const moved = followMention(earlier, shift);
           if (moved !== null) placed.current.set(other, moved);
         }
-        images.current.held.set(n, path);
-        insertMention(next, selected);
         inserted = placedMention(next, mention);
+        if (labelled) images.current.labels.place(text, next.text, inserted, path, n);
+        insertMention(next, selected);
         placed.current.set(id, inserted);
       }
       // no place: the draft it was picked in was replaced from elsewhere, and it goes into no other one
@@ -906,7 +909,7 @@ export function Composer({
       attached.push(t("{name} attached", { name }));
     }
     if (attached.length > 0) announce(attached.join(" "));
-  }, [announce, drafted, insertMention, readSelection, syncPlaces, t, takeOut]);
+  }, [announce, drafted, insertMention, machineId, readSelection, syncPlaces, t, takeOut]);
 
   useEffect(() => {
     if (waitingMentions.current.length === 0) return;
@@ -1061,7 +1064,7 @@ export function Composer({
     }
     // its label, typed again, is text: only after the write above, which still reads the draft with it
     const path = attachmentsRef.current.find((item) => item.id === attachment.id)?.path ?? attachment.path;
-    for (const [n, held] of images.current.held) if (held === path) images.current.held.delete(n);
+    if (path !== null) images.current.labels.forget(path);
   }, [movePlaces, placeWaitingMentions, releasePreview, setText, syncPlaces]);
 
   /** `clearDraft`: the terminal draft a DraftRefusal named, which the user asked to clear and send over;
@@ -1115,7 +1118,7 @@ export function Composer({
       if (acknowledged === null) return;
       const { text: left, edited } = acknowledged;
       // a sent image's label typed again is text
-      if (!edited) for (const [n, path] of images.current.held) if (!left.includes(path)) images.current.held.delete(n);
+      if (!edited) images.current.labels.keepOnly(left);
       const rest = boxed(left);
       // the sent prefix left the box: the places after it move back with the rest (unless another tab
       // wrote the draft meanwhile, which syncPlaces counts as a replacement); an edited draft stays as it was

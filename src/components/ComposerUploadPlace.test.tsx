@@ -433,8 +433,9 @@ it("keeps a selection that ends at the place before the path, and puts the path 
   await paste(7, "next");
   await select(3, 10);
   await finish("next");
-  // nothing waits: the path goes before the selection's first word, the selection stays on the same text
-  const placed = "[Image #2] ";
+  // nothing waits: the path goes before the selection's first word, the selection stays on the same text;
+  // numbered as the sent message numbers it, the first image having left the draft
+  const placed = "[Image #1] ";
   expect(box().value).toBe(`${placed}before after`);
   expect(draft()).toBe(`@${path("next")} before after`);
   expect(box().value.slice(box().selectionStart, box().selectionEnd)).toBe("ore aft");
@@ -896,7 +897,7 @@ it("takes an image's label out of the text with its attachment", async () => {
   expect(sent).toEqual(["left [Image #1] right"]);
 });
 
-it("keeps a sent image's label typed again as text", async () => {
+it("keeps a sent image's label typed again as text, and numbers the next image as the sent message will", async () => {
   await open(null, () => true);
   await paste(0, "shot");
   await finish("shot");
@@ -904,7 +905,7 @@ it("keeps a sent image's label typed again as text", async () => {
   await type("[Image #1] again");
   await paste(0, "next");
   await finish("next");
-  expect(box().value).toBe("[Image #2] [Image #1] again");
+  expect(box().value).toBe("[Image #1] [Image #1] again");
   expect(composerDrafts.read(draftKey).text).toBe(`@${path("next")} [Image #1] again`);
 });
 

@@ -1,51 +1,137 @@
 import { imageMentions } from "./chatImages.ts";
+import { followMention, mentionWhole, type PlacedMention, type TextEdit } from "./compose.ts";
 
-/**
- * The images a message box's draft holds, by the number its `[Image #n]` label shows, as Claude Code's
- * prompt labels a pasted image. The saved draft keeps each upload's `@path` (lib/composerDraft.ts), so
- * a reload, another tab, a queued or held send and the agent all read exactly what they read before;
- * only the box shows the label in its place.
- */
-export type DraftImages = Map<number, string>;
-
-/** Never localized: it is the draft's own text, which the box expands back to the path. */
+/** Never localized: it is the box's own text, which goes out as the image's path. */
 export const imageLabel = (n: number): string => `[Image #${n}]`;
 
 /** An upload's file name (server/paste.ts: `<name>-<YYYYMMDD>-<HHMMSS>-<8 hex>.<ext>`): another image path stays the user's text. */
 const UPLOAD = /[\\/][^\s\\/]*-\d{8}-\d{6}-[0-9a-f]{8}\.(?:png|jpe?g|gif|webp)$/i;
-/** a whole label, between spaces, as a path is a mention only between spaces */
-const LABEL = /(^|\s)\[Image #([1-9]\d*)\](?=\s|$)/g;
+/** the box texts whose labels an undo back to them brings back */
+const KEPT = 100;
 
-/** The number for the draft's next image: past every held one and every label typed by hand. Labels stay stable: none is renumbered. */
-export function nextImageNumber(held: DraftImages, text: string): number {
-  let last = Math.max(0, ...held.keys());
-  for (const match of text.matchAll(LABEL)) last = Math.max(last, Number(match[2]));
-  return last + 1;
+/** Whether the box shows the uploaded file at `path` as a label: another file goes in as its path. */
+export function labelsUpload(machineId: string, path: string): boolean {
+  return UPLOAD.test(path) && imageMentions(machineId, `@${path}`).length === 1;
 }
 
-/** The box's text for the saved draft `text`: each upload's `@path` as its label, an upload `held` lacks numbered next. */
-export function labelImages(machineId: string, text: string, held: DraftImages): string {
-  const numbers = new Map([...held].map(([n, path]) => [path, n]));
-  let box = "", from = 0;
-  for (const { start, end, path } of imageMentions(machineId, text)) {
-    if (!UPLOAD.test(path)) continue;
-    let n = numbers.get(path);
-    if (n === undefined) {
-      n = nextImageNumber(held, text);
-      held.set(n, path);
-      numbers.set(path, n);
-    }
-    box += text.slice(from, start) + imageLabel(n);
-    from = end;
+/** A label in the box and the image it stands for. */
+interface Label extends PlacedMention { readonly path: string }
+
+/**
+ * The edit that turned `before` into `after`, by the text both keep at each end. A text only put in or
+ * only taken out could have been at several places: it is read at the last one that cuts none of the
+ * `labels` in `before`, so taking out the first of `[Image #1] [Image #2] ` takes out its label, not the
+ * end of one and the start of the next.
+ */
+function changed(before: string, after: string, labels: readonly Label[]): TextEdit {
+  const most = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < most && before[start] === after[start]) start++;
+  let kept = 0;
+  while (kept < most - start && before[before.length - 1 - kept] === after[after.length - 1 - kept]) kept++;
+  const removed = before.length - start - kept, inserted = after.length - start - kept;
+  const moved = removed === 0 ? after : inserted === 0 ? before : null;
+  const size = removed + inserted;
+  const cuts = (at: number): boolean => labels.some((label) => removed === 0 ? label.start < at && at < label.end
+    : at < label.end && at + removed > label.start && !(at <= label.start && at + removed >= label.end));
+  for (let at = start; moved !== null; at--) {
+    if (!cuts(at)) return { start: at, removed, inserted };
+    if (at === 0 || moved[at - 1] !== moved[at - 1 + size]) break;
   }
-  return box + text.slice(from);
+  return { start, removed, inserted };
 }
 
-/** The saved draft for the box's `text`: each label `held` names goes back to its `@path`; an edited one, or one it does not hold, stays text. */
-export function expandImageLabels(text: string, held: DraftImages): string {
-  if (held.size === 0) return text;
-  return text.replace(LABEL, (whole: string, lead: string, n: string) => {
-    const path = held.get(Number(n));
-    return path === undefined ? whole : `${lead}@${path}`;
-  });
+/**
+ * The images of one message box's draft as `[Image #n]` labels, as Claude Code's prompt labels a pasted
+ * image. The saved draft keeps each upload's `@path` (lib/composerDraft.ts), so a reload, another tab, a
+ * queued or held send and the agent read exactly what they read before; only the box shows the label.
+ * A label stands for its image only where the box put it, followed through the user's edits: one typed by
+ * hand, or one left after its image was deleted, is text. An image keeps its number while the box is open.
+ */
+export class ImageLabels {
+  /** each image's number */
+  private readonly numbers = new Map<string, number>();
+  /** the labels of each box text shown lately, which an undo back to that text brings back */
+  private readonly shown = new Map<string, readonly Label[]>();
+
+  constructor(private readonly machineId: string) {}
+
+  /** The box's text for the saved draft: each upload's path as its label, a new one numbered as the sent message numbers it. */
+  box(saved: string): string {
+    const found = imageMentions(this.machineId, saved);
+    const taken = new Set(found.flatMap(({ path }) => this.numbers.get(path) ?? []));
+    const labels: Label[] = [];
+    let box = "", from = 0;
+    for (const { start, end, path, n: order } of found) {
+      if (!UPLOAD.test(path)) continue;
+      let n = this.numbers.get(path);
+      if (n === undefined) {
+        n = taken.has(order) ? Math.max(...taken) + 1 : order;
+        this.numbers.set(path, n);
+        taken.add(n);
+      }
+      box += saved.slice(from, start);
+      const bare = imageLabel(n);
+      labels.push({ start: box.length, end: box.length + bare.length, bare, lead: false, trail: false, path });
+      box += bare;
+      from = end;
+    }
+    box += saved.slice(from);
+    this.remember(box, labels);
+    return box;
+  }
+
+  /** The saved draft for the box's `box`, edited from `from`: each label still standing for its image as that image's path. */
+  draft(box: string, from?: string): string {
+    const labels = this.shown.get(box) ?? this.follow(box, from);
+    let saved = "", at = 0;
+    for (const { start, end, path } of labels) {
+      saved += `${box.slice(at, start)}@${path}`;
+      at = end;
+    }
+    return saved + box.slice(at);
+  }
+
+  /** The number for an image put in the saved draft `saved`: after the images in it, so the sent message numbers it the same when it goes last. */
+  next(saved: string): number {
+    const paths = new Set(imageMentions(this.machineId, saved).map(({ path }) => path));
+    return Math.max(paths.size, ...[...paths].map((path) => this.numbers.get(path) ?? 0)) + 1;
+  }
+
+  /** The box's edit from `from` to `box` that put the label `label` in for the image at `path`, numbered `n`. */
+  place(from: string, box: string, label: PlacedMention, path: string, n: number): void {
+    this.numbers.set(path, n);
+    const labels = [...this.follow(box, from), { ...label, path }].sort((a, b) => a.start - b.start);
+    this.remember(box, labels);
+  }
+
+  /** Its label, typed again or brought back by an undo, is text from now on. */
+  forget(path: string): void {
+    this.numbers.delete(path);
+    for (const [box, labels] of this.shown) this.shown.set(box, labels.filter((label) => label.path !== path));
+  }
+
+  /** Forgets every image the saved draft `saved` no longer holds (a send, or a draft replaced from elsewhere). */
+  keepOnly(saved: string): void {
+    const kept = new Set(imageMentions(this.machineId, saved).map(({ path }) => path));
+    for (const path of [...this.numbers.keys()]) if (!kept.has(path)) this.forget(path);
+  }
+
+  private follow(box: string, from: string | undefined): readonly Label[] {
+    const before = from === undefined ? undefined : this.shown.get(from);
+    if (from === undefined || before === undefined) return [];
+    const edit = changed(from, box, before);
+    const labels = before.flatMap((label) => {
+      const moved = followMention(label, edit);
+      return moved !== null && mentionWhole(box, moved) ? [{ ...moved, path: label.path }] : [];
+    });
+    this.remember(box, labels);
+    return labels;
+  }
+
+  private remember(box: string, labels: readonly Label[]): void {
+    this.shown.delete(box);
+    this.shown.set(box, labels);
+    if (this.shown.size > KEPT) this.shown.delete(this.shown.keys().next().value!);
+  }
 }
