@@ -303,6 +303,26 @@ describe("agents that speak their replies", () => {
     } finally { stalled.resolve(); }
   });
 
+  it("plays a reply lined up behind a stalled transcript as soon as talk mode closes on that agent", async () => {
+    const speaking = { readAloud: true, speakingAgents: ["pc:z"], speakEveryone: false, mutedAgents: [] };
+    window.localStorage.setItem("ovis:fork-settings", JSON.stringify(speaking));
+    const stalled = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("pane_id=y")) await stalled.promise;
+      return fetchNow(input, init);
+    }) as typeof fetch;
+    talkTo("pc:y", speaking);
+    try {
+      await show({ y: "idle", z: "idle" });
+      await show({ y: "working", z: "working" });
+      await show({ y: "idle", z: "idle" });
+      await until(() => read.includes("z"));
+      // y spoke only for talk mode, and its transcript is still on the way: z's reply no longer waits for it
+      talkTo(null, speaking);
+      await until(() => spoken.some((said) => said.includes(" of z.")));
+    } finally { talkTo(null, speaking); stalled.resolve(); }
+  });
+
   it("forgets the agents whose panes are gone", async () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakingAgents: ["pc:a", "pc:gone"], mutedAgents: ["pc:gone"] }));
     await show({ a: "idle" });
