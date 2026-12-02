@@ -635,7 +635,7 @@ export function Composer({
     highlightedSearchKey.current = searchKey;
   }
 
-  const dictation = useForkReadBack(useDictation({
+  const dictation = useForkReadBack(useDictation, {
     mode: "chat",
     // a watch-only composer takes no dictation either: its shortcut would write into the draft
     active: active && !inert && !viewOnly,
@@ -660,7 +660,7 @@ export function Composer({
       });
     },
     onNote: setNote,
-  }), machineId, paneId);
+  }, machineId, paneId);
 
   const pasteCutNote = useRef<string | null>(null);
 
