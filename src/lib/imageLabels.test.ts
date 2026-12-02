@@ -61,7 +61,19 @@ describe("image labels in the message box", () => {
     expect(labels.draft("look ", box)).toBe("look ");
     expect(labels.draft("look again [Image #1]", "look ")).toBe("look again [Image #1]");
     expect(labels.draft(box, "look again [Image #1]")).toBe(box);
-    expect(labels.draft(box, "look again [Image #1]", { undo: true })).toBe(`look @${path("a")} `);
+    expect(labels.draft(box, "look again [Image #1]", { history: "undo" })).toBe(`look @${path("a")} `);
+  });
+
+  it("brings labels back by the history the box went through, not by its text alone", () => {
+    const labels = new ImageLabels("pc");
+    const box = put(labels, labels.box("look"), 4, "a");
+    expect(labels.draft("look ", box)).toBe("look ");
+    expect(labels.draft(box, "look ")).toBe(box);
+    expect(labels.draft("look ", box, { history: "undo" })).toBe("look ");
+    expect(labels.draft(box, "look ", { history: "redo" })).toBe(box);
+    expect(labels.draft("look ", box, { history: "undo" })).toBe("look ");
+    expect(labels.draft(box, "look ", { history: "undo" })).toBe(`look @${path("a")} `);
+    expect(labels.draft("look ", box, { history: "redo" })).toBe("look ");
   });
 
   it("follows the edit the box made: a label typed after the image's own is text when the image's is taken out", () => {

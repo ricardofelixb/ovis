@@ -78,13 +78,13 @@ async function type(value: string, caret = value.length): Promise<void> {
     field.dispatchEvent(new page.window.Event("input", { bubbles: true }) as unknown as Event);
   });
 }
-/** the browser's undo (or redo) of the box's last edit, back to `value` */
-async function undo(value: string, caret = value.length): Promise<void> {
+/** the browser's undo (or, with `historyRedo`, redo) of the box's last edit, back to `value` */
+async function undo(value: string, caret = value.length, inputType = "historyUndo"): Promise<void> {
   await act(async () => {
     const field = box();
     field.value = value;
     field.setSelectionRange(caret, caret);
-    field.dispatchEvent(new page.window.InputEvent("input", { bubbles: true, inputType: "historyUndo" }) as unknown as Event);
+    field.dispatchEvent(new page.window.InputEvent("input", { bubbles: true, inputType }) as unknown as Event);
   });
 }
 /** The user's selection, as React sees it on the focused box before the next edit. */
@@ -1004,4 +1004,23 @@ it("keeps a label typed after the image's own as text when the image's is select
   expect(badges()).toEqual([]);
   await act(async () => { button("Send message").click(); });
   expect(sent).toEqual(["[Image #1]"]);
+});
+
+it("keeps a label typed by hand as text through an undo and a redo of that typing, and an undo past it brings the image back", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await type("look");
+  await paste(4, "shot");
+  await finish("shot");
+  await type("look ");
+  await type("look [Image #1] ");
+  await undo("look ");
+  await undo("look [Image #1] ", 16, "historyRedo");
+  expect(badges()).toEqual([]);
+  expect(draft()).toBe("look [Image #1] ");
+  await undo("look ");
+  await undo("look [Image #1] ");
+  expect(badges()).toEqual(["ready"]);
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual([`look @${path("shot")} `]);
 });
