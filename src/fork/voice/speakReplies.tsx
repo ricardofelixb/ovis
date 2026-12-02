@@ -27,11 +27,14 @@ const speaks = (settings: Speaking, key: string): boolean =>
 
 // the agents talked to in the office's talk mode (office/talk.tsx): they speak while it is open, their switch untouched
 const talking = new Set<string>();
+// the mounted watcher's (useSpeakReplies) letting go of the turns of agents that no longer speak
+let forsakeTurns = (): void => {};
 /** Agent `key` speaks its replies while talk mode is open; `null` closes it, stopping the replies only it asked for. */
 export function talkTo(key: string | null, settings: Speaking): void {
   if (key !== null) { talking.add(key); return; }
   for (const held of talking) if (!speaks(settings, held)) dropSpeech(held);
   talking.clear();
+  forsakeTurns();
 }
 const speaksNow = (settings: Speaking, key: string): boolean => speaks(settings, key) || (settings.readAloud && talking.has(key));
 
@@ -215,12 +218,19 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
     }
   }, [machines]);
 
-  useEffect(() => {
-    if (!readAloud) stopSpeech(); else dropSpeechUnless(wanted);
-    // a turn lined up or being read for an agent that stopped speaking is over: switched on again, it speaks its next one
+  // a turn lined up or being read for an agent that stopped speaking is over: switched on again, it speaks its next one
+  const forsake = (): void => {
     const { turns, line } = now.current;
     for (const key of new Set(line.map(({ pane }) => pane.key))) if (!wanted(key)) turns.set(key, (turns.get(key) ?? 0) + 1);
     drain();
+  };
+  useEffect(() => {
+    forsakeTurns = forsake;
+    return () => { forsakeTurns = () => {}; };
+  }, []);
+  useEffect(() => {
+    if (!readAloud) stopSpeech(); else dropSpeechUnless(wanted);
+    forsake();
   }, [readAloud, speakEveryone, speakingAgents, mutedAgents]);
 
   // a gone pane's key leaves, so a pane that later takes its id starts as the others; a PC loading or hidden here is not judged
