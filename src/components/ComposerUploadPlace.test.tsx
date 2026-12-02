@@ -907,3 +907,27 @@ it("keeps a sent image's label typed again as text", async () => {
   expect(box().value).toBe("[Image #2] [Image #1] again");
   expect(composerDrafts.read(draftKey).text).toBe(`@${path("next")} [Image #1] again`);
 });
+
+it("keeps a label typed after another tab replaced the draft as text", async () => {
+  const sent: string[] = [];
+  await open(null, (message) => { sent.push(message); return true; });
+  await paste(0, "shot");
+  await finish("shot");
+  expect(box().value).toBe("[Image #1] ");
+  await writeInOtherTab("");
+  expect(box().value).toBe("");
+  await type("[Image #1] please");
+  expect(composerDrafts.read(draftKey).text).toBe("[Image #1] please");
+  await act(async () => { button("Send message").click(); });
+  expect(sent).toEqual(["[Image #1] please"]);
+});
+
+it("numbers images picked together in their order, however their uploads finish", async () => {
+  await open();
+  await type("look");
+  await pick(4, "one", "two");
+  await finish("two");
+  await finish("one");
+  expect(box().value).toBe("look [Image #1] [Image #2] ");
+  expect(draft()).toBe(`look @${path("one")} @${path("two")} `);
+});
