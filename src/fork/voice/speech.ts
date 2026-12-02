@@ -187,6 +187,11 @@ export function dropSpeech(from: string): void {
   next();
 }
 
+/** Drops the replies of every agent `keep` turns away: it speaks no more. A tapped reply stays. */
+export function dropSpeechUnless(keep: (from: string) => boolean): void {
+  for (const from of new Set([owner, ...queue.map((item) => item.owner)])) if (from !== "" && !keep(from)) dropSpeech(from);
+}
+
 /** The one audio context, made at the engine's rate where the browser allows it. */
 function audio(): AudioContext {
   if (context) return context;
