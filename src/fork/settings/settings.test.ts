@@ -31,13 +31,21 @@ describe("fork settings compatibility", () => {
   it("preserves implicit fork defaults without changing storage while loading", () => {
     const raw = JSON.stringify({ contextCircle: true, speechVoice: "george" });
     records.set("ovis:settings", raw);
-    expect(loadSettings()).toMatchObject({ phoneTabs: "header",
+    expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: true, moreViewToggle: true, agentsView: "friends", friendBadge: true, foldSubAgents: true, hideBrand: true,
       chatMotion: true, piLiveVoice: true,
       computerView: true, pullRequests: true, readAloud: true });
     expect(loadSettings().keyBarItems).toContainEqual({ type: "modifier", modifier: "super" });
     expect(records.get("ovis:settings")).toBe(raw);
     expect(records.size).toBe(1);
+  });
+
+  it("gives a migrated device upstream's phone tabs and keeps one it chose", () => {
+    records.set("ovis:settings", JSON.stringify({ speechVoice: "george", phoneTabs: "header" }));
+    expect(loadSettings().phoneTabs).toBe("header");
+    records.set("ovis:settings", JSON.stringify({ speechVoice: "george" }));
+    records.set(PHONE_TABS_STORAGE_KEY, JSON.stringify("header"));
+    expect(loadSettings().phoneTabs).toBe("header");
   });
 
   it("keeps a stored Pocket TTS voice and replaces a retired Kokoro id with the default", () => {
