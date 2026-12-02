@@ -42,7 +42,7 @@ Upstream's root lockfile is unchanged from the merge base. Bun validated the ret
 | `src/components/AgentSidebar.tsx`, `src/components/MachineSidebar.tsx` | Keep the office, helper folds and Computer button with upstream's resting-row focus and PC menus. |
 | `src/components/Sidebar.tsx`, `src/components/TabStrip.tsx` | Keep checkout actions, job tabs and hidden-pane actions alongside upstream fold controls and rename cleanup. Deduplicate actions only for the selected pane's own single-pane tab. |
 | `src/components/ChatTurn.tsx`, `src/components/ChatView.tsx`, `src/components/ChatWork.tsx` | Keep live replies, sent motion, friend marks and Pi edit diffs alongside touch metadata, background wait and Antigravity details. |
-| `src/components/Composer.tsx`, `src/components/PaneTerminal.tsx` | Use upstream's model pill and context ring, with the fork's visibility switch. Keep Pi voice and custom terminal drags with upstream interrupt support. |
+| `src/components/Composer.tsx`, `src/components/PaneTerminal.tsx` | Use upstream's model pill and context ring. Keep Pi voice and custom terminal drags with upstream interrupt support. |
 | `src/components/KeyBar.tsx`, `src/components/KeyBarSettings.tsx`, `src/lib/keyBar.ts` | Preserve Super and saved modifier chords. The settings wrapper follows upstream, with the Computer view option carried into `KeyBarNewKey.tsx` and `KeyBarPalette.tsx`. `KeyBarEditor.tsx` recognizes Super for reordering. |
 | `src/components/SettingsDialog.tsx`, `src/lib/paletteSettings.ts` | Keep the Fork page, search aliases and assistant settings in upstream's grouped Settings. |
 | `src/lib/settings.ts`, `src/lib/settings.test.ts`, `src/lib/settings.legacy-fixture.ts` | Preserve existing fork migrations, including Return, alongside upstream's dedicated key bar records and old-client fixtures. |
@@ -448,7 +448,6 @@ New devices use upstream behavior. Migrated devices retain the previous fork beh
 | Chat previews and send-follow | Upstream transcript/follow rules | Live preview, word fade, pop animation and immediate follow | Animated replies |
 | Extra views/actions | Absent | Pi voice, Computer, PRs and read-aloud available | Their individual feature switches |
 | Terminal key bar | Upstream layout without Super | Existing saved layout, or the old fork layout including Super | The editor offers Super with Computer view. `src/fork/computer/fork-key-bar.test.tsx` checks custom chord creation and storage. |
-| Context ring visibility | Visible, as upstream | Existing `contextCircle` choice in `ovis:fork-settings` or the legacy main record | Settings → Fork → Chat → Context circle. `Composer.tsx` gates the upstream ring. Fork composer and settings tests cover rendering, migration and reset. |
 | Running work starts open | Open, as upstream | Existing choice | Existing Open work while the agent runs control |
 
 ### Installation-specific code (pile C)
@@ -469,7 +468,7 @@ New devices use upstream behavior. Migrated devices retain the previous fork beh
 
 ### Dropped fork features
 
-Branch in the header, Collapse offline PCs, Taller prompt cards, Compact tab menus and Sidebar pane actions were deleted, with no setting left behind: those screens behave as upstream's do. The tailnet presence pipeline (`server/tailnet.ts`, `tailnet_offline`) went with Collapse offline PCs: the fork no longer polls Tailscale presence. Upstream's own `server/tailscale.ts` (the `/api/access` reads) is untouched. A migrated device's stored values for those keys are ignored and dropped on the next save. The validation appendix below is a record of the earlier refactor and still names them.
+Branch in the header, Collapse offline PCs, Taller prompt cards, Compact tab menus, Sidebar pane actions and Context circle were deleted, with no setting left behind: those screens behave as upstream's do. The tailnet presence pipeline (`server/tailnet.ts`, `tailnet_offline`) went with Collapse offline PCs: the fork no longer polls Tailscale presence. Upstream's own `server/tailscale.ts` (the `/api/access` reads) is untouched. A migrated device's stored values for those keys are ignored and dropped on the next save. The validation appendix below is a record of the earlier refactor and still names them.
 
 ## Settings and migration
 
