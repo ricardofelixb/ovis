@@ -18,6 +18,11 @@ describe("the office's desks on half steps", () => {
     expect([plan.scale, plan.cols, plan.petW, plan.cellH]).toEqual([1, 2, 71, 115]);
   });
 
+  it("keeps Pixel HQ's scale for a desk put half a row under the last whole row the office shows, shrinking for a whole one", () => {
+    expect([plan.rows, deskPlan(W, 4, true, 640, 3.5).scale]).toEqual([3, 1]);
+    expect(deskPlan(W, 4, true, 640, 4).scale).toBeLessThan(1);
+  });
+
   it("puts a desk half a cell over and half a row down, on whole pixels", () => {
     expect(where({ a: [0.5, 0.5] })).toEqual([[99, plan.top + half]]);
     expect(where({ a: [0.5, 1] })).toEqual([[99, plan.top + plan.cellH]]);

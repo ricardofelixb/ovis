@@ -44,7 +44,7 @@ export interface DeskPlan {
   at(k: number): [number, number];
   /** spot k's row of desks, half rows too */
   row(k: number): number;
-  /** how many spots `rows` rows of desks hold */
+  /** how many spots `rows` rows of floor hold, a half row too */
   spots(rows: number): number;
 }
 
@@ -59,11 +59,12 @@ export function deskPlan(width: number, desks: number, withBranch: boolean, room
   const plan = (scale: number) => {
     const pet = Math.round(46 * scale), petW = petWidth(pet), cellW = Math.max(petW + Math.round(24 * scale), 76);
     const cellH = pet + Math.round(28 * scale) + 26 + (withBranch ? 15 : 0);
-    return { scale, pet, petW, cellW, cellH, cols: Math.max(1, Math.floor((width - 8) / cellW)), rows: Math.max(1, Math.floor((shows - FIELD_TOP - 4) / cellH)) };
+    const floor = Math.floor((2 * (shows - FIELD_TOP - 4)) / cellH) / 2;
+    return { scale, pet, petW, cellW, cellH, cols: Math.max(1, Math.floor((width - 8) / cellW)), rows: Math.max(1, Math.floor(floor)), floor };
   };
   const plans = SCALES.map(plan);
-  // the rows desks were put on by hand count too, so a desk put on a new row under the others shows whole
-  const fitting = plans.find((p) => p.cols * p.rows >= desks && p.rows >= rowsUsed), pick = fitting ?? plans.at(-1)!;
+  // the rows desks were put on by hand count too, half rows as well, so a desk put on a new row under the others shows whole
+  const fitting = plans.find((p) => p.cols * p.rows >= desks && p.floor >= rowsUsed), pick = fitting ?? plans.at(-1)!;
   const { scale, pet, petW, cellW, cellH, cols } = pick, rows = Math.max(pick.rows, Math.ceil(desks / cols));
   const kk = (v: number): number => Math.round(v * scale);
   const plateW = Math.max(petW + 22, cellW - 4), overhang = Math.ceil((plateW - petW) / 2) + 2, across = 2 * cols - 1;
