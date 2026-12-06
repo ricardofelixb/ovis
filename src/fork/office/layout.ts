@@ -17,7 +17,7 @@ export const BOARD_CHAR = 5.46;
 export const PET_CENTER = (118 + 125) / 368;
 
 export interface DeskPlan {
-  /** the desks' scale, 1 down to 0.42 */
+  /** the desks' size against Pixel HQ's */
   scale: number;
   pet: number;
   petW: number;
@@ -26,8 +26,6 @@ export interface DeskPlan {
   cols: number;
   /** the office's height for that many desks: the floor holds their rows, every desk shows */
   height: number;
-  /** whether every desk, and every row in use, fits what the office shows at one of the scales */
-  fits: boolean;
   /** the grid: as many rows as fit what the office shows, more when the desks need them; the desks' top */
   rows: number;
   top: number;
@@ -48,30 +46,25 @@ export interface DeskPlan {
   spots(rows: number): number;
 }
 
-const SCALES = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42];
+/** the desks' size against Pixel HQ's: they keep it however many there are, the floor growing instead */
+const SCALE = 0.85;
 
 /**
- * The more desks, the smaller they get (never below 0.42), until all of them fit in `room`, the height the office has to
- * show (Pixel HQ's 640 at most), and so do `rowsUsed` rows, as many as the desks put by hand reach; past that the floor grows.
+ * The desks keep one size; `room` is the height the office has to show (Pixel HQ's 640 at most), which sets how many rows
+ * of floor it shows. More desks than those rows hold make the floor grow.
  */
-export function deskPlan(width: number, desks: number, withBranch: boolean, room = OFFICE_HEIGHT, rowsUsed = 0): DeskPlan {
+export function deskPlan(width: number, desks: number, withBranch: boolean, room = OFFICE_HEIGHT): DeskPlan {
   const shows = Math.min(room, OFFICE_HEIGHT), wall = Math.max(LEAST_WALL, shows), horizon = yHorizon(wall), FIELD_TOP = horizon + 20;
-  const plan = (scale: number) => {
-    const pet = Math.round(46 * scale), petW = petWidth(pet), cellW = Math.max(petW + Math.round(24 * scale), 76);
-    const cellH = pet + Math.round(28 * scale) + 26 + (withBranch ? 15 : 0);
-    const floor = Math.floor((2 * (shows - FIELD_TOP - 4)) / cellH) / 2;
-    return { scale, pet, petW, cellW, cellH, cols: Math.max(1, Math.floor((width - 8) / cellW)), rows: Math.max(1, Math.floor(floor)), floor };
-  };
-  const plans = SCALES.map(plan);
-  // the rows desks were put on by hand count too, half rows as well, so a desk put on a new row under the others shows whole
-  const fitting = plans.find((p) => p.cols * p.rows >= desks && p.floor >= rowsUsed), pick = fitting ?? plans.at(-1)!;
-  const { scale, pet, petW, cellW, cellH, cols } = pick, rows = Math.max(pick.rows, Math.ceil(desks / cols));
+  const scale = SCALE, pet = Math.round(46 * scale), petW = petWidth(pet), cellW = Math.max(petW + Math.round(24 * scale), 76);
+  const cellH = pet + Math.round(28 * scale) + 26 + (withBranch ? 15 : 0);
+  const floor = Math.floor((2 * (shows - FIELD_TOP - 4)) / cellH) / 2;
+  const cols = Math.max(1, Math.floor((width - 8) / cellW)), rows = Math.max(Math.max(1, Math.floor(floor)), Math.ceil(desks / cols));
   const kk = (v: number): number => Math.round(v * scale);
   const plateW = Math.max(petW + 22, cellW - 4), overhang = Math.ceil((plateW - petW) / 2) + 2, across = 2 * cols - 1;
   // room for the cubicle panels and the nameplate either side, so an edge desk shows them whole
   const xs = Array.from({ length: across }, (_, i) => Math.round(Math.max(kk(10), overhang, Math.min(width - petW - Math.max(kk(12), overhang), (i / 2 + 0.5) * (width / cols) - petW / 2))));
   return {
-    scale, pet, petW, cellW, cellH, cols, rows, fits: fitting !== undefined, top: FIELD_TOP, plateW, wall, horizon, across,
+    scale, pet, petW, cellW, cellH, cols, rows, top: FIELD_TOP, plateW, wall, horizon, across,
     height: FIELD_TOP + Math.max(1, Math.ceil(desks / cols)) * cellH + 4,
     at: (k) => [xs[k % across]!, FIELD_TOP + Math.round((Math.floor(k / across) * cellH) / 2)],
     row: (k) => Math.floor(k / across) / 2,
@@ -144,14 +137,6 @@ export function nearestCell(plan: DeskPlan, [x, y]: readonly [number, number], t
     }
   }
   return best;
-}
-
-/**
- * The rows of floor a dragged desk can be let go on, `lastRow` being the lowest desk's: a new row under it when the desks can
- * still shrink to show it, else half a row when they can, else none. `room` and `rowsUsed` are deskPlan's.
- */
-export function dropRows(width: number, desks: number, room: number | undefined, rowsUsed: number, lastRow: number): number {
-  return [lastRow + 2, lastRow + 1.5].find((rows) => deskPlan(width, desks, true, room, Math.max(rowsUsed, rows)).fits) ?? lastRow + 1;
 }
 
 /**

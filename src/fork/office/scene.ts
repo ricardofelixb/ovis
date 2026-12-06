@@ -254,8 +254,8 @@ export function scene(width: number, height: number, { now, needYou, load, shipp
 
   // tiled floor: 24px tiles, and a pool of window light under each window
   L.push(r(0, yH, W, H - yH, ROOM.floor));
-  for (let x = 0; x < W; x += 24) L.push(r(x, yH, 2, H - yH, ROOM.tile));
-  for (let y = yH + 4; y < H; y += 24) L.push(r(0, y, W, 2, ROOM.tile));
+  for (let x = 0; x < W; x += 24) L.push(r(x, yH, 1, H - yH, ROOM.tile));
+  for (let y = yH + 4; y < H; y += 24) L.push(r(0, y, W, 1, ROOM.tile));
   for (const wn of wins) for (let i = 0; i < 9; i++) L.push(r(wn.x + i * 6, yH + 8 + i * 8, Math.round(wn.w * 0.85), 8, P.pool));
   // scene.js frames its full-bleed floor with dark 4px strips; Ovis's card has its own border, where they read as gaps
   return { px: L, labels };

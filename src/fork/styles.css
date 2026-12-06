@@ -61,3 +61,15 @@
 :root:has(.status-bar) .prompt-dock > .prompt-card {
   --prompt-card-strip: 0px;
 }
+
+/* The theme strip (src/components/SettingsControls.css) snaps its cards to its start; under a finger that pulls a swipe
+   back and feels resistant, so a touch screen scrolls it freely. */
+@media (pointer: coarse) {
+  .theme-cards { scroll-snap-type: none; }
+}
+
+/* The sheet contains overscroll by default. These overflow:hidden boxes only clip the preview
+   and name; a swipe starting inside either one must reach the scrollable strip. */
+.modal-scrim .theme-cards :is(.theme-card-art, .theme-card-name) {
+  overscroll-behavior: auto;
+}
