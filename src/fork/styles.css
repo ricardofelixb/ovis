@@ -67,3 +67,9 @@
 @media (pointer: coarse) {
   .theme-cards { scroll-snap-type: none; }
 }
+
+/* The sheet contains overscroll by default. These overflow:hidden boxes only clip the preview
+   and name; a swipe starting inside either one must reach the scrollable strip. */
+.modal-scrim .theme-cards :is(.theme-card-art, .theme-card-name) {
+  overscroll-behavior: auto;
+}
