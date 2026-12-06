@@ -1159,7 +1159,8 @@ export function App() {
               desktopKeyPcs={desktop ? desktopKeyPcs : undefined} carrierLost={carrierLost === null ? null : { at: carrierLost, retry: () => void load() }}
               afterPcs={browserTabs !== null && filePanelAvailable ? <BrowserTabsGroup tabs={browserTabs} selected={browserTab} onSelect={openBrowserTab} /> : undefined}
               footerAfterSettings={<ForkPlaceButtons footer wide={wideScreen} />}
-              footerStart={<>{setupRow}<HiddenAgents machines={allMachines} shown={sidebarMachines} watching={auth?.role === "watch"} onSelect={selectTarget} /></>} /></ReorderContext.Provider>
+              agentsEnd={<HiddenAgents machines={allMachines} shown={sidebarMachines} watching={auth?.role === "watch"} onSelect={selectTarget} />}
+              footerStart={setupRow} /></ReorderContext.Provider>
           </RenderBoundary>
           </ForkPlaceSection>
           </div>

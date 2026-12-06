@@ -42,7 +42,6 @@ await withDemoBrowser({ tempPrefix: "ovis-fork-hidden-" }, async ({ baseUrl, new
     assert.equal(await hidden.count(), 0);
     await toggle.click();
     assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-    await section.getByRole("button", { name: "Unhide agent" }).waitFor();
     await hidden.click();
     await page.getByRole("heading", { name: "Personal assistant", exact: true }).waitFor();
     assert.equal(await page.locator(".header-tabs .tab-strip-tab").count(), 0, "hidden agents do not enter the tab strip");
