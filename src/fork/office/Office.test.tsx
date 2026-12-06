@@ -239,11 +239,10 @@ describe("the office's layout and board", () => {
     expect(seats.map(({ lead, interns }) => [lead.entry.pane.pane_id, interns.length])).toEqual([["a", 1]]);
   });
 
-  it("shrinks the desks until they all fit, then grows the floor", () => {
-    expect([deskPlan(268, 3, true).scale, deskPlan(268, 3, true).cols]).toEqual([1, 2]);
-    expect(deskPlan(268, 12, true).scale).toBeLessThan(1);
+  it("keeps the desks one size and grows the floor with their number", () => {
+    expect(deskPlan(268, 3, true).cols).toBe(3);
     const crowd = deskPlan(268, 80, true);
-    expect([crowd.scale, crowd.height > deskPlan(268, 12, true).height]).toEqual([0.42, true]);
+    expect([crowd.scale, crowd.height > deskPlan(268, 12, true).height]).toEqual([deskPlan(268, 3, true).scale, true]);
   });
 
   it("says who needs you, else rests on the workspace and its merged pull requests, cycling only the news", () => {

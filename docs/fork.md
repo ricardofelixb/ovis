@@ -221,7 +221,7 @@ search finds either tab's rows, and the choice by a tab's name.
 room (`scene.ts`, `Room.tsx`: its windows, skyline and sky by the local clock, wall clock, plant, water
 cooler, server rack, tech corner, tiled floor, the dot-matrix board saying who needs you or who
 shipped how long ago) and a desk per agent (`Desk.tsx`, `layout.ts`: main.js's chair, cubicle,
-MacBook, pet at full size, nameplate and branch line, its grid and shrink to fit; a dragged desk snaps to spots
+MacBook, pet at one fixed size (85% of Pixel HQ's), nameplate and branch line, its grid, the floor growing with the desks; a dragged desk snaps to spots
 half a cell apart, across and down, never over another desk). Sub-agents (panes
 whose `parent_pane_id` is the agent's) sit at the front of its desk as small pets, three then +N,
 each its own button. Rectangles and colours are the original's, pulled toward the theme's
