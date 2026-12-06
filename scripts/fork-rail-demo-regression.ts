@@ -109,10 +109,11 @@ await withDemoBrowser({
         const place = page.getByRole("region", { name, exact: true });
         await place.waitFor();
         assert.equal(await chrome.locator("visible=true").count(), 0, `${navigation}: ${name} hides workspace chrome`);
-        assert.ok((await place.boundingBox())!.y < headerHeight, `${navigation}: ${name} uses the freed space`);
+        assert.equal((await page.locator(".fork-github-slot").boundingBox())!.y, SAFE_TOP, `${navigation}: ${name} uses the freed space`);
         assert.ok(await place.getByRole("button", { name: /^Search / }).isVisible());
         if (name === "Notes") assert.ok(await place.getByRole("button", { name: "New note" }).isVisible());
         await place.locator(".fork-github-summary").first().click();
+        await page.locator(name === "Notes" ? ".fork-note-editor .ProseMirror" : ".fork-github-pull-meta").waitFor();
         if (shots) await page.screenshot({ path: join(shots, `places-${navigation}-${name === "Notes" ? "notes" : "pull-requests"}.png`) });
         await page.evaluate(() => { document.documentElement.dataset.windowControls = ""; });
         assert.equal((await header.boundingBox())!.height, headerHeight, "the window controls keep their title bar");
