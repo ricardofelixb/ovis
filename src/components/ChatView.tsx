@@ -1089,6 +1089,12 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     if (!visible) onPendingAnswerDone?.(paneId);
   }, [visible, onPendingAnswerDone, paneId]);
 
+  const clearReadScrollInput = (): void => {
+    if (Math.max(scrollUpInputAt.current, scrollDownInputAt.current, pointerDragAt.current, scrollbarInputAt.current) > scrollInputRead.current) return;
+    scrollUpInputAt.current = -Infinity; scrollDownInputAt.current = -Infinity; pointerDragAt.current = -Infinity;
+    scrollbarInputAt.current = -Infinity;
+  };
+
   const measureEnd = (): void => {
     const node = scroller.current;
     if (!node) return;
@@ -1113,10 +1119,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     if (atEnd) {
       if (!stickToBottom.current) manualLayout.current = false;
       pagingAway.current = false; stickToBottom.current = true;
-      if (Math.max(scrollUpInputAt.current, scrollDownInputAt.current, pointerDragAt.current, scrollbarInputAt.current) <= scrollInputRead.current) {
-        scrollUpInputAt.current = -Infinity; scrollDownInputAt.current = -Infinity; pointerDragAt.current = -Infinity;
-        scrollbarInputAt.current = -Infinity;
-      }
+      clearReadScrollInput();
       setAway(false); setNewMessages(false);
     }
   };
@@ -1375,7 +1378,12 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   useLayoutEffect(() => {
     if (localSend === undefined || seenLocalSend.current === localSend.key) return;
     seenLocalSend.current = localSend.key;
-    if (localSend.navigationGeneration === navigationRef.current) scrollToBottom("layout");
+    if (localSend.navigationGeneration === navigationRef.current) {
+      // This send resumes following. A scroll already read before it must not make the
+      // list's upward correction when the sent bubble becomes a turn look like another gesture.
+      clearReadScrollInput();
+      scrollToBottom("layout");
+    }
   }, [localSend]);
   useEffect(() => { if (!paneVisible) navigationRef.current += 1; }, [paneVisible, navigationRef]);
   useEffect(() => () => { navigationRef.current += 1; }, [navigationRef]);
