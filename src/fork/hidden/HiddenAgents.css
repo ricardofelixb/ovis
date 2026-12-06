@@ -1,2 +1,0 @@
-/* Unhide is always visible, so it takes its own space instead of overlaying the title. */
-.agents-sidebar .agent-list.fork-hidden-agents .agent-item { padding-inline-end: 0; }

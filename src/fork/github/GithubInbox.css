@@ -23,7 +23,6 @@
   }
 }
 
-.fork-github-slot > .fork-place-button { align-self: flex-start; margin-inline-start: var(--space-2); }
 .fork-github {
   --fs-row-sub: calc(15px * var(--ui-scale));
   container-type: inline-size;
@@ -48,6 +47,8 @@
 .fork-github .inbox-foot { padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px)); }
 .fork-github .inbox-search { display: flex; align-items: center; position: relative; flex: 1; min-width: 0; }
 .fork-github .inbox-search-input { width: 100%; min-width: 0; padding-inline-end: var(--control-h); }
+/* the clear button takes room only while there is text to clear */
+.fork-github .inbox-search-input:placeholder-shown { padding-inline-end: var(--space-3); }
 .fork-github .inbox-search-input::-webkit-search-cancel-button { display: none; }
 .fork-github .inbox-search-glass,
 .fork-github .inbox-search-clear { position: absolute; color: var(--text-dim); }
@@ -77,7 +78,6 @@
 }
 
 .fork-github .inbox-top > .fork-github-gap { flex: 1; }
-.fork-github.is-wide .inbox-top:not(.is-search-open) > .inbox-search { display: none; }
 
 .fork-github-note {
   margin: 0;
@@ -257,7 +257,13 @@
 /* a PR reviewed by you that got new commits since */
 .fork-github-row-updated { color: var(--status-working); }
 
-/* In a narrow sidebar, leave room for an open search. */
+/* A sidebar with the room for it (256px and more) always shows the search field and draws no Search button. A narrower
+   one folds the field into the button: the field is drawn only while open, and then takes the row. */
+@container (min-width: 256px) {
+  .fork-github.is-wide .inbox-top > .inbox-search-toggle { display: none; }
+}
+
 @container (max-width: 255.98px) {
-  .fork-github.is-wide .inbox-top.is-search-open > :is(.fork-github-refresh, .inbox-filter-toggle) { display: none; }
+  .fork-github.is-wide .inbox-top:not(.is-search-open) > .inbox-search { display: none; }
+  .fork-github.is-wide .inbox-top.is-search-open > :is(.fork-place-button, .fork-github-refresh, .inbox-filter-toggle) { display: none; }
 }
