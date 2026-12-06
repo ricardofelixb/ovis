@@ -26,6 +26,7 @@ import { conversationFinishEvidence, conversationFinishPresented, finalAnswerInd
 import { seenKey } from "../lib/seenFinishes.ts";
 import { ApiError, pinPaneConversation, unpinPaneConversation } from "../lib/api.ts";
 import { useSendMotion } from "../fork/chat/chatPresentation.ts";
+import { useFollowGlide } from "../fork/chat/followGlide.ts";
 import { useWordFade } from "../fork/chat/wordFade.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
@@ -1417,6 +1418,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const hiddenSend = restored ?? hiddenTurn?.text ?? null;
   const shownTurns = useMemo(() => hiddenTurn !== null ? turns.slice(0, -1) : turns, [turns, hiddenTurn]);
   const wordFade = useWordFade(shownTurns, settings.chatMotion, visible, agentStatus === "working");
+  useFollowGlide(scroller, settings.chatMotion && agentStatus === "working", ChatTimeline);
   heldPage.current = state.turns;
   shownCount.current = shownTurns.length;
   const popRow = popFrom === null ? -1 : shownTurns.findIndex((turn, index) => index >= popFrom && turn.role === "user");
