@@ -28,6 +28,8 @@ await withDemoBrowser({ tempPrefix: "ovis-fork-hidden-" }, async ({ baseUrl, new
     const toggle = section.getByRole("button", { name: "+1 hidden", exact: true });
     assert.equal(await toggle.count(), 1, "the hidden count belongs to the Agents section");
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    const ready = await agents.getByRole("button", { name: /^\+\d+ ready$/i }).boundingBox();
+    assert.ok(ready && (await toggle.boundingBox())!.y >= ready.y + ready.height, "the list shows hidden just below ready");
     const lists = page.getByRole("group", { name: "Sidebar lists" });
     await lists.getByRole("button", { name: "Workspaces", exact: true }).click();
     assert.equal(await toggle.count(), 0);
@@ -72,6 +74,8 @@ await withDemoBrowser({ tempPrefix: "ovis-fork-hidden-" }, async ({ baseUrl, new
       const foot = await footer.boundingBox();
       assert.ok(Math.abs(folded.y + folded.height - (foot?.y ?? bottom.y + bottom.height)) < 1, `${label}: the row sits directly over the footer`);
       assert.equal(await fill(), clear);
+      const desksEnd = await office.locator(".fork-office-seat").evaluateAll((seats) => Math.max(...seats.map((seat) => seat.getBoundingClientRect().bottom)));
+      assert.ok(desksEnd <= folded.y, `${label}: the folded dock leaves the last desks uncovered`);
       const before = await office.boundingBox();
       if (evidence) await page.locator(".sidebar").screenshot({ path: `${evidence}/${label}-hidden.png` });
       await toggle.click();

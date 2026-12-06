@@ -136,7 +136,7 @@ function useBox(): [(node: HTMLDivElement | null) => void, OfficeBox, { current:
       if (hidden !== null) observer.observe(hidden);
       read();
     };
-    const roster = new MutationObserver(watchHidden);
+    const roster = new window.MutationObserver(watchHidden);
     roster.observe(scroller, { childList: true });
     watchHidden();
     const keep = () => { scrolled = scroller.scrollTop; };
