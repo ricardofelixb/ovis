@@ -191,7 +191,9 @@ reader of "show friends" (friends.ts and the alerts follow it; the server never 
 Default is upstream's harness marks, Friends the friend faces (Harness badge and Repository friends
 under it), Pixel office the office. Full height (`officeFullHeight`, device scope, off by default)
 replaces the workspace tree, divider and Agents heading with the office. The header controls sit
-on the wall and the footer sits on the floor. Full height keeps the Navigation choice: under Rail the
+on the wall. In both office sizes, the footer and folded hidden-agent count sit over the floor,
+with clearance under the last desks. The opened hidden list has a panel background and scrolls
+without moving the office. Full height keeps the Navigation choice: under Rail the
 rail stays beside the office with its places, as beside the workspace tree. Full height hides and suspends Only this workspace
 (`officeThisWorkspace`) until the normal layout returns. When the office is free to show every
 workspace, the sign offers All workspaces and a workspace filter that leaves the open pane alone.
