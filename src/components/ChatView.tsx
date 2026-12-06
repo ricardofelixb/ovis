@@ -1778,12 +1778,17 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   // turn's words, or the pending head). The change is committed before the frame's scroll events,
   // where the footer's own size observer fires after them, so the shrink is stamped here for onScroll.
   const footerHead = !(connected && loaded && !ended && activity !== "idle" && agentStatus !== "blocked" && prompt === null && !(greeted && blank) && (activity === "thinking" || !workBlockLive)) ? "none" : workBlockLive ? "thinking" : answerOnlyLive ? "line" : "pending";
-  // A head appearing grows the footer: only one that was there leaves or changes it shorter.
   const lastFooterHead = useRef(footerHead);
+  const lastWaitingCount = useRef(sentWaiting.length);
   useLayoutEffect(() => {
-    if (lastFooterHead.current !== "none") footerShrunkAt.current = performance.now();
+    // A waiting bubble moves out of the footer as its recorded row arrives. The row can
+    // replace all the lost height, so the scroll event alone cannot see the footer shrink.
+    const sentBubbleLeft = sentWaiting.length < lastWaitingCount.current;
+    const headChanged = lastFooterHead.current !== "none" && lastFooterHead.current !== footerHead;
+    if (sentBubbleLeft || headChanged) footerShrunkAt.current = performance.now();
     lastFooterHead.current = footerHead;
-  }, [footerHead]);
+    lastWaitingCount.current = sentWaiting.length;
+  }, [footerHead, sentWaiting.length]);
   const footer = <>
       <p className={waitWords === null ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
       {sentWaiting.length > 0 && state.source === "conversation" && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}

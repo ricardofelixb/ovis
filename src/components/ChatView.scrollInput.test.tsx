@@ -4,7 +4,9 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import * as i18n from "../lib/i18n.ts";
 import { paneStorageId } from "../../shared/machines.ts";
+import type { ConversationResponse } from "../../shared/protocol.ts";
 import { readChatPosition } from "../lib/chatScrollMemory.ts";
+import { forgetWaitingSends, rememberWaitingSend, waitingKey } from "../lib/sentWaiting.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { ChatView } from "./ChatView.tsx";
 import { loadChatTimeline } from "./chatTimelineLoader.ts";
@@ -214,10 +216,12 @@ async function mountVirtualChat(paneId: string, pageScroll?: ComponentProps<type
   await loadChatTimeline();
   fetchSpy.mockImplementation(Object.assign(async () => Response.json({ source: "grok-transcript", turns: [{ role: "assistant", parts: [{ kind: "text", text: "A transcript to read" }] }] }),
     { preconnect: globalThis.fetch.preconnect }));
-  await page.render(createElement(SettingsProvider, null, createElement(ChatView, {
-    paneId, pageScroll, refreshKey: 0, connected: true, ended: false, agent: null, agentStatus: "idle",
+  const render = (refreshKey: number) => page.render(createElement(SettingsProvider, null, createElement(ChatView, {
+    paneId, pageScroll, refreshKey, connected: true, ended: false, agent: null, agentStatus: "idle",
   })));
+  await render(0);
   box().style.lineHeight = "20px";
+  return render;
 }
 
 const pointer = (type: string, clientY: number, clientX = 601) => box().dispatchEvent(new page.window.PointerEvent(type, { bubbles: true, clientY, clientX, buttons: 1, button: 0, pointerType: "mouse" }) as unknown as Event);
@@ -309,7 +313,42 @@ test.each(["wheel", "input-less"] as const)(
   },
 );
 
-test.each(["from the bottom", "clamped at the history start"] as const)(
+test.each(["layout", "wheel"] as const)(
+  "after a send is recorded, %s scrolling is classified before the footer observer runs",
+  async (input) => {
+    const paneId = `sent-footer-handoff-${input}`;
+    const key = waitingKey("local", paneId);
+    scroller.scrollTop = scroller.scrollHeight;
+    const render = await mountVirtualChat(paneId);
+    const text = "A tall message awaiting its recorded turn";
+    const sentAt = Date.now();
+    try {
+      await act(async () => { rememberWaitingSend(key, text, sentAt); });
+      page.one(".chat-sent-waiting-list");
+      await act(async () => { scroll(); });
+      expect(scroller.scrollTop).toBe(1242);
+
+      // The pending bubble leaves the footer, while a row joins the list. Their heights
+      // can cancel out. The browser reports its upward clamp before the footer observer.
+      const recorded: ConversationResponse = { source: "grok-transcript", turns: [
+        { role: "assistant", ts: null, parts: [{ kind: "text", text: "A transcript to read" }] },
+        { role: "user", ts: new Date(sentAt + 1).toISOString(), parts: [{ kind: "text", text }] },
+      ] };
+      fetchSpy.mockImplementation(Object.assign(async () => Response.json(recorded), { preconnect: globalThis.fetch.preconnect }));
+      await render(1);
+      expect(page.container.querySelector(".chat-sent-waiting-list")).toBeNull();
+      await act(async () => {
+        if (input === "wheel") box().dispatchEvent(new page.window.WheelEvent("wheel", { deltaY: -190, bubbles: true }) as unknown as Event);
+        scroller.scrollTop -= 190;
+        scroll();
+      });
+      expect(scroller.scrollTop).toBe(input === "layout" ? 1242 : 1052);
+      expect(jumps()).toHaveLength(input === "layout" ? 0 : 1);
+    } finally { act(() => forgetWaitingSends(key)); }
+  },
+);
+
+test.each(["from the bottom", "clamped at the history start"] as const) (
   "pane PageUp %s leaves the reader away through a list measurement",
   async (start) => {
     const pageScroll: { current: ((direction: -1 | 1) => void) | null } = { current: null };

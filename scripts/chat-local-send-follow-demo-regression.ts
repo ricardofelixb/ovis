@@ -272,6 +272,30 @@ try {
       await idle(page);
 
       try {
+        step = "a tall pending bubble hands off to its recorded turn at the end";
+        await page.setViewportSize({ width: 1165, height: 700 });
+        await settled(page);
+        await lab(page, (l) => { l.holdReads = true; });
+        const label = "Local follow: a tall pending bubble";
+        const paragraph = "Compare the demo recordings and write down what changed in each channel. Keep the recordings as they are, and put the notes beside the comparison for the next reader.";
+        await send([label, ...Array.from({ length: 4 }, () => `${paragraph} ${paragraph}`)].join("\n\n"));
+        const pending = page.locator(".chat-sent-waiting-list .chat-bubble").filter({ hasText: label });
+        await pending.waitFor(WAIT);
+        await frames(page);
+        await lab(page, (l) => l.releaseReads());
+        await pending.waitFor({ state: "detached", ...WAIT });
+        await latestShows(page, label);
+        const shown = await geometry(page);
+        assert.equal(shown.away, false, "the handoff does not leave a Jump to latest button");
+        await latestShows(page, REPLY);
+        record(step, { gap: shown.gap });
+      } finally {
+        await releaseAll();
+        await page.setViewportSize({ width: 1280, height: 800 });
+      }
+      await idle(page);
+
+      try {
         step = "accepted immediate local send resumes follow: the reader moves away";
         await settled(page);
         await wheelUp(page, 2400);
