@@ -25,7 +25,7 @@ const deep = (share: number): string => mix(EDGE, DARK, share);
 /** the back wall, the band, the skirting, the window frames and sills, the tiled floor */
 export const ROOM = {
   wall: RAISED, band: mix(HOVER, LIGHT, 6), bandTop: mix(HOVER, LIGHT, 16), skirting: mix(PANEL, DARK, 35),
-  frame: mix(BG, DARK, 55), sill: mix(STRONG, LIGHT, 30), floor: PANEL, tile: mix(PANEL, DARK, 14),
+  frame: mix(BG, DARK, 55), sill: mix(STRONG, LIGHT, 30), floor: PANEL, tile: mix(PANEL, DARK, 8),
 } as const;
 
 /** the sky of each hour: the backgrounds tinted by the accent, darker at night and lighter by day */
