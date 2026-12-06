@@ -170,7 +170,10 @@ function ThemePicker() {
   const label = t(side === "dark" ? "Dark theme" : "Light theme");
   const measure = useCallback(() => {
     const el = strip.current;
-    if (el) setEnds({ start: el.scrollLeft <= 1, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 });
+    if (!el) return;
+    const start = el.scrollLeft <= 1, end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+    // every scroll event reports here: a state that did not change must not draw the whole strip again
+    setEnds((was) => was.start === start && was.end === end ? was : { start, end });
   }, []);
   useLayoutEffect(() => {
     const el = strip.current;
