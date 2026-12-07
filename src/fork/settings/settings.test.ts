@@ -24,7 +24,7 @@ describe("fork settings compatibility", () => {
     expect(loadSettings().keyBarItems).not.toContainEqual({ type: "modifier", modifier: "super" });
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: false, moreViewToggle: false, agentsView: "default", foldSubAgents: false, hideBrand: false,
-      chatMotion: false, piLiveVoice: false,
+      piLiveVoice: false,
       computerView: false, pullRequests: false, readAloud: false });
   });
 
@@ -33,7 +33,7 @@ describe("fork settings compatibility", () => {
     records.set("ovis:settings", raw);
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: true, moreViewToggle: true, agentsView: "default", foldSubAgents: true, hideBrand: true,
-      chatMotion: true, piLiveVoice: true,
+      piLiveVoice: true,
       computerView: true, pullRequests: true, readAloud: true });
     expect(loadSettings().keyBarItems).toContainEqual({ type: "modifier", modifier: "super" });
     expect(records.get("ovis:settings")).toBe(raw);
@@ -84,12 +84,13 @@ describe("fork settings compatibility", () => {
     expect(loadSettings().navigation).toBe("rail");
   });
 
-  it("ignores a saved Pi model picker, Composer extras or Context circle choice and keeps the rest", () => {
+  it("ignores a saved Pi model picker, Composer extras, Context circle or Animated replies choice and keeps the rest", () => {
     records.set("ovis:settings", JSON.stringify({ language: "en", contextCircle: false, chatMotion: true, piModelPicker: true, composerExtras: true }));
     records.set("ovis:fork-settings", JSON.stringify({ piModelPicker: true, composerExtras: false, readAloud: true }));
     const settings = loadSettings();
-    expect(settings).toMatchObject({ chatMotion: true, readAloud: true });
+    expect(settings).toMatchObject({ readAloud: true });
     expect(Object.hasOwn(settings, "contextCircle")).toBe(false);
+    expect(Object.hasOwn(settings, "chatMotion")).toBe(false);
     expect(Object.hasOwn(settings, "piModelPicker")).toBe(false);
     expect(Object.hasOwn(settings, "composerExtras")).toBe(false);
   });
@@ -106,17 +107,17 @@ describe("fork settings compatibility", () => {
   });
 
   it("keeps explicit choices through saving, reload and reset", () => {
-    records.set("ovis:settings", JSON.stringify({ contextCircle: false, phoneTabs: "header", squareCorners: false, chatMotion: false }));
+    records.set("ovis:settings", JSON.stringify({ contextCircle: false, phoneTabs: "header", squareCorners: false }));
     records.set(PHONE_TABS_STORAGE_KEY, JSON.stringify("row"));
     const settings = loadSettings();
-    expect(settings).toMatchObject({ phoneTabs: "row", chatMotion: false, squareCorners: false, moreViewToggle: true });
+    expect(settings).toMatchObject({ phoneTabs: "row", squareCorners: false, moreViewToggle: true });
     expect(saveSettings(settings)).toBe(true);
     records.set("ovis:settings", JSON.stringify({ language: "en" }));
-    expect(loadSettings()).toMatchObject({ chatMotion: false, moreViewToggle: true });
+    expect(loadSettings()).toMatchObject({ squareCorners: false, moreViewToggle: true });
     expect(saveSettings(settings)).toBe(true);
     expect(loadSettings()).toEqual(settings);
     expect(saveSettings(DEFAULT_SETTINGS)).toBe(true);
-    expect(loadSettings()).toMatchObject({ phoneTabs: "row", chatMotion: false, squareCorners: false, moreViewToggle: false });
+    expect(loadSettings()).toMatchObject({ phoneTabs: "row", squareCorners: false, moreViewToggle: false });
   });
 
   it("starts every agent silent and keeps the agents chosen to speak their replies, once each", () => {

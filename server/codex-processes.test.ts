@@ -4,7 +4,8 @@ import * as fs from "node:fs";
 import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asCodexTitle, codexOpenRollout, codexTranscriptPath, limitCodexHistoryForTests } from "./codex.ts";
+import { asCodexTitle, codexOpenRollout, codexProcessesOf, codexTranscriptPath, limitCodexHistoryForTests, windowsShellCodex } from "./codex.ts";
+import type { ProcessRow } from "./windows-processes.ts";
 import * as codexModule from "./codex.ts";
 import * as conversationModule from "./conversation.ts";
 import * as processStart from "./process-start.ts";
@@ -675,6 +676,39 @@ it.skipIf(process.platform !== "linux")("refuses to pick one of two rollouts hel
   } finally { proof.mockRestore(); }
 });
 
+it("resolves Windows codex descendants under shell_pid when foreground_processes only reports the shell", async () => {
+  const rows: ProcessRow[] = [
+    { pid: 1001, parent: 500, path: "C:\\Program Files\\PowerShell\\pwsh.exe", commandLine: "pwsh.exe -NoExit", started: 100 },
+    { pid: 1002, parent: 1001, path: "C:\\Windows\\System32\\conhost.exe", commandLine: "conhost.exe", started: 110 },
+    { pid: 1003, parent: 1001, path: "C:\\Program Files\\nodejs\\node.exe", commandLine: "\"C:\\Program Files\\nodejs\\node.exe\" \"C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js\" --no-daemon", started: 120 },
+    { pid: 1004, parent: 1003, path: "C:\\npm\\codex.exe", commandLine: "codex.exe", started: 130 },
+    { pid: 2001, parent: 500, path: "C:\\Program Files\\PowerShell\\pwsh.exe", commandLine: "pwsh.exe", started: 100 },
+    { pid: 2002, parent: 2001, path: "C:\\npm\\codex.exe", commandLine: "codex.exe", started: 120 },
+  ];
+  const shellOnly = {
+    pane_id: "codex-pane",
+    shell_pid: 1001,
+    foreground_processes: [{ pid: 1001, name: "pwsh.exe", argv: ["pwsh.exe", "-NoExit"] }],
+  };
+  const resolved = await codexProcessesOf("codex-pane", shellOnly, "win32", async () => rows);
+  expect(resolved.list.map((entry) => entry.pid)).toEqual([1003, 1004]);
+  expect(resolved.key).toBe("1003,1004");
+
+  let nonWindowsTableCalls = 0;
+  expect(await codexProcessesOf("codex-pane", shellOnly, "linux", async () => { nonWindowsTableCalls += 1; return rows; })).toEqual({ list: [], key: "" });
+  expect(nonWindowsTableCalls).toBe(0);
+});
+
+it("fails closed when the Windows process table cannot be read for codex shell_pid", async () => {
+  expect(await windowsShellCodex(1001, async () => [])).toBeNull();
+  const shellOnly = {
+    pane_id: "codex-pane",
+    shell_pid: 1001,
+    foreground_processes: [{ pid: 1001, name: "pwsh.exe", argv: ["pwsh.exe"] }],
+  };
+  expect(await codexProcessesOf("codex-pane", shellOnly, "win32", async () => [])).toEqual({ list: [], key: "" });
+});
+
 it.skipIf(process.platform !== "linux")("refuses a singleton from a truncated tmux descriptor scan", async () => {
   const child = await codexHolding(path, ...Array<string>(512).fill("/dev/null"));
   foreground = [{ pid: 2147483647, argv: ["tmux", "attach"] }];
@@ -1280,11 +1314,15 @@ async function holding(ids: string[], kind: "readable" | "unreadable"): Promise<
 async function besideOwnServer(socket: string, listen: string, held: string[], locked: string[], options: {
   readonly bound?: string;
   readonly child?: boolean;
+  /** a second client is connected and accepted too */
+  readonly second?: boolean;
+  /** the TUI closes its connection once the server accepted it, and holds no other unix stream */
+  readonly dropped?: boolean;
 } = {}): Promise<number> {
   const bin = mkdtempSync(join(root, "launch-"));
   const child = Bun.spawn(["python3", "-c", [
     "import fcntl, json, os, signal, socket, sys",
-    "codex, listen, held, locked, path, child = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5][len('unix://'):], sys.argv[6] == 'child'",
+    "codex, listen, held, locked, path, child, second, dropped = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5][len('unix://'):], sys.argv[6] == 'child', sys.argv[7] == 'second', sys.argv[8] == 'dropped'",
     "up, listening = os.pipe()",
     "ready, accepted = os.pipe()",
     "inodes, told = os.pipe()",
@@ -1302,6 +1340,8 @@ async function besideOwnServer(socket: string, listen: string, held: string[], l
     "  os.write(listening, b'x')",
     "  client, _ = server_socket.accept()",
     "  os.write(told, b's %d\\n' % os.fstat(client.fileno()).st_ino)",
+    "  extra = server_socket.accept()[0] if second else None",
+    "  if extra: os.set_inheritable(extra.fileno(), True)",
     "  os.set_inheritable(server_socket.fileno(), True)",
     "  os.set_inheritable(client.fileno(), True)",
     "  os.set_inheritable(accepted, True)",
@@ -1314,6 +1354,11 @@ async function besideOwnServer(socket: string, listen: string, held: string[], l
     "  connection = socket.socket(socket.AF_UNIX)",
     "  connection.connect(path)",
     "  os.write(told, b'c %d\\n' % os.fstat(connection.fileno()).st_ino)",
+    "  if second: other = socket.socket(socket.AF_UNIX); other.connect(path)",
+    // its stdio, inherited from this fixture, are connected unix streams too (as Bun spawns): a TUI's are its pty
+    "  if dropped:",
+    "    connection.close()",
+    "    for fd in (0, 1, 2): os.dup2(os.open(os.devnull, os.O_RDWR), fd)",
     "  signal.pause()",
     "  os._exit(0)",
     "server = int(os.read(ready, 32))",
@@ -1327,7 +1372,7 @@ async function besideOwnServer(socket: string, listen: string, held: string[], l
     "print(tui, int(ends[b's']), int(ends[b'c']), flush=True)",
     "sys.stdin.read()",
     "stop()",
-  ].join("\n"), join(bin, "codex"), listen, JSON.stringify(held), JSON.stringify(locked), options.bound ?? listen, options.child ? "child" : "sibling"], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  ].join("\n"), join(bin, "codex"), listen, JSON.stringify(held), JSON.stringify(locked), options.bound ?? listen, options.child ? "child" : "sibling", options.second ? "second" : "one", options.dropped ? "dropped" : "kept"], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   children.push(child);
   const [tui = 0, accepted, peer] = (await firstLine(child.stdout)).trim().split(" ").map(Number);
   writeFileSync(join(bin, "ss"), `#!/bin/sh\n'${Bun.which("ss")}' "$@" | awk '$1 == "u_str" && $(NF-2) == ${accepted} && $NF == 0 { $NF = ${peer} } { print }'\n`, { mode: 0o755 });
@@ -1397,6 +1442,64 @@ describe("a Codex TUI on the app server its own launcher started (codex --remote
     process.env.PATH = `${bin}:${path}`;
     try { expect(await resolve()).toBe(rollout); }
     finally { process.env.PATH = path; }
+  });
+
+  /** Until the test ends, the `ss` first on the PATH runs the one before it through `awk`. */
+  const ssThrough = (awk: string) => {
+    const bin = mkdtempSync(join(root, "ss-"));
+    writeFileSync(join(bin, "ss"), `#!/bin/sh\n'${Bun.which("ss", { PATH: process.env.PATH })}' "$@" | awk '${awk}'\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}:${process.env.PATH}`;
+  };
+  /** an `ss` that names no unix peer, as on a kernel built without CONFIG_UNIX_DIAG */
+  const kernelWithoutUnixDiag = () => ssThrough(`$1 == "u_str" { $NF = 0 } { print }`);
+  /** A folder as Ovis writes one for a Codex launch (approvals/codex.ts launch), which outlives an Ovis restart. */
+  const launchFolder = () => {
+    const dir = join(root, "ovis-codex-a1b2c3");
+    mkdirSync(dir, { mode: 0o700 });
+    writeFileSync(join(dir, "launch"), "#!/bin/sh\n", { mode: 0o700 });
+    return join(dir, "codex.sock");
+  };
+
+  launchIt("reads the conversation of the server Ovis launched beside it on a kernel that names no unix peers (#5517)", async () => {
+    socket = launchFolder();
+    await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)]);
+    kernelWithoutUnixDiag();
+    expect(await resolveHow()).toEqual({ path: rollout, how: "held" });
+  });
+
+  launchIt("takes none on a kernel that names no unix peers when no Ovis launch made the server's folder", async () => {
+    await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)]);
+    kernelWithoutUnixDiag();
+    expect(await resolve()).toBeNull();
+  });
+
+  launchIt("takes none on a kernel that names no unix peers when a second client is on the launched server", async () => {
+    socket = launchFolder();
+    await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)], { second: true });
+    kernelWithoutUnixDiag();
+    expect(await resolve()).toBeNull();
+  });
+
+  launchIt("takes none on a kernel that names no unix peers when the TUI holds no connected stream", async () => {
+    socket = launchFolder();
+    await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)], { dropped: true });
+    kernelWithoutUnixDiag();
+    expect(await resolve()).toBeNull();
+  });
+
+  launchIt("takes none on a kernel that names no unix peers when it does not list the server's connection", async () => {
+    socket = launchFolder();
+    await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)]);
+    ssThrough(`$1 == "u_str" { $NF = 0 } !($1 == "u_str" && $(NF-3) == "${socket}") { print }`);
+    expect(await resolve()).toBeNull();
+  });
+
+  launchIt("takes none for a launched server whose one client the kernel names as another than the TUI", async () => {
+    socket = launchFolder();
+    await besideOwnServer(socket, `unix://${socket}`, [rollout, lock(served)], [lock(served)]);
+    // the kernel names peers: the server's connection has one, and it is not the TUI's socket
+    ssThrough(`$1 == "u_str" && $(NF-3) == "${socket}" { $NF = 1 } { print }`);
+    expect(await resolve()).toBeNull();
   });
 
   for (const change of ["lost writer lock", "reused server birth"]) launchIt(`drops a remote tmux rollout after attachment recheck: ${change}`, async () => {

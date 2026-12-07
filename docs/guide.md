@@ -647,15 +647,15 @@ Good to know:
 
 #### Which way the app connects
 
-A connection through the relay stays on the relay. To let the iPhone and Android apps move to a faster direct connection when they can reach this PC, turn on **Direct connection** under **Settings → PCs & devices → More settings → Devices and access** (it is off by default). While it and the relay are on, this PC also takes connections straight from the apps: on its home network addresses and, when Tailscale runs on it, on its Tailscale address. Each time the app opens the PC, it has three ways in:
+When the iPhone and Android apps can reach this PC on the same Wi-Fi or over Tailscale, they connect to it directly, which is faster than the relay. This is **Direct connection** under **Settings → PCs & devices → More settings → Devices and access** (on by default; turn it off to keep every connection on the relay). While it and the relay are on, this PC also takes connections straight from the apps: on its home network addresses and, when Tailscale runs on it, on its Tailscale address. Each time the app opens the PC, it has three ways in:
 
 - **Same Wi-Fi**: the PC's home network address.
 - **Tailscale**: the PC's Tailscale address, when the phone has Tailscale on.
 - **The relay**, which always works.
 
-It does not wait for one to fail before trying the next: it tries both direct ways at once, opens the relay too when neither is up within 300 ms, and keeps whichever connects first (a firewall that blocks the PC's direct port leaves it on the relay: **Direct connection** then says so, with the one command for the PC's system and **Copy**, to run on the PC). So a phone at home connects straight, and a phone away from home is not held up by an address that leads nowhere. While the relay carries it, the app checks the direct addresses again now and then (after it connects, at most every five minutes, when the phone is back online and when the app comes back to the front) and moves back to one once nothing is under way. The PC tells the app these addresses inside the encrypted connection, so they follow the PC to another network. A browser, including the home-screen app from `app.ovis.sh`, always uses the relay.
+It does not wait for one to fail before trying the next: it tries both direct ways at once, opens the relay too when neither is up within 300 ms, and keeps whichever connects first (a firewall that blocks the PC's direct port leaves it on the relay: **Direct connection** then says so, with the one command for the PC's system and **Copy**, to run on the PC). So a phone at home connects straight, and a phone away from home is not held up by an address that leads nowhere. While the relay carries it, the app checks the direct addresses again now and then (after it connects, at most every five minutes, when the phone is back online or joins another network such as the PC's Wi-Fi, and when the app comes back to the front) and moves back to one once nothing is under way. The PC tells the app these addresses inside the encrypted connection, so they follow the PC to another network. A browser, including the home-screen app from `app.ovis.sh`, always uses the relay.
 
-Nothing new is trusted. Only a device already paired through the relay can sign in on those addresses, with the same key and the same end-to-end encryption, and nothing pairs there. The one **Direct connection** switch governs both the home network and the Tailscale address; off, this PC listens on neither. A PC updated from a version where it was on by default has it off, unless you had turned it on yourself. With it off, a phone app that saved the PC by its Tailscale or home address too still offers that way: a tap on its row in **Your PCs** opens the PC by the relay, and the arrow beside the row (**More ways to open** the PC) lists the other ways it is saved by, each with the whole address it opens. On an iPhone the app asks for Local Network access once; declining it keeps the app on the relay. On Windows the PC shows Windows' firewall prompt the first time; declining it leaves the relay as the only way in. [Direct on the same network](relay.md#direct-on-the-same-network) has the details.
+Nothing new is trusted. Only a device paired with this PC can sign in on those addresses, with the same key and the same end-to-end encryption, and a new phone pairs there only with the one-use code of the QR code this PC shows (comparing digits goes through the relay). The one **Direct connection** switch governs both the home network and the Tailscale address; off, this PC listens on neither. A PC whose owner never touched the switch has it on; one you turned off stays off. With it off, a phone app that saved the PC by its Tailscale or home address too still offers that way: a tap on its row in **Your PCs** opens the PC by the relay, and the arrow beside the row (**More ways to open** the PC) lists the other ways it is saved by, each with the whole address it opens. On an iPhone the app asks for Local Network access once; declining it keeps the app on the relay. On Windows the PC shows Windows' firewall prompt the first time; declining it leaves the relay as the only way in. [Direct on the same network](relay.md#direct-on-the-same-network) has the details.
 
 **How each device is connected.** **Settings → PCs & devices** says how a device paired through the relay reaches this PC right now while it is connected: **Same Wi-Fi, direct**, **Tailscale, direct**, **Seoul relay** or **Through the relay**, with its round trip in milliseconds once one was measured. A device that is not connected shows when it was last seen (with a short reason once it has been gone a while). **Check now** measures them all again. On the phone, **Your PCs** shows the same line for each saved PC (the way it answers on and how fast, or why it is offline), with **Check now** above the list, and the header of the app always says how this device reaches Ovis.
 
@@ -1262,7 +1262,7 @@ Each `OVIS_*` variable was called `HERDR_WEB_*` before Ovis took its name (`OVIS
 | `OVIS_OPENAI_API_KEY` | unset | OpenAI API key for [voice input](#voice-input). Set here, it cannot be changed from the app |
 | `OVIS_OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root for voice input |
 | `OVIS_AUTO_UPDATE` | `0` | `1` installs new releases without asking |
-| `OVIS_UPDATE_CHANNEL` | unset (`stable`) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
+| `OVIS_UPDATE_CHANNEL` | unset (`stable`, or `beta` in a beta build of the desktop app) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
 | `OVIS_TELEMETRY` | unset (on) | `0` sends no [anonymous usage counts](#anonymous-usage-counts), whatever the switch in Settings says. `DO_NOT_TRACK=1` does the same |
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_BUNDLE_MANIFEST` | unset | Remote-PC bundle manifest (path or URL) that overrides local and published bundles |
@@ -1303,9 +1303,14 @@ did not is never offered one. To opt in, write `beta` to the `update-channel` fi
 next check, within 5 minutes, offers the newest beta, and it installs like a release. To leave,
 remove the file or write `stable`: nothing is downgraded, and the PC waits for the next release.
 
-The desktop app reads the same setting from its own state dir (`server/update-channel` in the app's
-data folder) when it starts, and then updates from the beta builds of the app, or from a release that
-is newer than the last beta (a release day, before the next beta is made).
+The desktop app has a switch for it: **Settings → About → Get beta updates** (Mac and Linux; there are
+no beta builds of the Windows app). It writes `beta` or `stable` to the app's own state dir
+(`server/update-channel` in the app's data folder) and checks at once. On beta the app updates from
+the beta builds of the app, or from a release that is newer than the last beta (a release day, before
+the next beta is made). Turning it off downgrades nothing: the app keeps the version it runs until a
+newer release. A beta build of the app follows the betas by itself until the switch is turned off; a
+release build follows releases until it is turned on. `OVIS_UPDATE_CHANNEL` wins over the switch,
+which is then not shown.
 
 ### Updating herdr
 

@@ -11,11 +11,12 @@ import { copilotRecoverable, unavailableReason } from "./conversation-shared.ts"
 import { MAX_SEARCH_QUERY, searchPattern, type ConversationSearchResponse } from "../shared/conversation-search.ts";
 import { PANE_SUMMARY_DEADLINE_MS, PANE_SUMMARY_KEEP_MS, PANE_SUMMARY_MAX_IDS, PANE_SUMMARY_PANE_MS, summaryOf, type PaneSummaries, type PaneSummary } from "../shared/pane-summary.ts";
 import { searchConversationPages } from "./conversation-search.ts";
-import { rememberSent, sentDelta } from "./conversation-delta.ts";
+import { rememberSent, sentDelta } from "./fork/fork-conversation-page-delta.ts";
 import { OPENCODE_TOOL_REF } from "./opencode.ts";
 import { openCodeFlagVersion, openCodeInstalledVersion } from "./opencode-service.ts";
 import { DevinHistoryChanged } from "./devin.ts";
-import { agentRename, HerdrError, integrationList, layoutSetSplitRatio, paneClear, paneClose, paneFind, paneFocus, paneGet, paneMoveBeside, paneRead, paneRename, paneResize, paneScroll, paneScrollInfo, paneSelectionRead, paneSendKeys, paneSendText, paneSplit, paneSwap, paneSwapWith, paneZoom } from "./herdr/client.ts";
+import { agentRename, HerdrError, integrationList, layoutSetSplitRatio, paneClear, paneClose, paneFind, paneFocus, paneGet, paneMoveBeside, paneProcessInfo, paneRead, paneRename, paneResize, paneScroll, paneScrollInfo, paneSelectionRead, paneSendKeys, paneSendText, paneSplit, paneSwap, paneSwapWith, paneZoom } from "./herdr/client.ts";
+import { plainPosixShell } from "./shell-agent.ts";
 import { paneContext, resolveAgent, versionSourceOf } from "./pane-context.ts";
 import { capabilities } from "./runtime/capabilities.ts";
 import { ompScreenContext } from "./omp-status.ts";
@@ -63,7 +64,7 @@ async function paneReason(paneId: string, reason: ReturnType<typeof unavailableR
   }
 }
 
-export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void> };
+export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; /** the device that asks, as FAP's audit names it */ closer?: string; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void>; personTyped?: (paneId: string) => void };
 
 /** the sides herdr's pane.swap and pane.resize take, and a move's side of its target; anything else is refused before the RPC, which would answer invalid_request */
 const isPaneDirection = (value: unknown): value is PaneDirection => value === "left" || value === "right" || value === "up" || value === "down";
@@ -454,6 +455,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     if (typeof payload.pane_id !== "string" || !payload.pane_id.trim()) return badRequest("missing_pane_id", "pane_id is required");
     const paneId = payload.pane_id;
     const serialize = options.serialize ?? (<T>(_paneId: string, task: () => Promise<T>) => task());
+    const personTyped = options.personTyped ?? personTypedInto;
     if (pathname === "/api/pane/input") {
       if (typeof payload.text !== "string") return badRequest("missing_text", "text is required");
       const text = payload.text;
@@ -467,9 +469,15 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
             return conflictResponse("rewind_dialog_open", CLAUDE_REWIND_OPEN_MESSAGE);
           }
           // a person types here, as through the chat or the terminal: an agent's FAP child in this pane is theirs from now on
-          // (G9), before the first key lands, so its parent's next call cannot slip in between
-          if (text) personTypedInto(paneId);
-          await paneSendText(paneId, text);
+          // (G9) and pending's omp start guard counts it, before the first key lands, so its parent's next call cannot slip in between
+          if (text) personTyped(paneId);
+          // a line typed into a shell ends with the Enter a person presses (CR), as Ovis's own start lines do
+          // (shell-agent.ts): herdr-core holds a send for up to a minute while a typed line has no CR, Ctrl+C or Ctrl+U,
+          // so one ended with LF, which the shell runs all the same, would hold the chat of the agent it started (#5525).
+          // Only a plain POSIX shell known to be in front: anything else (an agent, one behind ssh, a pane not read)
+          // keeps its bytes, as LF is Ctrl+J there, a new line in an agent's box
+          const front = agent === null ? (await paneProcessInfo(paneId).catch(() => null))?.foreground_processes?.[0]?.argv ?? undefined : undefined;
+          await paneSendText(paneId, front !== undefined && plainPosixShell(front) ? text.replace(/\r?\n/g, "\r") : text);
           return jsonResponse({ ok: true });
         });
       } catch (error) {
@@ -481,7 +489,7 @@ export async function handlePaneRequest(request: Request, url: URL, pathname: st
     try {
       return await serialize(paneId, async () => {
         await options.settleAfterTyping?.(paneId);
-        if (keys.length) personTypedInto(paneId);
+        if (keys.length) personTyped(paneId);
         await paneSendKeys(paneId, keys);
         return jsonResponse({ ok: true });
       });

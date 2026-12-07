@@ -9,6 +9,7 @@
  * off-screen overscan rows carrying `.ghostty-row-buffer` (identical CSS), preserving `.ghostty-row`
  * selectors and hit-testing.
  */
+import { keyboardTypingField, keyboardUp } from "../keyboard.ts";
 import { layoutScroll } from "../layoutScroll.ts";
 import { FLING_STOPPED_MS } from "../touchFling.ts";
 import type { GhosttyRun } from "./vt.ts";
@@ -18,6 +19,8 @@ import type { RowSelection } from "./renderer.ts";
 const OVERSCAN = 36;
 /** Refill once the viewport comes within this many rows of the mounted overscan boundary. */
 const REFILL_MARGIN = 18;
+/** The mouse events a browser makes of a tap. */
+const TAP_MOUSE_EVENTS = ["mousedown", "mouseup", "click"] as const;
 
 interface PooledRow {
   el: HTMLDivElement;
@@ -71,6 +74,7 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
   let active = false;
   let disposed = false;
   let programmaticTarget: number | null = null;
+  let layoutRemainder = 0;
   let pinnedTarget: number | null = null;
   let pinRaf = 0;
   let userScrolling = false;
@@ -228,11 +232,34 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
     if (pinnedTarget !== null) clearPin();
   };
 
-  const startTouch = (event: TouchEvent): void => {
-    // Claim a fling-stopping touch before Chromium can generate a tap. Its tap can show the
-    // keyboard of the already-focused textarea even when we suppress the compatibility mouse events.
-    if ((userScrolling || performance.now() - lastUserScroll <= FLING_STOPPED_MS) && event.cancelable) event.preventDefault();
+  // A touch that lands while the history still moves (a fling, or the finger's last scroll a moment ago)
+  // stops it and is never claimed: Chrome scrolls no stroke whose touchstart was prevented, so the second
+  // swipe of a quick series did nothing. Should it end as a tap, the tap only stops the history, as on a
+  // native scroll view. Chromium shows the keyboard of the focused field for the tap it makes after the
+  // touchend (WebFrameWidgetImpl::DidHandleGestureEvent), and Back puts the keyboard away with the
+  // terminal's input still focused: with the keyboard down that field lets go of focus at the touchend,
+  // and the tap's compatibility mouse events never reach the terminal, whose press would focus it again
+  // or open a link. A stroke that moved is a scroll and keeps the focus (a hardware keyboard types on).
+  let stoppingTap = false;
+  const startTouch = (): void => {
+    stoppingTap = userScrolling || performance.now() - lastUserScroll <= FLING_STOPPED_MS;
     cancelPinOnGesture();
+  };
+  const endTouch = (): void => {
+    const field = stoppingTap ? document.activeElement : null;
+    if (field && keyboardTypingField(field) && !keyboardUp()) (field as HTMLElement).blur();
+  };
+  // a moved stroke is a scroll, never a tap; a pointer goes down before its touch starts
+  const leaveTap = (): void => { stoppingTap = false; };
+  const pointerDown = (): void => {
+    stoppingTap = false;
+    cancelPinOnGesture();
+  };
+  const swallowTap = (event: MouseEvent): void => {
+    if (!stoppingTap) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === "click") stoppingTap = false;
   };
 
   const scrollEnded = (): void => {
@@ -267,10 +294,17 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
   };
 
   const setScrollTopSilently = (target: number, cancelFling = false): void => {
-    if (!cancelFling && Math.abs(container.scrollTop - target) <= 0.5) return;
+    const interior = target > 0 && target < computeMaxScrollTop();
+    if (!cancelFling && Math.abs(container.scrollTop - target) <= 0.5) {
+      layoutRemainder = interior ? target - container.scrollTop : 0;
+      return;
+    }
     applyScrollTop(target, cancelFling);
     const actual = container.scrollTop;
     programmaticTarget = actual;
+    // Chrome can round each write down to a device pixel. Keep the requested fraction in
+    // the logical scroll position, or the next native drag will adopt the rounding as movement.
+    layoutRemainder = interior ? target - actual : 0;
     if (cancelFling) {
       clearPin();
       // Chromium can still deliver one in-flight compositor fling delta on the next BeginMainFrame
@@ -315,19 +349,21 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
     if (programmaticTarget !== null) {
       const expected = programmaticTarget;
       programmaticTarget = null;
-      if (Math.abs(st - expected) <= 1) return;
+      // The target was read back after the layout write. A different offset can include a
+      // real compositor drag coalesced into this event, even if it moved less than a CSS pixel.
+      if (st === expected) return;
     }
     if (tracksScrollEnd) {
       userScrolling = true;
       lastUserScroll = performance.now();
     }
     const maxScrollTop = computeMaxScrollTop();
-    const pxAbove = Math.max(0, maxScrollTop - st);
-    let nextFromBottom = Math.floor(pxAbove / cellH);
-    let nextSub = pxAbove - nextFromBottom * cellH;
-    if (nextSub < 0.5) nextSub = 0;
-    else if (cellH - nextSub < 0.5) { nextFromBottom += 1; nextSub = 0; }
-    nextFromBottom = Math.max(0, Math.min(baseY, nextFromBottom));
+    const logicalTop = st <= 0 || st >= maxScrollTop ? st : st + layoutRemainder;
+    const pxAbove = Math.max(0, maxScrollTop - logicalTop);
+    const nextFromBottom = Math.min(baseY, Math.floor(pxAbove / cellH));
+    // Only snap at the edges: rounding a fraction near every interior row boundary
+    // feeds the lost pixels back into subsequent layout writes while the finger is down.
+    const nextSub = pxAbove < 0.5 || nextFromBottom === baseY ? 0 : pxAbove - nextFromBottom * cellH;
     currentFromBottom = nextFromBottom;
     currentSubRow = nextSub;
     const topLine = Math.max(0, baseY - nextFromBottom);
@@ -338,8 +374,11 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
   if (typeof container.addEventListener === "function") {
     container.addEventListener("scroll", onScroll, { passive: true });
     container.addEventListener("scrollend", scrollEnded, { passive: true });
-    container.addEventListener("touchstart", startTouch, { passive: !tracksScrollEnd });
-    container.addEventListener("pointerdown", cancelPinOnGesture, { passive: true });
+    container.addEventListener("touchstart", startTouch, { passive: true });
+    container.addEventListener("touchmove", leaveTap, { passive: true });
+    container.addEventListener("touchend", endTouch, { passive: true });
+    container.addEventListener("pointerdown", pointerDown, { passive: true });
+    for (const type of TAP_MOUSE_EVENTS) container.addEventListener(type, swallowTap, { capture: true });
     container.addEventListener("wheel", cancelPinOnGesture, { passive: true });
   }
 
@@ -366,6 +405,7 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
       renderedStart = 0;
       renderedEnd = -1;
       programmaticTarget = null;
+      layoutRemainder = 0;
       scrollEnded();
       lastUserScroll = -Infinity;
       container.scrollTop = 0;
@@ -375,6 +415,7 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
       clearPin();
       clearPool();
       scrollEnded();
+      layoutRemainder = 0;
       lastUserScroll = -Infinity;
       spacerHeight = -1;
       baseY = 0;
@@ -503,7 +544,10 @@ export function createNativeScroller(host: NativeScrollerHost): NativeScroller {
         container.removeEventListener("scroll", onScroll);
         container.removeEventListener("scrollend", scrollEnded);
         container.removeEventListener("touchstart", startTouch);
-        container.removeEventListener("pointerdown", cancelPinOnGesture);
+        container.removeEventListener("touchmove", leaveTap);
+        container.removeEventListener("touchend", endTouch);
+        container.removeEventListener("pointerdown", pointerDown);
+        for (const type of TAP_MOUSE_EVENTS) container.removeEventListener(type, swallowTap, { capture: true });
         container.removeEventListener("wheel", cancelPinOnGesture);
       }
       byLine.clear();

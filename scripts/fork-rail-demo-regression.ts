@@ -110,9 +110,23 @@ await withDemoBrowser({
         await place.waitFor();
         assert.equal(await chrome.locator("visible=true").count(), 0, `${navigation}: ${name} hides workspace chrome`);
         assert.equal((await page.locator(".fork-github-slot").boundingBox())!.y, SAFE_TOP, `${navigation}: ${name} uses the freed space`);
-        assert.ok(await place.getByRole("button", { name: /^Search / }).isVisible());
+        const label = `Search ${name.toLowerCase()}`;
+        const search = place.getByRole("searchbox", { name: label, exact: true });
+        const searchToggle = place.getByRole("button", { name: label, exact: true });
+        if (navigation === "rail") {
+          assert.equal(await search.count(), 0);
+          await searchToggle.click();
+        } else {
+          assert.equal(await searchToggle.count(), 0);
+        }
+        const first = place.locator(".fork-github-summary").first();
+        await first.waitFor();
+        await search.fill("no matching entry");
+        await first.waitFor({ state: "hidden" });
+        await search.clear();
+        if (navigation === "rail") await searchToggle.click();
         if (name === "Notes") assert.ok(await place.getByRole("button", { name: "New note" }).isVisible());
-        await place.locator(".fork-github-summary").first().click();
+        await first.click();
         await page.locator(name === "Notes" ? ".fork-note-editor .ProseMirror" : ".fork-github-pull-meta").waitFor();
         if (shots) await page.screenshot({ path: join(shots, `places-${navigation}-${name === "Notes" ? "notes" : "pull-requests"}.png`) });
         await page.evaluate(() => { document.documentElement.dataset.windowControls = ""; });

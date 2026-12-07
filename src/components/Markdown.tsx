@@ -4,6 +4,8 @@ import { BookOpen, Check, CircleDot, Copy, GitBranch, GitCommitHorizontal, GitMe
 
 import { foldCode, healStreamingMarkdown, mathNestsTooDeep, parseInline, parseMarkdown, type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type MarkdownBlock } from "../../shared/markdown.ts";
 import { parseCachedMarkdown } from "../lib/markdownCache.ts";
+import { splitStreamingMarkdownBlocks } from "../lib/markdownStreamBlocks.ts";
+import "./MarkdownStream.css";
 import { tableToCsv, tableToMarkdown } from "../lib/tableCopy.ts";
 import { classifyExternalLink, isBareUrlLink, linkHasVisibleText, type ExternalLinkKind } from "../lib/linkMeta.ts";
 import { extractMarkdownAlert, type MarkdownAlertKind } from "../lib/markdownAlerts.ts";
@@ -69,6 +71,34 @@ function useKatex(): Katex | null {
   return katex;
 }
 
+const KATEX_CACHE_LIMIT = 512;
+const KATEX_CACHE_CHAR_BUDGET = 2_000_000;
+const katexCache = new Map<string, string>();
+let katexCacheChars = 0;
+
+function renderCachedKatex(katex: Katex, tex: string, displayMode: boolean): string {
+  const key = `${displayMode ? "D" : "I"}:${tex}`;
+  const hit = katexCache.get(key);
+  if (hit !== undefined) {
+    katexCache.delete(key);
+    katexCache.set(key, hit);
+    return hit;
+  }
+  const html = katex.renderToString(tex, { displayMode, strict: "ignore" });
+  const chars = key.length + html.length;
+  if (chars > KATEX_CACHE_CHAR_BUDGET) return html;
+  while (katexCache.size >= KATEX_CACHE_LIMIT || katexCacheChars + chars > KATEX_CACHE_CHAR_BUDGET) {
+    const oldest = katexCache.entries().next();
+    if (oldest.done) break;
+    const [oldKey, oldHtml] = oldest.value;
+    katexCache.delete(oldKey);
+    katexCacheChars -= oldKey.length + oldHtml.length;
+  }
+  katexCache.set(key, html);
+  katexCacheChars += chars;
+  return html;
+}
+
 function MathExpression({ value, displayMode = false, dollar = false, oneLine = false, fallback }: { value: string; displayMode?: boolean; dollar?: boolean; oneLine?: boolean; fallback?: ReactNode }) {
   const katex = useKatex();
   const source = fallback ?? (dollar && displayMode
@@ -81,7 +111,7 @@ function MathExpression({ value, displayMode = false, dollar = false, oneLine = 
     // is what keeps \href and \includegraphics refused. `strict` only governs input LaTeX would
     // not accept: "ignore" draws Korean, Japanese or Chinese text inside an expression, which
     // `strict: true` throws on.
-    const html = katex.renderToString(value, { displayMode, strict: "ignore" });
+    const html = renderCachedKatex(katex, value, displayMode);
     return <span className={displayMode ? "markdown-math-display" : "markdown-math"} dangerouslySetInnerHTML={{ __html: html }} />;
   } catch {
     return source;
@@ -180,29 +210,6 @@ export type MarkdownImageResolver = ((src: string) => Promise<MarkdownImagePrevi
 export const MarkdownImageContext = createContext<MarkdownImageResolver | null>(null);
 export const MarkdownImageOpenContext = createContext<((image: GalleryImage) => void) | null>(null);
 export const MarkdownImageRetryContext = createContext(0);
-/** What a piece that is not text (a list item, code, a quote, a rule, a table, an image) adds to its element. */
-export interface MarkdownPieceProps {
-  style?: CSSProperties;
-  [data: `data-${string}`]: string | undefined;
-}
-
-/**
- * How text and the other pieces are drawn, each given an id unique to its place in the tree (stable
- * while that place is drawn): a streaming answer can draw each new word in its own element and fade
- * the pieces in their turn among the words. Null, the default, draws everything as it is.
- */
-export interface MarkdownDraw {
-  text(text: string, place: string): ReactNode;
-  piece(place: string): MarkdownPieceProps | undefined;
-}
-export const MarkdownTextContext = createContext<MarkdownDraw | null>(null);
-
-/** The props MarkdownTextContext gives the piece drawn by the calling component, or none. */
-function usePiece(): MarkdownPieceProps | undefined {
-  const draw = useContext(MarkdownTextContext);
-  const place = useId();
-  return draw?.piece(place);
-}
 
 export function ReservedImage({ src: address, alt, width, className, slot, slotStyle, fallback, onError, retry = 0, renderImage, size, onDecoded }: {
   src: string | null; alt: string; width?: number; className?: string; slot: boolean; slotStyle?: CSSProperties; fallback?: ReactNode; onError?: () => void; retry?: number;
@@ -320,13 +327,6 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
   const roster = useContext(MachineRosterContext);
-  const draw = useContext(MarkdownTextContext);
-  const place = useId();
-  // a piece among the words: it fades in its turn, after the words before it
-  const fadeIn = (key: string, element: ReactNode): ReactNode => {
-    const props = draw?.piece(`${place}${key}`);
-    return props === undefined ? element : <span key={key} {...props}>{element}</span>;
-  };
   const settingsRef = useSettingsRef();
   const webClick = (href: string) => (event: MouseEvent<HTMLAnchorElement>): void => {
     if (openPullLink(event, href, settingsRef.current.pullRequests)) return;
@@ -345,26 +345,25 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
     const key = `${node.type}-${index}`;
     switch (node.type) {
       case "text": {
-        const words = (value: string, at: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
+        const words = (value: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
           if (typeof piece !== "string") return <span key={p} className="markdown-skill"><BookOpen aria-hidden="true" />{piece.raw}</span>;
-          if (open === null) return draw === null ? piece : <Fragment key={p}>{draw.text(piece, `${place}${key}${at}.${p}`)}</Fragment>;
-          return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part !== "string" ? <FilePathLink key={n} path={part.path} code={false} open={open} />
-            : draw === null ? part : <Fragment key={n}>{draw.text(part, `${place}${key}${at}.${p}.${n}`)}</Fragment>)}</Fragment>;
+          if (open === null) return piece;
+          return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part === "string" ? part : <FilePathLink key={n} path={part.path} code={false} open={open} />)}</Fragment>;
         });
-        return <span key={key}>{images === null ? words(node.value, "") : images.split(node.value).map((piece, i) => typeof piece === "string"
-          ? <Fragment key={i}>{words(piece, `/${i}`)}</Fragment>
+        return <span key={key}>{images === null ? words(node.value) : images.split(node.value).map((piece, i) => typeof piece === "string"
+          ? <Fragment key={i}>{words(piece)}</Fragment>
           : <ImageChip key={i} mention={piece} onOpen={interactive ? images.open : undefined} />)}</span>;
       }
       case "code": {
         const file = fileUriPath(node.value);
-        if (open !== null && file !== null) return fadeIn(key, <FilePathLink key={key} path={file} code open={open} />);
-        if (interactive && /^https?:\/\/\S+$/i.test(node.value)) return fadeIn(key, <ExternalLink kind="link" key={key} className="markdown-code-link" href={node.value} onClick={webClick(node.value)}><code>{node.value}</code></ExternalLink>);
-        if (open === null || !codeIsFilePath(node.value)) return fadeIn(key, <code key={key}>{node.value}</code>);
-        return fadeIn(key, node.value.includes("/") ? <FilePathLink key={key} path={node.value} code open={open} /> : <CodeFileName key={key} name={node.value} open={open} />);
+        if (open !== null && file !== null) return <FilePathLink key={key} path={file} code open={open} />;
+        if (interactive && /^https?:\/\/\S+$/i.test(node.value)) return <ExternalLink kind="link" key={key} className="markdown-code-link" href={node.value} onClick={webClick(node.value)}><code>{node.value}</code></ExternalLink>;
+        if (open === null || !codeIsFilePath(node.value)) return <code key={key}>{node.value}</code>;
+        return node.value.includes("/") ? <FilePathLink key={key} path={node.value} code open={open} /> : <CodeFileName key={key} name={node.value} open={open} />;
       }
-      case "math": return fadeIn(key, <MathExpression key={key} value={node.value} dollar={node.dollar} />);
+      case "math": return <MathExpression key={key} value={node.value} dollar={node.dollar} />;
       case "image": {
-        return <span key={key} {...draw?.piece(`${place}${key}`)}>{imageResolver === null
+        return <span key={key}>{imageResolver === null
           ? <Inline key={key} nodes={node.fallback} interactive={interactive} />
           : <MarkdownImage src={node.src} alt={node.alt} width={node.width} resolve={imageResolver} interactive={interactive} standalone={standalone} fallback={<Inline nodes={node.fallback} interactive={interactive} />} />}</span>;
       }
@@ -406,11 +405,10 @@ function List({ block }: { block: ListBlock }) {
   const tasks = block.items.some((item) => item.checked !== undefined);
   const t = useT();
   const id = useId();
-  const draw = useContext(MarkdownTextContext);
   return (
     <Tag className={tasks ? "markdown-list markdown-task-list" : "markdown-list"} start={block.ordered ? block.start : undefined} style={digits > 1 ? { "--markdown-list-digits": digits } as CSSProperties : undefined}>
       {block.items.map((item, index) => (
-        <li key={index} value={block.ordered ? item.number : undefined} className={item.checked === undefined ? undefined : "markdown-task"} {...draw?.piece(`${id}-${index}`)}>
+        <li key={index} value={block.ordered ? item.number : undefined} className={item.checked === undefined ? undefined : "markdown-task"}>
           {/* a task's box shows its state; the agent's text owns it, so it cannot be ticked here. Drawn,
               not an <input>: a disabled checkbox is greyed by the browser and ignores the accent. It is
               named by the item's text, or, with none (`- [ ]`), as an empty task */}
@@ -453,7 +451,6 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   const [copyFailed, setCopyFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const block = useRef<HTMLDivElement>(null);
-  const fade = usePiece();
   const fold = useMemo(() => foldCode(value), [value]);
   const folded = fold !== null && !expanded;
   const tail = useFindableTail<HTMLSpanElement>(folded, setExpanded);
@@ -482,7 +479,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   const fenceLang = parsedLang || "text";
   const lineCount = value.length === 0 ? 0 : value.replace(/\n$/, "").split("\n").length;
   return (
-    <div className={`markdown-code${wrapped ? " is-wrapped" : ""}`} ref={block} {...fade}>
+    <div className={`markdown-code${wrapped ? " is-wrapped" : ""}`} ref={block}>
       <div className="markdown-code-header">
         <span className="markdown-code-meta">
           <span>{fenceTitle ?? fenceLang}</span>
@@ -514,7 +511,6 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
 }
 
 function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }> }) {
-  const fade = usePiece();
   const t = useT();
   const [copied, setCopied] = useState<"md" | "csv" | null>(null);
   const copy = async (format: "md" | "csv"): Promise<void> => {
@@ -525,7 +521,7 @@ function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }
     window.setTimeout(() => setCopied((current) => current === format ? null : current), 1500);
   };
   return (
-    <div className="markdown-table-card" {...fade}>
+    <div className="markdown-table-card">
       <div className="markdown-table-wrap">
         <table><thead><tr>{block.header.map((cell, cellIndex) => <th key={cellIndex}><Inline nodes={cell} /></th>)}</tr></thead>
           <tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}><Inline nodes={cell} /></td>)}</tr>)}</tbody>
@@ -592,10 +588,9 @@ const ALERT_ICONS: Record<MarkdownAlertKind, typeof Info> = {
 };
 
 function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
-  const fade = usePiece();
   const t = useT();
   const alert = useMemo(() => extractMarkdownAlert(blocks), [blocks]);
-  if (alert === null) return <blockquote {...fade}><Blocks blocks={blocks} /></blockquote>;
+  if (alert === null) return <blockquote><Blocks blocks={blocks} /></blockquote>;
   const Icon = ALERT_ICONS[alert.kind];
   const label = alert.kind === "note" ? t("Note|markdown alert")
     : alert.kind === "tip" ? t("Tip")
@@ -603,7 +598,7 @@ function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
     : alert.kind === "warning" ? t("Warning")
     : t("Caution");
   return (
-    <div role="note" className={`markdown-alert is-${alert.kind}`} data-markdown-alert={alert.kind} {...fade}>
+    <div role="note" className={`markdown-alert is-${alert.kind}`} data-markdown-alert={alert.kind}>
       <p className="markdown-alert-title"><Icon aria-hidden="true" /><span>{label}</span></p>
       {alert.blocks.length > 0 && <Blocks blocks={alert.blocks} />}
     </div>
@@ -612,11 +607,9 @@ function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
 
 function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
   const visualizations = new Map<string, number>();
-  const draw = useContext(MarkdownTextContext);
   const images = useContext(InlineImagesContext);
   // a block naming a user message's image shows it as its chip in a code block, whatever its language
   const namesImage = (value: string): boolean => images !== null && images.split(value).some((piece) => typeof piece !== "string");
-  const place = useId();
   return <>{blocks.map((block, index): ReactNode => {
     const key = `${block.type}-${index}`;
     switch (block.type) {
@@ -645,29 +638,97 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
       }
       case "math": return namesImage(block.value) ? <CodeBlock key={key} language="math" value={block.value} />
         : <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
-      case "hr": return <hr key={key} {...draw?.piece(`${place}${key}`)} />;
+      case "hr": return <hr key={key} />;
       case "table": return <TableBlock key={key} block={block} />;
     }
   })}</>;
 }
 
-/** `streaming`: the text is a reply still arriving, its last line drawn as it will read once whole (healStreamingMarkdown). */
-export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false }: {
+/**
+ * Memoized block slice for streaming replies: settled prefix blocks use `parseCachedMarkdown` so
+ * they never re-parse or remount while the trailing active block streams with `healStreamingMarkdown`.
+ * Using one component type keyed by block index keeps each block's DOM node intact when it promotes
+ * from active to settled, preserving text selection and avoiding a duplicate fade-in.
+ */
+const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
+  source,
+  html,
+  visualizations,
+  active = false,
+}: {
+  source: string;
+  html: boolean;
+  visualizations: boolean;
+  active?: boolean;
+}) {
+  const blocks = useMemo(
+    () => (active
+      ? parseMarkdown(healStreamingMarkdown(source), 0, html, visualizations)
+      : parseCachedMarkdown(source, html, visualizations)),
+    [source, html, visualizations, active],
+  );
+  return <Blocks blocks={blocks} />;
+});
+
+/**
+ * `streaming`: the text is a reply still arriving, its last line drawn as it will read once whole
+ * (healStreamingMarkdown), and each block fades in as it is first drawn (MarkdownStream.css).
+ * `seen`: the reader has already seen the text this mounts with (a chat opened mid-reply, a row the
+ * list draws again), so those blocks stay still and only what streams in after them fades.
+ */
+export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false }: {
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
-  visualizations?: boolean; streaming?: boolean;
+  visualizations?: boolean; streaming?: boolean; seen?: boolean;
 }) {
   const images = useContext(InlineImagesContext);
   const held = images !== null && images.text === children ? images : null;
-  const blocks = useMemo(() => held === null
-    ? (streaming
-      ? parseMarkdown(healStreamingMarkdown(children), 0, html, visualizations)
-      : parseCachedMarkdown(children, html, visualizations))
-    : imagesOutOfCode(streaming ? parseMarkdown(held.source, 0, html, visualizations) : parseCachedMarkdown(held.source, html, visualizations), held), [children, held, html, visualizations, streaming]);
+  const seenText = useRef(seen ? children : null);
+  if (seenText.current !== null && seenText.current !== children) seenText.current = null;
+
+  // Once a mounted instance renders via block-splitting while streaming, keep that tree shape
+  // when streaming finishes so settled text nodes never unmount and drop an active selection.
+  const keepSplitTree = useRef(false);
+  // Render each snapshot or socket update in its own commit. A timer revealing more words later
+  // grows the row outside the transcript's layout pass and can paint new text below the fold.
+  const splitBlocks = useMemo(
+    () => ((streaming || keepSplitTree.current) && held === null ? splitStreamingMarkdownBlocks(children) : null),
+    [streaming, held, children],
+  );
+  const useIncremental = (streaming || keepSplitTree.current) && held === null && splitBlocks !== null && splitBlocks.length >= 1;
+  if (streaming && useIncremental) keepSplitTree.current = true;
+  const blocks = useMemo(() => {
+    if (useIncremental) return null;
+    return held === null
+      ? (streaming
+        ? parseMarkdown(healStreamingMarkdown(children), 0, html, visualizations)
+        : parseCachedMarkdown(children, html, visualizations))
+      : imagesOutOfCode(streaming ? parseMarkdown(held.source, 0, html, visualizations) : parseCachedMarkdown(held.source, html, visualizations), held);
+  }, [useIncremental, children, held, html, visualizations, streaming]);
   // always a provider, which passes on the names around it when it has none of its own: the pane's skill names
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot
   const around = useContext(SkillMatcherContext);
-  return <SkillMatcherContext.Provider value={skills ?? around}><ParsedMarkdown blocks={blocks} className={className} /></SkillMatcherContext.Provider>;
+  const animateStreaming = streaming && seenText.current === null;
+  const wrapperClass = className === undefined ? "markdown" : `markdown ${className}`;
+  return (
+    <SkillMatcherContext.Provider value={skills ?? around}>
+      <div className={wrapperClass} data-streaming={animateStreaming ? "true" : undefined}>
+        {useIncremental ? (
+          splitBlocks.map((blockSource, index) => (
+            <SettledMarkdownBlock
+              key={index}
+              source={blockSource}
+              html={html}
+              visualizations={visualizations}
+              active={streaming && index === splitBlocks.length - 1}
+            />
+          ))
+        ) : (
+          <Blocks blocks={blocks!} />
+        )}
+      </div>
+    </SkillMatcherContext.Provider>
+  );
 });
 
 /**

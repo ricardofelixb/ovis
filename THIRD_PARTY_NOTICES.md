@@ -112,6 +112,17 @@ the reading of a tool result's JSON envelope and `tool denied:` / `tool failed:`
 Copyright (c) 2026 Altan Sarisin. The MIT license text below applies. The session binding in
 `server/muse-store.ts` is Ovis's own.
 
+## GOAT FleetGraph orbit layout and spring drag
+
+`src/lib/relayOrbitLayout.ts` and `src/components/RelayOrbitDialog.tsx` adapt the radial orbit
+geometry, compact overflow folding, and rubber-band / damped-spring drag motion from
+[`goat-si/goat`](https://github.com/goat-si/goat):
+`packages/v1/client-runtime/src/state/fleetLayout.ts`, and `fleetDrag.ts` and `FleetGraph.tsx` in
+`apps/web/src/v1/components/fleet/`, at revision `26e4d7a807fbd7121b3104fcfeda25277dd809aa`, under
+MIT, Copyright (c) 2026 goat-si contributors. The MIT license text below applies. Ovis's
+hub-and-spoke connection model, presence/route mapping, accessibility controls, and theme styling
+are Ovis's own.
+
 ## Ovis for the desktop
 
 The desktop app (`app/electron`) ships these programs unmodified, downloaded at build time from
@@ -2100,7 +2111,7 @@ that share it.
 | d3-path, for d3-sankey | https://github.com/d3/d3-path | 1.0.9 | BSD 3-Clause |
 | marked | https://github.com/markedjs/marked | 16.4.2 | MIT, with the BSD-style license of John Gruber's Markdown |
 | chevrotain, @chevrotain/gast, @chevrotain/regexp-to-ast, @chevrotain/utils | https://github.com/Chevrotain/chevrotain | 13.2.0 | Apache 2.0 |
-| DOMPurify | https://github.com/cure53/DOMPurify | 3.4.17 | Apache 2.0 or MPL 2.0 |
+| DOMPurify | https://github.com/cure53/DOMPurify | 3.5.1 | Apache 2.0 or MPL 2.0 |
 | `web-worker`, inside elkjs | - | - | Apache 2.0 |
 | singular value decomposition from JamaJS, inside layout-base 2.0.1 | https://github.com/dragonfly-ai/JamaJS | - | Apache 2.0 |
 

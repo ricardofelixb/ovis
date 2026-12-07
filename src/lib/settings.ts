@@ -60,6 +60,8 @@ function legacyDictationLanguage(language: DictationLanguage): TelemetrySettings
 }
 
 export type DefaultView = "auto" | "chat" | "terminal";
+export const WORKING_STYLES = ["wool", "spark", "minimal", "dot"] as const;
+export type WorkingStyle = (typeof WORKING_STYLES)[number];
 export interface FileFontBase { size: number; chat: number; ui: number }
 import { sanitizeShortcutOverrides, type ShortcutOverrides } from "./shortcutBindings.ts";
 import type { StatusIndicators } from "./status.ts";
@@ -79,6 +81,16 @@ export type SidebarLists = "all" | "workspaces" | "agents";
  */
 export function shownSidebarLists(settings: Pick<Settings, "sidebarListSwitch" | "sidebarLists" | "sidebarAgentTree" | "sidebarHideAgentsList">): SidebarLists | null {
   return settings.sidebarListSwitch && !(settings.sidebarAgentTree && settings.sidebarHideAgentsList) ? settings.sidebarLists : null;
+}
+
+/**
+ * Whether the workspaces list shows child rows (agents and sibling shells) under each workspace
+ * that has agents: Settings → Appearance → Agents under workspaces, or the sidebar switch's
+ * Workspaces view, except while the switch hides the workspaces list under Agents.
+ */
+export function showsWorkspaceTree(settings: Pick<Settings, "sidebarListSwitch" | "sidebarLists" | "sidebarAgentTree" | "sidebarHideAgentsList">): boolean {
+  const lists = shownSidebarLists(settings);
+  return lists !== "agents" && (settings.sidebarAgentTree || lists === "workspaces");
 }
 
 export interface Settings extends ForkSettings {
@@ -128,6 +140,8 @@ export interface Settings extends ForkSettings {
   agentGroupNames: string[];
   agentGroupOf: Record<string, string>;
   statusIndicators: StatusIndicators;
+  /** Settings -> Appearance -> More -> Chat -> Working indicator: how a running turn animates in Chat (data-working-style on <html>) */
+  workingStyle: WorkingStyle;
   palette: Palette;
   paletteLight: Palette;
   paletteDark: Palette;
@@ -196,6 +210,7 @@ export interface Settings extends ForkSettings {
   autoTabNames: boolean;
   composerArtifacts: boolean;
   composerPasteSend: boolean;
+  composerAttachLongPaste: boolean;
   /** the Side conversations chip in an OMP pane's composer, listing what was asked and answered with `/btw`; off until
    *  chosen, so the composer's row stays minimal */
   composerBtw: boolean;
@@ -275,9 +290,9 @@ type TelemetrySourceSettings = Omit<Settings, keyof ForkSettings |
   | "quickReplies" | "agentLocks" | "lockedAgents" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "builtInBrowser" | "browserBlockedSites" | "claudeLaunchMode" | "codexLaunchMode"
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort" | "agentBrowserTools" | "agentBrowser"
   | "agentHarnessTool" | "piApprovals" | "agentPermissions" | "agentModels"
-  | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "memoryNotes" | "composerArtifacts" | "composerPasteSend" | "composerBtw" | "terminalMirrorWrap" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
+  | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "memoryNotes" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
   | "expandThinking" | "foldWork" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "terminalImages" | "terminalAttachButton"
-  | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "chatKeyRow" | "terminalDoubleTapPaste" | "keyBarHaptics" | "terminalSecretField" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs">;
+  | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "chatKeyRow" | "terminalDoubleTapPaste" | "keyBarHaptics" | "terminalSecretField" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs" | "workingStyle">;
 
 function differsFromDefault(value: unknown, defaultValue: unknown): boolean {
   return JSON.stringify(value) !== JSON.stringify(defaultValue);
@@ -372,6 +387,7 @@ export const SETTING_SCOPE = {
   // the theme of the machine this browser runs on: a phone never has one
   composerArtifacts: "device",
   composerPasteSend: "device",
+  composerAttachLongPaste: "device",
   composerBtw: "device",
   sidebarFilter: "device",
   sidebarContext: "device",
@@ -383,7 +399,7 @@ export const SETTING_SCOPE = {
   pcLoad: "device",
   agentGroups: "device", agentGroupSort: "device",
   keepScreenOn: "device", alertsOn: "device", alertInput: "device", alertDone: "device", alertSound: "device",
-  paletteLight: "device", paletteDark: "device", statusIndicators: "device",
+  paletteLight: "device", paletteDark: "device", statusIndicators: "device", workingStyle: "device",
   voiceInput: "device", voiceLanguage: "device", voiceEngine: "device", voicePolishChat: "device", voicePolishTerminal: "device",
   wrapCode: "device", editTextFiles: "device", reopenFileOnReturn: "device", diffStyle: "device", fileOpen: "device", filesPanel: "device", webLinks: "device", reuseExternalLinkTab: "device",
   claudeLaunchMode: "shared", codexLaunchMode: "shared",
@@ -437,6 +453,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agentGroupNames: [],
   agentGroupOf: {},
   statusIndicators: "classic",
+  workingStyle: "wool",
   palette: DEFAULT_THEME,
   paletteLight: DEFAULT_THEME,
   paletteDark: DEFAULT_THEME,
@@ -475,6 +492,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoTabNames: true,
   composerArtifacts: false,
   composerPasteSend: false,
+  composerAttachLongPaste: true,
   composerBtw: false,
   suggestionChip: false,
   showThinking: false,
@@ -665,6 +683,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     agentGroupOf: sanitizeGroupOf(record["agentGroupOf"]),
     phoneTabs: record["phoneTabs"] === "row" || record["phoneTabs"] === "header" ? record["phoneTabs"] : DEFAULT_SETTINGS.phoneTabs,
     statusIndicators: record["statusIndicators"] === "classic" || record["statusIndicators"] === "dots" || record["statusIndicators"] === "symbols" ? record["statusIndicators"] : DEFAULT_SETTINGS.statusIndicators,
+    workingStyle: WORKING_STYLES.includes(record["workingStyle"] as WorkingStyle) ? record["workingStyle"] as WorkingStyle : DEFAULT_SETTINGS.workingStyle,
     darkTheme,
     lightTheme,
     customThemes: sanitizeCustomThemes(record["customThemes"]),
@@ -709,6 +728,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     autoTabNames: typeof record["autoTabNames"] === "boolean" ? record["autoTabNames"] : DEFAULT_SETTINGS.autoTabNames,
     composerArtifacts: typeof record["composerArtifacts"] === "boolean" ? record["composerArtifacts"] : DEFAULT_SETTINGS.composerArtifacts,
     composerPasteSend: typeof record["composerPasteSend"] === "boolean" ? record["composerPasteSend"] : DEFAULT_SETTINGS.composerPasteSend,
+    composerAttachLongPaste: typeof record["composerAttachLongPaste"] === "boolean" ? record["composerAttachLongPaste"] : DEFAULT_SETTINGS.composerAttachLongPaste,
     composerBtw: typeof record["composerBtw"] === "boolean" ? record["composerBtw"] : DEFAULT_SETTINGS.composerBtw,
     suggestionChip: typeof record["suggestionChip"] === "boolean" ? record["suggestionChip"] : DEFAULT_SETTINGS.suggestionChip,
     showThinking: typeof record["showThinking"] === "boolean" ? record["showThinking"] : DEFAULT_SETTINGS.showThinking,
@@ -779,6 +799,7 @@ export const PC_LOAD_STORAGE_KEY = "ovis:pc-load";
 export const AGENT_GROUPS_STORAGE_KEY = "ovis:agent-groups";
 export const AGENT_GROUP_SORT_STORAGE_KEY = "ovis:agent-group-sort";
 export const PHONE_TABS_STORAGE_KEY = "ovis:phone-tabs";
+export const WORKING_STYLE_STORAGE_KEY = "ovis:working-style";
 /** Settings → Voice input → Speech recognition, in a key of its own: an older tab's whole-record save would put it back on Auto. */
 export const VOICE_ENGINE_STORAGE_KEY = "ovis:voice-engine";
 /** An old tab can mirror a supported choice, but cannot erase the locale this version picked. */
@@ -813,6 +834,7 @@ export const TERMINAL_SECRET_FIELD_STORAGE_KEY = "ovis:terminal-password-field";
 export const REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY = "ovis:reuse-external-link-tab";
 export const FILES_PANEL_STORAGE_KEY = "ovis:files-panel";
 export const COMPOSER_PASTE_SEND_STORAGE_KEY = "ovis:composer-paste-send";
+const COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY = "ovis:composer-attach-long-paste";
 export const COMPOSER_BTW_STORAGE_KEY = "ovis:composer-btw";
 export const SIDEBAR_CONTEXT_STORAGE_KEY = "ovis:sidebar-context";
 export const FOLD_HELPERS_STORAGE_KEY = "ovis:fold-helpers";
@@ -927,6 +949,7 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["markdownStyle", MARKDOWN_STYLE_STORAGE_KEY],
   ["voiceEngine", VOICE_ENGINE_STORAGE_KEY],
   ["phoneTabs", PHONE_TABS_STORAGE_KEY],
+  ["workingStyle", WORKING_STYLE_STORAGE_KEY],
   ["uiFontFamily", UI_FONT_STORAGE_KEY],
   ["terminalMirrorWrap", MIRROR_WRAP_STORAGE_KEY],
   ["sidebarFilter", SIDEBAR_FILTER_STORAGE_KEY],
@@ -940,6 +963,7 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["reuseExternalLinkTab", REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY],
   ["filesPanel", FILES_PANEL_STORAGE_KEY],
   ["composerPasteSend", COMPOSER_PASTE_SEND_STORAGE_KEY],
+  ["composerAttachLongPaste", COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY],
   ["composerBtw", COMPOSER_BTW_STORAGE_KEY],
   ["sidebarContext", SIDEBAR_CONTEXT_STORAGE_KEY],
   ["foldHelpers", FOLD_HELPERS_STORAGE_KEY],
@@ -989,11 +1013,12 @@ export function loadSettings(): Settings {
     return read();
   };
   const voiceLanguage = readStorageJson(VOICE_LANGUAGE_STORAGE_KEY);
-  const { agentGroups, agentGroupSort, phoneTabs, keyBarCustomStyle, voiceEngine, sidebarLists } = sanitizeSettings({
+  const { agentGroups, agentGroupSort, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists } = sanitizeSettings({
     agentGroups: readStorageJson(AGENT_GROUPS_STORAGE_KEY),
     sidebarLists: readStorageJson(SIDEBAR_LISTS_STORAGE_KEY),
     agentGroupSort: readStorageJson(AGENT_GROUP_SORT_STORAGE_KEY),
     phoneTabs: readStorageJson(PHONE_TABS_STORAGE_KEY),
+    workingStyle: readStorageJson(WORKING_STYLE_STORAGE_KEY),
     keyBarCustomStyle: readStorageJson(KEY_BAR_CUSTOM_STYLE_STORAGE_KEY),
     voiceEngine: readStorageJson(VOICE_ENGINE_STORAGE_KEY),
   });
@@ -1007,6 +1032,7 @@ export function loadSettings(): Settings {
     sidebarFilter: readBool(SIDEBAR_FILTER_STORAGE_KEY, merged.sidebarFilter),
     pcLoad: readChosen(PC_LOAD_STORAGE_KEY),
     phoneTabs: device(PHONE_TABS_STORAGE_KEY, merged.phoneTabs, () => phoneTabs),
+    workingStyle,
     voiceEngine: device(VOICE_ENGINE_STORAGE_KEY, merged.voiceEngine, () => voiceEngine),
     voiceLanguage: isDictationLanguage(voiceLanguage) ? voiceLanguage : merged.voiceLanguage,
     agentGroups: device(AGENT_GROUPS_STORAGE_KEY, merged.agentGroups, () => agentGroups),
@@ -1019,6 +1045,7 @@ export function loadSettings(): Settings {
     reuseExternalLinkTab: readBool(REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY, merged.reuseExternalLinkTab),
     filesPanel: readBool(FILES_PANEL_STORAGE_KEY, merged.filesPanel),
     composerPasteSend: readBool(COMPOSER_PASTE_SEND_STORAGE_KEY, merged.composerPasteSend),
+    composerAttachLongPaste: readBool(COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY, DEFAULT_SETTINGS.composerAttachLongPaste),
     composerBtw: readBool(COMPOSER_BTW_STORAGE_KEY, DEFAULT_SETTINGS.composerBtw),
     sidebarContext: readBool(SIDEBAR_CONTEXT_STORAGE_KEY, DEFAULT_SETTINGS.sidebarContext),
     foldHelpers: readBool(FOLD_HELPERS_STORAGE_KEY, DEFAULT_SETTINGS.foldHelpers),
@@ -1131,6 +1158,7 @@ export function applyToDocument(settings: Settings, entry: DrawnTheme, language:
   root.dataset["chatWidth"] = settings.chatWidth;
   root.dataset["marks"] = settings.agentMarks;
   root.dataset["markdownStyle"] = settings.markdownStyle;
+  root.dataset["workingStyle"] = settings.workingStyle;
   const uiPx = uiFontSize(settings);
   root.style.setProperty("--ui-scale", String(fontScale(uiPx, BODY_FONT[settings.density])));
   root.style.setProperty("--chat-scale", String(fontScale(chatFontSize(settings), uiPx)));
@@ -1183,18 +1211,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent): void => {
-      if (event.storageArea !== window.localStorage || (event.key !== SETTINGS_STORAGE_KEY && event.key !== ENTER_SENDS_STORAGE_KEY && event.key !== VOICE_ENGINE_STORAGE_KEY && event.key !== VOICE_LANGUAGE_STORAGE_KEY && event.key !== PHONE_TABS_STORAGE_KEY && event.key !== TERMINAL_SECRET_FIELD_STORAGE_KEY && event.key !== KEY_BAR_STORAGE_KEY && event.key !== KEY_BAR_OWN_STORAGE_KEY && event.key !== KEY_BAR_REVISION_STORAGE_KEY && event.key !== KEY_BAR_CUSTOM_STYLE_STORAGE_KEY && event.key !== SIDEBAR_LISTS_STORAGE_KEY && event.key !== SIDEBAR_LIST_SWITCH_STORAGE_KEY && event.key !== null)) return;
+      if (event.storageArea !== window.localStorage || (event.key !== SETTINGS_STORAGE_KEY && event.key !== ENTER_SENDS_STORAGE_KEY && event.key !== VOICE_ENGINE_STORAGE_KEY && event.key !== VOICE_LANGUAGE_STORAGE_KEY && event.key !== PHONE_TABS_STORAGE_KEY && event.key !== WORKING_STYLE_STORAGE_KEY && event.key !== TERMINAL_SECRET_FIELD_STORAGE_KEY && event.key !== KEY_BAR_STORAGE_KEY && event.key !== KEY_BAR_OWN_STORAGE_KEY && event.key !== KEY_BAR_REVISION_STORAGE_KEY && event.key !== KEY_BAR_CUSTOM_STYLE_STORAGE_KEY && event.key !== SIDEBAR_LISTS_STORAGE_KEY && event.key !== SIDEBAR_LIST_SWITCH_STORAGE_KEY && event.key !== COMPOSER_ATTACH_LONG_PASTE_STORAGE_KEY && event.key !== null)) return;
       // the recognition another tab chose: audio must not keep going where this tab last sent it; the phone's tab
       // placement is the device's, so a tab still open moves its row with the one that changed it; so does where a
       // password is typed. The key bar is the device's as well: a tab still open draws the bar another tab
       // arranged, in the style it chose, and an edit made here is never made on a bar that tab has since changed; the
       // sidebar switch and its lists too, so a tab still open never keeps a choice it would not open with
       const loaded = loadSettings();
-      const { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, terminalSecretField, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch } = loaded;
+      const { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, workingStyle, terminalSecretField, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, composerAttachLongPaste } = loaded;
       // the arrays this tab holds stay the same ones while their keys are the same: an unrelated save redraws no bar
       const bar = <K extends "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys">(key: K): Settings[K] =>
         JSON.stringify(loaded[key]) === JSON.stringify(held.current[key]) ? held.current[key] : loaded[key];
-      const taken = { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, terminalSecretField, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, keyBarItems: bar("keyBarItems"), keyBarCustomItems: bar("keyBarCustomItems"), keyBarOwnKeys: bar("keyBarOwnKeys") };
+      const taken = { shortcutOverrides, enterSends, voiceEngine, voiceLanguage, phoneTabs, workingStyle, terminalSecretField, keyBarCustomStyle, keyBarRevision, sidebarLists, sidebarListSwitch, composerAttachLongPaste, keyBarItems: bar("keyBarItems"), keyBarCustomItems: bar("keyBarCustomItems"), keyBarOwnKeys: bar("keyBarOwnKeys") };
       stored.current = { ...stored.current, ...taken };
       advance({ ...held.current, ...taken });
     };

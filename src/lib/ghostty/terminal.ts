@@ -150,7 +150,7 @@ export class GhosttyTerminal {
   private readonly onScrollEmitter = new Emitter<number>();
   private readonly onWriteParsedEmitter = new Emitter<void>();
   private readonly onSelectionChangeEmitter = new Emitter<void>();
-  private readonly onUserInputEmitter = new Emitter<void>();
+  private readonly onUserInputEmitter = new Emitter<boolean>();
   readonly onData = this.onDataEmitter.event;
   readonly onBinary = this.onBinaryEmitter.event;
   readonly onKey = this.onKeyEmitter.event;
@@ -338,6 +338,7 @@ export class GhosttyTerminal {
     }
     const prevFromBottom = this.fromBottom;
     const rowChanged = nextFromBottom !== prevFromBottom;
+    if (rowChanged) this.endRedrawHold();
     this.fromBottom = nextFromBottom;
     this.subRow = nextSub;
     let viewportY = 0;
@@ -428,7 +429,7 @@ export class GhosttyTerminal {
       scrollLines: (amount) => this.scrollLines(amount),
       mouseReporting: () => this.modes.mouseTrackingMode !== "none",
       wordSeparator: () => this.options.wordSeparator,
-      onUserInput: (listener) => this.onUserInputEmitter.event(listener).dispose,
+      onUserInput: (listener) => this.onUserInputEmitter.event(() => listener()).dispose,
       focusedLink: () => this.linkifier?.focusedLink(),
     });
     this.selection = selection;
@@ -474,7 +475,7 @@ export class GhosttyTerminal {
       input.onData((data) => this.onDataEmitter.fire(data)).dispose,
       input.onBinary((data) => this.onBinaryEmitter.fire(data)).dispose,
       input.onKey((event) => this.onKeyEmitter.fire(event)).dispose,
-      input.onUserInput(() => { this.noteTyping(); this.onUserInputEmitter.fire(); }).dispose,
+      input.onUserInput((mouse) => { this.noteTyping(!mouse); this.onUserInputEmitter.fire(mouse); }).dispose,
     );
 
     const linkifier = createLinkifier({
@@ -579,7 +580,9 @@ export class GhosttyTerminal {
    * later, so a viewer would see a nearly empty frame. For a second, each burst of output opens a hold, as a synchronized
    * update holds, until output has been quiet for a frame on a screen not erased, at most REDRAW_HOLD_MS: herdr's own
    * repaint of the old screen comes first and goes quiet before the program erases. A resize another viewer sent holds
-   * nothing here.
+   * nothing here. Output that keeps coming up to the cap is a stream, not a redraw, and a key typed or a scroll wants its
+   * frame now (a mouse report the program reads does not): either ends the hold and the second, so a streaming agent is
+   * never held more than once per resize.
    */
   resizeSent(): void {
     this.redrawArmed = performance.now() + SYNC_HOLD_MS;
@@ -595,7 +598,12 @@ export class GhosttyTerminal {
     }
     if (this.redrawTimer !== null) clearTimeout(this.redrawTimer);
     this.redrawTimer = null;
-    if (now >= this.redrawEnds) { this.redrawEnds = 0; return false; }
+    if (now >= this.redrawEnds) {
+      // reopened by the next burst, the cap's frame would be swallowed by draw()'s gate for the rest of the second
+      this.redrawEnds = 0;
+      this.redrawArmed = 0;
+      return false;
+    }
     this.redrawTimer = setTimeout(() => this.redrawQuiet(), REDRAW_QUIET_MS);
     return true;
   }
@@ -605,6 +613,17 @@ export class GhosttyTerminal {
     const left = this.redrawEnds - performance.now();
     this.redrawTimer = left > 0 && this.filledRows() * 4 < this.redrawRows ? setTimeout(() => this.redrawQuiet(), left) : null;
     if (this.redrawTimer !== null) return;
+    if (left <= 0) this.redrawArmed = 0;
+    this.redrawEnds = 0;
+    if (!this.syncOutputMode()) this.schedule(true);
+  }
+
+  /** the user typed or scrolled: an open redraw's hold is drawn now, and the rest of its second opens none */
+  private endRedrawHold(): void {
+    this.redrawArmed = 0;
+    if (this.redrawTimer !== null) clearTimeout(this.redrawTimer);
+    this.redrawTimer = null;
+    if (this.redrawEnds === 0) return;
     this.redrawEnds = 0;
     if (!this.syncOutputMode()) this.schedule(true);
   }
@@ -955,6 +974,7 @@ export class GhosttyTerminal {
 
   scrollLines(amount: number): void {
     if (!this.vt || this.vt.alternate()) return;
+    this.endRedrawHold();
     const max = Math.min(this.vt.history().scrollback, this.vt.scrollback);
     this.moveView(Math.max(0, Math.min(max, this.fromBottom - amount)));
   }
@@ -968,6 +988,7 @@ export class GhosttyTerminal {
     if (!this.vt || this.vt.alternate() || !(pixels !== 0) || !Number.isFinite(pixels)) return;
     const cellH = this.dims?.cell.height ?? 0;
     if (!(cellH > 0)) return;
+    this.endRedrawHold();
     this.glideLeft += pixels;
     if (this.cancelGlide === null && Math.abs(this.glideLeft) <= GLIDE_PAST_ROWS * cellH) {
       this.stepPixels(this.glideLeft);
@@ -1051,7 +1072,10 @@ export class GhosttyTerminal {
   }
 
   scrollPages(pages: number): void { this.scrollLines(pages * (this.rows - 1)); }
-  scrollToBottom(): void { this.moveView(0); }
+  scrollToBottom(): void {
+    if (this.fromBottom > 0 || this.subRow > 0) this.endRedrawHold();
+    this.moveView(0);
+  }
   scrollToTop(): void { this.scrollLines(-Infinity); }
 
   refresh(_start = 0, _end = this.rows - 1): void { this.schedule(); }
@@ -1103,8 +1127,12 @@ export class GhosttyTerminal {
     });
   }
 
-  /** the user typed, here or in a field that sends to this terminal: what the program answers is drawn at once */
-  noteTyping(): void {
+  /**
+   * the user typed, here or in a field that sends to this terminal: what the program answers is drawn at once. A mouse
+   * report (`typed` false) is paced the same, but leaves a redraw's hold open: a click is how a viewer takes the pane back.
+   */
+  noteTyping(typed = true): void {
+    if (typed) this.endRedrawHold();
     this.pace.typed();
     // inside a synchronized update the waiting frame stays: its end asks for the frame (held)
     if (this.paced && !this.syncOutputMode()) this.schedule();
@@ -1235,8 +1263,8 @@ export class GhosttyTerminal {
     element.style.display = "block";
   }
 
-  /** fired right before onData for what someone typed, pasted or pressed, never for an answer to the program */
-  onUserInput(listener: () => void): Disposable { return this.onUserInputEmitter.event(listener); }
+  /** fired right before onData for what someone typed, pasted or pressed (`mouse` true for mouse reports), never for an answer to the program */
+  onUserInput(listener: (mouse: boolean) => void): Disposable { return this.onUserInputEmitter.event(listener); }
   /** the cursor's shape as drawn now, or null while it is hidden or the view is off the bottom (the fold draws it) */
   cursorShape(): "block" | "bar" | "underline" | null {
     if (!this.vt || this.fromBottom > 0) return null;

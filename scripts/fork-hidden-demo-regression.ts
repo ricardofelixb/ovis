@@ -40,7 +40,7 @@ await withDemoBrowser({ tempPrefix: "ovis-fork-hidden-" }, async ({ baseUrl, new
     await heading.click();
     assert.equal(await toggle.isVisible(), false, "folding Agents folds its hidden count too");
     await heading.click();
-    const hidden = section.getByRole("button", { name: /Personal assistant/ });
+    const hidden = section.getByRole("button", { name: /^Personal assistant\b/ });
     assert.equal(await hidden.count(), 0);
     await toggle.click();
     assert.equal(await toggle.getAttribute("aria-expanded"), "true");
@@ -79,8 +79,8 @@ await withDemoBrowser({ tempPrefix: "ovis-fork-hidden-" }, async ({ baseUrl, new
       const before = await office.boundingBox();
       if (evidence) await page.locator(".sidebar").screenshot({ path: `${evidence}/${label}-hidden.png` });
       await toggle.click();
-      await hidden.getByRole("button", { name: /Personal assistant/ }).waitFor();
-      assert.notEqual(await fill(), clear);
+      await hidden.getByRole("button", { name: /^Personal assistant\b/ }).waitFor();
+      assert.equal(await fill(), clear, `${label}: the hidden rows also leave the office floor visible when expanded`);
       assert.deepEqual(await office.boundingBox(), before, `${label}: expanding the list doesn't move the floor`);
       if (evidence) await page.locator(".sidebar").screenshot({ path: `${evidence}/${label}-expanded.png` });
       await toggle.click();

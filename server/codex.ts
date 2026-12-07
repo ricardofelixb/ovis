@@ -21,12 +21,14 @@ import { kiroCodexProcess, kiroNested, kiroWrapper } from "./kiro-terminal.ts";
 import { resolveAgent } from "./pane-context.ts";
 import { FOOTER } from "./codex-steering.ts";
 import { codexStartScreenUnused } from "./start-screen.ts";
-import { servedConversations } from "./approvals/codex.ts";
+import { launchFolder, servedConversations } from "./approvals/codex.ts";
 import { codexAppServerSocket, type CodexConversationMode, isCodexExecutable, optionValue } from "./codex-executable.ts";
 import { tmuxCodexProcess, tmuxWrapper } from "./tmux-terminal.ts";
 import { codexUnixPeer } from "./codex-unix-peer.ts";
 import { descriptorTargets, sameDescriptors, socketInodes } from "./unix-peer.ts";
 import { windowsHeldFile } from "./windows-held-file.ts";
+import { recentProcessTable } from "./gjc-runtime.ts";
+import { descendantProcesses, type ProcessRow } from "./windows-processes.ts";
 
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue => value !== null && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
@@ -1060,7 +1062,11 @@ function codexScreenParts(screen: string): { prompt: boolean; tool?: true; text:
     const prompt = /^(?:[\u203a\u00bb]|\s*\u21b3(?:\s|$))/.test(line);
     // "You ran": a shell command the user ran from the composer, as Codex 0.163 titles it. An answer that
     // starts with one of these words is taken for a call too: telling them apart could show another's chat
-    const tool = !prompt && (/^\s+\u2514(?:\s|$)/.test(line) || CODEX_TOOL_CALL.test(line));
+    // Codex 0.174 folds the calls below commentary into one indented row behind a disclosure arrow ("\u25b8", "\u25be" when
+    // opened, "\u2315" when the last call searched): "4 tool calls \u00b7 Ran x", "Ran 5 commands", or one call's own label
+    // ("Running x", "Edited a.ts", an MCP tool's name), four spaces in where an answer wraps at two. That row and the
+    // rows it wraps onto belong to the tool.
+    const tool = !prompt && (/^\s+\u2514(?:\s|$)/.test(line) || /^ {4,}[\u25b8\u25be\u2315] \S/.test(line) || CODEX_TOOL_CALL.test(line));
     if (prompt || tool) parts.push({ prompt, ...(tool ? { tool } : {}), text: line });
     else if (last !== undefined && (last.prompt || last.tool) && /^(?:\s|$)/.test(line)) last.text += `\n${line}`;
     else if (last !== undefined && !last.prompt && !last.tool) last.text += `\n${line}`;
@@ -2749,11 +2755,31 @@ function theirs(rollouts: string[], paneId: string, claimed: ReadonlySet<string>
   return rollouts.filter((rollout) => !elsewhere.has(rollout) && !claimed.has(rollout));
 }
 
+/**
+ * On Windows, herdr names only the shell (`pwsh.exe`) in `foreground_processes`, so Codex
+ * started inside a shell is resolved from that shell's descendants in the process table.
+ */
+export async function windowsShellCodex(
+  shellPid: number,
+  table: () => Promise<ProcessRow[]> = recentProcessTable,
+): Promise<{ pid: number; argv: string[] }[] | null> {
+  const rows = await table();
+  if (rows.length === 0) return null;
+  return descendantProcesses(rows, shellPid).filter(
+    (entry) => Number.isSafeInteger(entry.pid) && entry.pid > 1 && isCodexExecutable(entry.argv),
+  );
+}
+
 export async function paneCodexProcess(paneId: string, known?: ProcessInfo | null): Promise<{ pid: number; argv?: string[] } | null> {
   return (await codexProcessesOf(paneId, known)).list[0] ?? null;
 }
 
-async function codexProcessesOf(paneId: string, known?: ProcessInfo | null): Promise<{ list: { pid: number; argv?: string[]; argvState?: CodexConversationMode }[]; key: string }> {
+export async function codexProcessesOf(
+  paneId: string,
+  known?: ProcessInfo | null,
+  platform = process.platform,
+  table: () => Promise<ProcessRow[]> = recentProcessTable,
+): Promise<{ list: { pid: number; argv?: string[]; argvState?: CodexConversationMode }[]; key: string }> {
   const processInfo = known !== undefined ? known ?? undefined : await paneProcessInfo(paneId);
   if (tmuxWrapper(processInfo)) {
     const attached = await tmuxCodexProcess(processInfo);
@@ -2763,7 +2789,7 @@ async function codexProcessesOf(paneId: string, known?: ProcessInfo | null): Pro
   // (the cast is the inline result type herdrRpc was given before the typed seam)
   const list = ((processInfo?.foreground_processes ?? []) as { pid: number; argv?: string[] }[])
     .map((foreground) => {
-      if (foreground.argv?.length || process.platform !== "linux") return foreground;
+      if (foreground.argv?.length || platform !== "linux") return foreground;
       // herdr can report only pid/name. Read this process, never infer argv from
       // its name; an exited or inaccessible process provides no binding evidence.
       try {
@@ -2771,6 +2797,15 @@ async function codexProcessesOf(paneId: string, known?: ProcessInfo | null): Pro
       } catch { return foreground; }
     })
     .filter((foreground) => isCodexExecutable(Array.isArray(foreground.argv) ? foreground.argv : []));
+  if (list.length === 0 && platform === "win32") {
+    const shell = processInfo?.shell_pid;
+    if (typeof shell === "number" && Number.isSafeInteger(shell) && shell > 1) {
+      const descendants = await windowsShellCodex(shell, table);
+      if (descendants && descendants.length > 0) {
+        return { list: descendants, key: descendants.map((process) => process.pid).sort((left, right) => left - right).join(",") };
+      }
+    }
+  }
   if (list.length === 0) {
     const nested = await kiroCodexProcess(processInfo);
     // A PID can be reused between reads: the verified births identify the whole nested chain.
@@ -3239,7 +3274,8 @@ type RolloutDescriptorProof = { readonly path: string; readonly identity: string
  * The rollout the Codex app server beside a pane's TUI holds, with the identity of the held file. A TUI on
  * `codex --remote unix://<socket>` holds no rollout: the server its launcher started beside it does
  * (server/approvals/codex.ts). That server is the TUI's own when it is the TUI's sibling under the launcher or its child, its
- * command line names the socket the TUI names, and the kernel shows that TUI is its sole connected client.
+ * command line names the socket the TUI names, and the kernel shows that TUI is its sole connected client (on a kernel
+ * that names no peers, that the server has one client and Ovis launched it for this TUI: codexUnixPeer).
  * null when no such server is proven: the lookup goes on as before. "unproven" when it is, but does not say which
  * conversation the TUI shows: it holds more or other than one rollout and that thread's write flock (a /new not
  * written yet, a resume), or its descriptors or its birth changed while they were read. Linux only.
@@ -3283,7 +3319,7 @@ async function ownServerRollout(codexProcesses: readonly { pid: number; argv?: s
     // 0.171 makes the socket a link to the one it listens on (serverSocket)
     socketFile = realpathSync(socket);
     lockFolder = join(realpathSync(home), "thread-writer-locks");
-    peer = await codexUnixPeer({ path: socketFile, server: socketInodes(before), tui: socketInodes(tuiBefore) });
+    peer = await codexUnixPeer({ path: socketFile, server: socketInodes(before), tui: socketInodes(tuiBefore), launched: launchFolder(nodePath.dirname(socket)) });
     table = readFileSync("/proc/locks", "utf8");
   } catch { return "unproven"; }
   if (peer === null) return "unproven";

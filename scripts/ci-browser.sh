@@ -84,6 +84,7 @@ run_script scripts/key-bar-hold-repeat-regression.ts
 run_script scripts/key-bar-pinned-history-regression.ts
 run_script scripts/settings-pages-demo-regression.ts
 run_script scripts/settings-rows-demo-regression.ts
+run_script scripts/alignment-demo-regression.ts
 run_script scripts/agent-entry-points-demo-regression.ts
 run_script scripts/setup-dialog-demo-regression.ts
 run_script scripts/setup-row-demo-regression.ts
@@ -94,6 +95,7 @@ run_script scripts/boot-loading-demo-regression.ts
 run_script scripts/old-safari-demo-regression.ts
 run_script scripts/push-health-demo-regression.ts
 run_script scripts/device-security-demo-regression.ts
+run_script scripts/relay-orbit-map-demo-regression.ts
 run_script scripts/account-device-list-regression.ts
 run_script scripts/cliproxy-settings-regression.ts
 run_script scripts/usage-account-management-regression.ts
@@ -119,6 +121,7 @@ run_script scripts/install-state-demo-regression.ts
 run_script scripts/markdown-outline-browser-qa.ts
 run_script scripts/virtual-source-browser-qa.ts
 run_script scripts/repo-diff-browser-qa.ts
+run_script scripts/repo-diff-review-demo-regression.ts
 run_script scripts/diff-find-demo-regression.ts
 run_script scripts/keyboard-viewport-regression.ts
 run_script scripts/file-viewer-mobile-regression.ts
@@ -143,6 +146,7 @@ run_script scripts/chat-selection-turn-end-demo-regression.ts
 run_script scripts/diff-line-notes-demo-regression.ts
 run_script scripts/chat-tool-paths-demo-regression.ts
 run_script scripts/chat-list-markers-demo-regression.ts
+run_script scripts/sent-waiting-phone-demo-regression.ts
 run_script scripts/chat-request-details-demo-regression.ts
 run_script scripts/chat-mermaid-remount-demo-regression.ts
 run_script scripts/chat-math-demo-regression.ts
@@ -151,6 +155,7 @@ run_script scripts/composer-send-demo-regression.ts
 run_script scripts/composer-draft-demo-regression.ts
 run_script scripts/chat-working-line-demo-regression.ts
 run_script scripts/replay-clipboard-demo-regression.ts
+run_script scripts/idle-secret-demo-regression.ts
 run_script scripts/prompt-card-lifetime-browser-qa.ts
 run_script scripts/sidebar-activity-demo-regression.ts
 run_script scripts/sidebar-filter-demo-regression.ts

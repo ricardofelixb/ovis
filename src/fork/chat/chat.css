@@ -2,25 +2,6 @@
 [data-fork-read-aloud="true"] .chat-speak-progress { animation: chat-speak-spin var(--dur-spin) steps(8) infinite; }
 @keyframes chat-speak-spin { to { transform: rotate(360deg); } }
 
-[data-fork-chat-motion="true"] .chat-turn-new .chat-bubble,
-[data-fork-chat-motion="true"] .chat-turn-sent .chat-bubble {
-  transform-origin: bottom right;
-  animation: chat-bubble-pop 120ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-@keyframes chat-bubble-pop { from { opacity: 0; transform: translateY(4px) scale(0.92); } }
-/* a streaming reply's new word (src/fork/chat/wordFade.ts): Streamdown's fade; its delay is on the word */
-[data-fork-chat-motion="true"] [data-fork-fade] { animation: fork-word-fade 250ms ease backwards; }
-@keyframes fork-word-fade { from { opacity: 0; } }
-
-/* A touch screen takes a turn's own meta row out of the layout until a tap (ChatView.css), while the bubble
-   waiting for its turn kept an empty one: the turn took the bubble's place a row shorter and the chat jumped. */
-@media (pointer: coarse) {
-  .chat-turn-waiting .chat-turn-meta:empty { display: none; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  [data-fork-read-aloud="true"] .chat-speak-progress,
-  [data-fork-chat-motion="true"] .chat-turn-new .chat-bubble,
-  [data-fork-chat-motion="true"] .chat-turn-sent .chat-bubble,
-  [data-fork-chat-motion="true"] [data-fork-fade] { animation: none; }
+  [data-fork-read-aloud="true"] .chat-speak-progress { animation: none; }
 }
