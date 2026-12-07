@@ -7,6 +7,7 @@ import { AgentSidebar } from "../../components/AgentSidebar.tsx";
 import { MachineSessionRegistry, type MachineSession } from "../../lib/machineSession.ts";
 import { MachineSessionsProvider } from "../../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
+import { HELD_RECORD_VERSION } from "../../lib/draft.ts";
 import { paneLifetimes } from "../../lib/paneLifetime.ts";
 import { paneStorageId } from "../../../shared/machines.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
@@ -174,7 +175,7 @@ describe("talking to a desk", () => {
 
   it("keeps the words while the pane holds input from a disconnect, and while the PC is away", async () => {
     const held = `ovis:terminal-draft:${paneStorageId("pc", "a")}`;
-    paneLifetimes.paneStorage.setItem(held, JSON.stringify({ text: "git push", at: Date.now() }));
+    paneLifetimes.paneStorage.setItem(held, JSON.stringify({ text: "git push", at: Date.now(), v: HELD_RECORD_VERSION }));
     await act(async () => talk.tap(a));
     await act(async () => talk.tap(a));
     await act(async () => heard!({ text: "deploy it", phase: "raw", take: 1 }));
