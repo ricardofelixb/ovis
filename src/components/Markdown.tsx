@@ -34,6 +34,7 @@ import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettingsRef } from "../lib/settings.ts";
 import { openPullLink } from "../fork/github/pullLinks.ts";
+import { ReplyWordContext, ReplyWords, useReplyWordMode } from "../fork/chat/replyWords.tsx";
 import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
@@ -323,6 +324,8 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const open = interactive ? context : null;
   const imageResolver = useContext(MarkdownImageContext);
   const skillMatcher = useContext(SkillMatcherContext);
+  const replyWords = useContext(ReplyWordContext);
+  const prose = (text: string, key: number) => replyWords === false ? text : <ReplyWords key={key} text={text} fade={replyWords === "fade"} />;
   const images = useContext(InlineImagesContext);
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
@@ -347,8 +350,8 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
       case "text": {
         const words = (value: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
           if (typeof piece !== "string") return <span key={p} className="markdown-skill"><BookOpen aria-hidden="true" />{piece.raw}</span>;
-          if (open === null) return piece;
-          return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part === "string" ? part : <FilePathLink key={n} path={part.path} code={false} open={open} />)}</Fragment>;
+          if (open === null) return prose(piece, p);
+          return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part === "string" ? prose(part, n) : <FilePathLink key={n} path={part.path} code={false} open={open} />)}</Fragment>;
         });
         return <span key={key}>{images === null ? words(node.value) : images.split(node.value).map((piece, i) => typeof piece === "string"
           ? <Fragment key={i}>{words(piece)}</Fragment>
@@ -676,9 +679,9 @@ const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
  * `seen`: the reader has already seen the text this mounts with (a chat opened mid-reply, a row the
  * list draws again), so those blocks stay still and only what streams in after them fades.
  */
-export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false }: {
+export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false, animateWords = false }: {
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
-  visualizations?: boolean; streaming?: boolean; seen?: boolean;
+  visualizations?: boolean; streaming?: boolean; seen?: boolean; animateWords?: boolean;
 }) {
   const images = useContext(InlineImagesContext);
   const held = images !== null && images.text === children ? images : null;
@@ -708,10 +711,11 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot
   const around = useContext(SkillMatcherContext);
-  const animateStreaming = streaming && seenText.current === null;
+  const wordMode = useReplyWordMode(animateWords && streaming, seenText.current !== null);
+  const animateStreaming = streaming && !animateWords && seenText.current === null;
   const wrapperClass = className === undefined ? "markdown" : `markdown ${className}`;
   return (
-    <SkillMatcherContext.Provider value={skills ?? around}>
+    <ReplyWordContext.Provider value={wordMode}><SkillMatcherContext.Provider value={skills ?? around}>
       <div className={wrapperClass} data-streaming={animateStreaming ? "true" : undefined}>
         {useIncremental ? (
           splitBlocks.map((blockSource, index) => (
@@ -727,7 +731,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
           <Blocks blocks={blocks!} />
         )}
       </div>
-    </SkillMatcherContext.Provider>
+    </SkillMatcherContext.Provider></ReplyWordContext.Provider>
   );
 });
 

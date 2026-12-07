@@ -5,10 +5,10 @@ import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, BellOff, Building2, GitPullRequest, ListTree, Monitor, Notebook, PanelLeft, PanelTopClose, Smile, Square, SquareTerminal, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, BellOff, Building2, GitPullRequest, ListTree, Monitor, Notebook, PanelLeft, PanelTopClose, Smile, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
 import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
-import { AGENTS_VIEWS, NAVIGATIONS, type ForkSettings } from "./settings.ts";
+import { AGENTS_VIEWS, NAVIGATIONS, REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
 import { FORK_TABS, forkPageLabel, forkPageNote, forkTab, onForkTab, pickForkTab, type ForkTab } from "./page.ts";
 
 /** Settings → Fork: the rows only this fork has, by what they change, kept apart from SettingsDialog.tsx. */
@@ -40,6 +40,10 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
       {toggle("notes", t("Notes"), Notebook, t("Markdown notes in ~/Notes on this PC, for you and your agents."))}
     </SettingsGroup>}
     {shows("fork-chat") && <SettingsGroup title={t("Chat")} section="fork-chat">
+      <SettingsRow icon={TextCursor} label={t("Reply animation")} description={t("How new reply text fades in while it streams.")} wide reset={["replyAnimation"]}>
+        <Segmented label={t("Reply animation")} value={settings.replyAnimation} onChange={(replyAnimation) => update({ replyAnimation })}
+          options={REPLY_ANIMATIONS.map((mode) => ({ value: mode, label: t(mode === "paragraph" ? "By paragraph" : "By word") }))} />
+      </SettingsRow>
       {toggle("readAloud", t("Read aloud"), Volume2, t("A speaker button under a reply reads it aloud."))}
       {settings.readAloud && <ReadAloudVoiceRow />}
       {toggle("piLiveVoice", t("Pi live voice"), AudioLines, t("A call button in a Pi pane, to talk with it live."))}

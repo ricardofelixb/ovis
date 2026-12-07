@@ -258,6 +258,7 @@ interface TurnProps {
   outcomeActions?: OutcomeActions | null;
   /** The row came after its chat was opened, so what it holds is new to the reader: it fades in as it is first drawn. */
   arrived?: boolean;
+  animateReplyWords?: boolean;
 }
 
 /** Ignore pointer gestures that select inside this head; keyboard activation is never a drag. */
@@ -614,7 +615,7 @@ function TurnFilesSummary({ parts }: { parts: readonly ConversationPart[] }) {
   </section>;
 }
 
-export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, live, waiting, showThinking, expandThinking = false, foldWork = false, requestDetails = false, skills = null, userSkills = null, outcome = null, outcomeActions = null, arrived = false }: TurnProps) {
+export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, live, waiting, showThinking, expandThinking = false, foldWork = false, requestDetails = false, skills = null, userSkills = null, outcome = null, outcomeActions = null, arrived = false, animateReplyWords = false }: TurnProps) {
   const t = useT();
   const memory = useContext(ChatRowMemoryContext);
   // What the reader has seen stays still: a row that was there when the chat opened, and one the
@@ -723,7 +724,7 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     {head === undefined && live && answer.length === 0 && block(null)}
     {segments.map((segment) => segment.kind === "work" ? block(segment)
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
-        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming} seen={seen.current}>{item.part.text}</Markdown>
+        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming} seen={seen.current} animateWords={animateReplyWords}>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
     {hasTools && <TurnFilesSummary parts={turn.parts} />}
     {answerText.length > 0 && <div className="chat-turn-meta chat-agent-meta">
