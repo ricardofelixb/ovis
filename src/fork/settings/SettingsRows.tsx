@@ -40,9 +40,9 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
       {toggle("notes", t("Notes"), Notebook, t("Markdown notes in ~/Notes on this PC, for you and your agents."))}
     </SettingsGroup>}
     {shows("fork-chat") && <SettingsGroup title={t("Chat")} section="fork-chat">
-      <SettingsRow icon={TextCursor} label={t("Reply animation")} description={t("How new reply text fades in while it streams.")} wide reset={["replyAnimation"]}>
+      <SettingsRow icon={TextCursor} label={t("Reply animation")} description={t("Fade new replies in together or word by word.")} wide reset={["replyAnimation"]}>
         <Segmented label={t("Reply animation")} value={settings.replyAnimation} onChange={(replyAnimation) => update({ replyAnimation })}
-          options={REPLY_ANIMATIONS.map((mode) => ({ value: mode, label: t(mode === "paragraph" ? "By paragraph" : "By word") }))} />
+          options={REPLY_ANIMATIONS.map((mode) => ({ value: mode, label: t(mode === "paragraph" ? "Fade" : "Word by word") }))} />
       </SettingsRow>
       {toggle("readAloud", t("Read aloud"), Volume2, t("A speaker button under a reply reads it aloud."))}
       {settings.readAloud && <ReadAloudVoiceRow />}

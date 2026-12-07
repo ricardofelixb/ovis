@@ -3,10 +3,10 @@
 @keyframes chat-speak-spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-fork-reply-word] { animation: fork-reply-word-in 250ms ease backwards; }
+  [data-fork-fade] { animation: fork-word-fade 250ms ease backwards; }
 }
 
-@keyframes fork-reply-word-in { from { opacity: 0; } }
+@keyframes fork-word-fade { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   [data-fork-read-aloud="true"] .chat-speak-progress { animation: none; }

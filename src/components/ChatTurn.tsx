@@ -7,6 +7,7 @@ import { AnimatedHeight } from "./AnimatedHeight.tsx";
 import { linkFilePaths } from "./FilePathLink.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { InlineImagesContext, Markdown, type InlineImages } from "./Markdown.tsx";
+import { MarkdownTextContext, useWordFade } from "../fork/chat/wordFade.ts";
 import { ChatDetails, ChatRowMemoryContext, useChatRowToggle } from "../lib/chatRowState.tsx";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { formatCompactCount, splitDisplayPath, turnChangedFiles } from "../lib/toolMeta.ts";
@@ -628,6 +629,7 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     if (memory !== null) memory.drawn = true;
   }, [memory]);
   const arriving = arrived && !live && !redrawn;
+  const wordFade = useWordFade(turn, animateReplyWords && turn.role === "assistant", seen.current, live);
   const named = useRef<{ runs: Map<number, string>; dormant: Map<number, string> } | null>(null);
   named.current = null;
   useLayoutEffect(() => {
@@ -713,7 +715,7 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
   };
   const agentName = agent ? agentDisplayLabel(agent) : null;
   const hasTools = !live && answer.length > 0 && turn.parts.some((part) => part.kind === "tool" && part.error !== true);
-  return <article className={`chat-turn chat-turn-agent${live ? " is-live" : ""}`} data-fresh={arriving ? "true" : undefined} {...metaTap}>
+  return <MarkdownTextContext.Provider value={wordFade}><article className={`chat-turn chat-turn-agent${live ? " is-live" : ""}`} data-fresh={arriving && !animateReplyWords ? "true" : undefined} {...metaTap}>
     {agentName !== null && <div className="chat-agent-head" aria-hidden="true">
       <span className="chat-agent-avatar"><AgentMark agent={agent!} size={13} /></span>
       <span className="chat-agent-name">{agentName}</span>
@@ -724,7 +726,7 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     {head === undefined && live && answer.length === 0 && block(null)}
     {segments.map((segment) => segment.kind === "work" ? block(segment)
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
-        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming} seen={seen.current} animateWords={animateReplyWords}>{item.part.text}</Markdown>
+        ? <Markdown key={`answer:${work.at.get(item.part)}`} skills={skills} visualizations streaming={item.part === streaming} seen={seen.current}>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
     {hasTools && <TurnFilesSummary parts={turn.parts} />}
     {answerText.length > 0 && <div className="chat-turn-meta chat-agent-meta">
@@ -735,5 +737,5 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
       {time}
     </div>}
     {copyError}
-  </article>;
+  </article></MarkdownTextContext.Provider>;
 });

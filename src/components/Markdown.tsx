@@ -34,7 +34,7 @@ import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettingsRef } from "../lib/settings.ts";
 import { openPullLink } from "../fork/github/pullLinks.ts";
-import { ReplyWordContext, ReplyWords, useReplyWordMode } from "../fork/chat/replyWords.tsx";
+import { MarkdownTextContext } from "../fork/chat/wordFade.ts";
 import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
@@ -212,6 +212,12 @@ export const MarkdownImageContext = createContext<MarkdownImageResolver | null>(
 export const MarkdownImageOpenContext = createContext<((image: GalleryImage) => void) | null>(null);
 export const MarkdownImageRetryContext = createContext(0);
 
+function usePiece() {
+  const draw = useContext(MarkdownTextContext);
+  const place = useId();
+  return draw?.piece(place);
+}
+
 export function ReservedImage({ src: address, alt, width, className, slot, slotStyle, fallback, onError, retry = 0, renderImage, size, onDecoded }: {
   src: string | null; alt: string; width?: number; className?: string; slot: boolean; slotStyle?: CSSProperties; fallback?: ReactNode; onError?: () => void; retry?: number;
   renderImage?: (image: ReactNode) => ReactNode; size?: ImageSize; onDecoded?: (size: ImageSize) => void;
@@ -324,8 +330,12 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const open = interactive ? context : null;
   const imageResolver = useContext(MarkdownImageContext);
   const skillMatcher = useContext(SkillMatcherContext);
-  const replyWords = useContext(ReplyWordContext);
-  const prose = (text: string, key: number) => replyWords === false ? text : <ReplyWords key={key} text={text} fade={replyWords === "fade"} />;
+  const draw = useContext(MarkdownTextContext);
+  const place = useId();
+  const fadeIn = (key: string, element: ReactNode): ReactNode => {
+    const props = draw?.piece(`${place}${key}`);
+    return props === undefined ? element : <span key={key} {...props}>{element}</span>;
+  };
   const images = useContext(InlineImagesContext);
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
@@ -348,25 +358,26 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
     const key = `${node.type}-${index}`;
     switch (node.type) {
       case "text": {
-        const words = (value: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
+        const words = (value: string, at: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
           if (typeof piece !== "string") return <span key={p} className="markdown-skill"><BookOpen aria-hidden="true" />{piece.raw}</span>;
-          if (open === null) return prose(piece, p);
-          return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part === "string" ? prose(part, n) : <FilePathLink key={n} path={part.path} code={false} open={open} />)}</Fragment>;
+          if (open === null) return draw === null ? piece : <Fragment key={p}>{draw.text(piece, `${place}${key}${at}.${p}`)}</Fragment>;
+          return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part !== "string" ? <FilePathLink key={n} path={part.path} code={false} open={open} />
+            : draw === null ? part : <Fragment key={n}>{draw.text(part, `${place}${key}${at}.${p}.${n}`)}</Fragment>)}</Fragment>;
         });
-        return <span key={key}>{images === null ? words(node.value) : images.split(node.value).map((piece, i) => typeof piece === "string"
-          ? <Fragment key={i}>{words(piece)}</Fragment>
+        return <span key={key}>{images === null ? words(node.value, "") : images.split(node.value).map((piece, i) => typeof piece === "string"
+          ? <Fragment key={i}>{words(piece, `/${i}`)}</Fragment>
           : <ImageChip key={i} mention={piece} onOpen={interactive ? images.open : undefined} />)}</span>;
       }
       case "code": {
         const file = fileUriPath(node.value);
-        if (open !== null && file !== null) return <FilePathLink key={key} path={file} code open={open} />;
-        if (interactive && /^https?:\/\/\S+$/i.test(node.value)) return <ExternalLink kind="link" key={key} className="markdown-code-link" href={node.value} onClick={webClick(node.value)}><code>{node.value}</code></ExternalLink>;
-        if (open === null || !codeIsFilePath(node.value)) return <code key={key}>{node.value}</code>;
-        return node.value.includes("/") ? <FilePathLink key={key} path={node.value} code open={open} /> : <CodeFileName key={key} name={node.value} open={open} />;
+        if (open !== null && file !== null) return fadeIn(key, <FilePathLink key={key} path={file} code open={open} />);
+        if (interactive && /^https?:\/\/\S+$/i.test(node.value)) return fadeIn(key, <ExternalLink kind="link" key={key} className="markdown-code-link" href={node.value} onClick={webClick(node.value)}><code>{node.value}</code></ExternalLink>);
+        if (open === null || !codeIsFilePath(node.value)) return fadeIn(key, <code key={key}>{node.value}</code>);
+        return fadeIn(key, node.value.includes("/") ? <FilePathLink key={key} path={node.value} code open={open} /> : <CodeFileName key={key} name={node.value} open={open} />);
       }
-      case "math": return <MathExpression key={key} value={node.value} dollar={node.dollar} />;
+      case "math": return fadeIn(key, <MathExpression key={key} value={node.value} dollar={node.dollar} />);
       case "image": {
-        return <span key={key}>{imageResolver === null
+        return <span key={key} {...draw?.piece(`${place}${key}`)}>{imageResolver === null
           ? <Inline key={key} nodes={node.fallback} interactive={interactive} />
           : <MarkdownImage src={node.src} alt={node.alt} width={node.width} resolve={imageResolver} interactive={interactive} standalone={standalone} fallback={<Inline nodes={node.fallback} interactive={interactive} />} />}</span>;
       }
@@ -408,10 +419,11 @@ function List({ block }: { block: ListBlock }) {
   const tasks = block.items.some((item) => item.checked !== undefined);
   const t = useT();
   const id = useId();
+  const draw = useContext(MarkdownTextContext);
   return (
     <Tag className={tasks ? "markdown-list markdown-task-list" : "markdown-list"} start={block.ordered ? block.start : undefined} style={digits > 1 ? { "--markdown-list-digits": digits } as CSSProperties : undefined}>
       {block.items.map((item, index) => (
-        <li key={index} value={block.ordered ? item.number : undefined} className={item.checked === undefined ? undefined : "markdown-task"}>
+        <li key={index} value={block.ordered ? item.number : undefined} className={item.checked === undefined ? undefined : "markdown-task"} {...draw?.piece(`${id}-${index}`)}>
           {/* a task's box shows its state; the agent's text owns it, so it cannot be ticked here. Drawn,
               not an <input>: a disabled checkbox is greyed by the browser and ignores the accent. It is
               named by the item's text, or, with none (`- [ ]`), as an empty task */}
@@ -454,6 +466,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   const [copyFailed, setCopyFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const block = useRef<HTMLDivElement>(null);
+  const fade = usePiece();
   const fold = useMemo(() => foldCode(value), [value]);
   const folded = fold !== null && !expanded;
   const tail = useFindableTail<HTMLSpanElement>(folded, setExpanded);
@@ -482,7 +495,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   const fenceLang = parsedLang || "text";
   const lineCount = value.length === 0 ? 0 : value.replace(/\n$/, "").split("\n").length;
   return (
-    <div className={`markdown-code${wrapped ? " is-wrapped" : ""}`} ref={block}>
+    <div className={`markdown-code${wrapped ? " is-wrapped" : ""}`} ref={block} {...fade}>
       <div className="markdown-code-header">
         <span className="markdown-code-meta">
           <span>{fenceTitle ?? fenceLang}</span>
@@ -514,6 +527,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
 }
 
 function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }> }) {
+  const fade = usePiece();
   const t = useT();
   const [copied, setCopied] = useState<"md" | "csv" | null>(null);
   const copy = async (format: "md" | "csv"): Promise<void> => {
@@ -524,7 +538,7 @@ function TableBlock({ block }: { block: Extract<MarkdownBlock, { type: "table" }
     window.setTimeout(() => setCopied((current) => current === format ? null : current), 1500);
   };
   return (
-    <div className="markdown-table-card">
+    <div className="markdown-table-card" {...fade}>
       <div className="markdown-table-wrap">
         <table><thead><tr>{block.header.map((cell, cellIndex) => <th key={cellIndex}><Inline nodes={cell} /></th>)}</tr></thead>
           <tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}><Inline nodes={cell} /></td>)}</tr>)}</tbody>
@@ -591,9 +605,10 @@ const ALERT_ICONS: Record<MarkdownAlertKind, typeof Info> = {
 };
 
 function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
+  const fade = usePiece();
   const t = useT();
   const alert = useMemo(() => extractMarkdownAlert(blocks), [blocks]);
-  if (alert === null) return <blockquote><Blocks blocks={blocks} /></blockquote>;
+  if (alert === null) return <blockquote {...fade}><Blocks blocks={blocks} /></blockquote>;
   const Icon = ALERT_ICONS[alert.kind];
   const label = alert.kind === "note" ? t("Note|markdown alert")
     : alert.kind === "tip" ? t("Tip")
@@ -601,7 +616,7 @@ function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
     : alert.kind === "warning" ? t("Warning")
     : t("Caution");
   return (
-    <div role="note" className={`markdown-alert is-${alert.kind}`} data-markdown-alert={alert.kind}>
+    <div role="note" className={`markdown-alert is-${alert.kind}`} data-markdown-alert={alert.kind} {...fade}>
       <p className="markdown-alert-title"><Icon aria-hidden="true" /><span>{label}</span></p>
       {alert.blocks.length > 0 && <Blocks blocks={alert.blocks} />}
     </div>
@@ -610,6 +625,8 @@ function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
 
 function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
   const visualizations = new Map<string, number>();
+  const draw = useContext(MarkdownTextContext);
+  const place = useId();
   const images = useContext(InlineImagesContext);
   // a block naming a user message's image shows it as its chip in a code block, whatever its language
   const namesImage = (value: string): boolean => images !== null && images.split(value).some((piece) => typeof piece !== "string");
@@ -641,7 +658,7 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
       }
       case "math": return namesImage(block.value) ? <CodeBlock key={key} language="math" value={block.value} />
         : <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
-      case "hr": return <hr key={key} />;
+      case "hr": return <hr key={key} {...draw?.piece(`${place}${key}`)} />;
       case "table": return <TableBlock key={key} block={block} />;
     }
   })}</>;
@@ -679,9 +696,9 @@ const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
  * `seen`: the reader has already seen the text this mounts with (a chat opened mid-reply, a row the
  * list draws again), so those blocks stay still and only what streams in after them fades.
  */
-export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false, animateWords = false }: {
+export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false }: {
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
-  visualizations?: boolean; streaming?: boolean; seen?: boolean; animateWords?: boolean;
+  visualizations?: boolean; streaming?: boolean; seen?: boolean;
 }) {
   const images = useContext(InlineImagesContext);
   const held = images !== null && images.text === children ? images : null;
@@ -711,11 +728,11 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
   // load after its text, and a tree that changed shape then would mount every message again, a decoded image
   // dropping back to its loading slot
   const around = useContext(SkillMatcherContext);
-  const wordMode = useReplyWordMode(animateWords && streaming, seenText.current !== null);
-  const animateStreaming = streaming && !animateWords && seenText.current === null;
+  const draw = useContext(MarkdownTextContext);
+  const animateStreaming = streaming && draw === null && seenText.current === null;
   const wrapperClass = className === undefined ? "markdown" : `markdown ${className}`;
   return (
-    <ReplyWordContext.Provider value={wordMode}><SkillMatcherContext.Provider value={skills ?? around}>
+    <SkillMatcherContext.Provider value={skills ?? around}>
       <div className={wrapperClass} data-streaming={animateStreaming ? "true" : undefined}>
         {useIncremental ? (
           splitBlocks.map((blockSource, index) => (
@@ -731,7 +748,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
           <Blocks blocks={blocks!} />
         )}
       </div>
-    </SkillMatcherContext.Provider></ReplyWordContext.Provider>
+    </SkillMatcherContext.Provider>
   );
 });
 
