@@ -88,7 +88,7 @@ describe("fork settings compatibility", () => {
     records.set("ovis:settings", JSON.stringify({ language: "en", contextCircle: false, chatMotion: true, piModelPicker: true, composerExtras: true }));
     records.set("ovis:fork-settings", JSON.stringify({ piModelPicker: true, composerExtras: false, readAloud: true }));
     const settings = loadSettings();
-    expect(settings).toMatchObject({ readAloud: true });
+    expect(settings).toMatchObject({ readAloud: true, replyAnimation: "paragraph" });
     expect(Object.hasOwn(settings, "contextCircle")).toBe(false);
     expect(Object.hasOwn(settings, "chatMotion")).toBe(false);
     expect(Object.hasOwn(settings, "piModelPicker")).toBe(false);
@@ -118,6 +118,16 @@ describe("fork settings compatibility", () => {
     expect(loadSettings()).toEqual(settings);
     expect(saveSettings(DEFAULT_SETTINGS)).toBe(true);
     expect(loadSettings()).toMatchObject({ phoneTabs: "row", squareCorners: false, moreViewToggle: false });
+  });
+
+  it("keeps the reply animation choice on this device and resets it to paragraphs", () => {
+    expect(loadSettings().replyAnimation).toBe("paragraph");
+    expect(saveSettings({ ...DEFAULT_SETTINGS, replyAnimation: "word" })).toBe(true);
+    records.set("ovis:settings", JSON.stringify({ language: "en" }));
+    expect(loadSettings().replyAnimation).toBe("word");
+    expect(saveSettings(DEFAULT_SETTINGS)).toBe(true);
+    expect(loadSettings().replyAnimation).toBe("paragraph");
+    expect(sanitizeSettings({ replyAnimation: "invalid" }).replyAnimation).toBe("paragraph");
   });
 
   it("starts every agent silent and keeps the agents chosen to speak their replies, once each", () => {

@@ -11,6 +11,9 @@ export type Navigation = typeof NAVIGATIONS[number];
 export const AGENTS_VIEWS = ["default", "office"] as const;
 export type AgentsView = typeof AGENTS_VIEWS[number];
 
+export const REPLY_ANIMATIONS = ["paragraph", "word"] as const;
+export type ReplyAnimation = typeof REPLY_ANIMATIONS[number];
+
 const legacyKeyBarItems: KeyBarItem[] = KEY_BAR_FULL_ITEMS.filter((item) => item.type === "key" || item.type === "modifier").flatMap((item): KeyBarItem[] =>
   item.type === "modifier" && item.modifier === "shift" ? [item, { type: "modifier", modifier: "super" }] : [item]);
 
@@ -24,6 +27,7 @@ export interface ForkSettings {
   foldSubAgents: boolean;
   hideBrand: boolean;
   piLiveVoice: boolean;
+  replyAnimation: ReplyAnimation;
   computerView: boolean;
   pullRequests: boolean;
   navigation: Navigation;
@@ -45,7 +49,7 @@ export const FORK_DEFAULTS: ForkSettings = {
   speechVoice: SPEECH_DEFAULT_VOICE, liveVoice: "pi",
   squareCorners: false, moreViewToggle: false,
   foldSubAgents: false, hideBrand: false,
-  piLiveVoice: false,
+  piLiveVoice: false, replyAnimation: "paragraph",
   computerView: false, pullRequests: false, navigation: "upstream", readAloud: false, speakingAgents: [],
   speakEveryone: false, mutedAgents: [],
   muteSubAgents: true, notes: false, agentsView: "default", officeThisWorkspace: false, officeFullHeight: false,
@@ -60,7 +64,7 @@ export const FORK_SCOPE = {
 export function sanitizeForkSettings(record: Record<string, unknown>): ForkSettings {
   const settings = { ...FORK_DEFAULTS };
   for (const key of Object.keys(FORK_DEFAULTS) as (keyof ForkSettings)[]) {
-    if (key === "speechVoice" || key === "liveVoice" || key === "navigation" || key === "agentsView" || key === "speakingAgents" || key === "mutedAgents") continue;
+    if (key === "speechVoice" || key === "liveVoice" || key === "navigation" || key === "agentsView" || key === "replyAnimation" || key === "speakingAgents" || key === "mutedAgents") continue;
     settings[key] = typeof record[key] === "boolean" ? record[key] : FORK_DEFAULTS[key];
   }
   const keys = (list: unknown): string[] => Array.isArray(list) ? [...new Set(list.filter((key): key is string => typeof key === "string" && key.length > 0))] : [];
@@ -70,6 +74,7 @@ export function sanitizeForkSettings(record: Record<string, unknown>): ForkSetti
   settings.liveVoice = isPiVoice(record["liveVoice"]) ? record["liveVoice"] : FORK_DEFAULTS.liveVoice;
   settings.navigation = NAVIGATIONS.find((navigation) => navigation === withNavigation(record)["navigation"]) ?? FORK_DEFAULTS.navigation;
   settings.agentsView = AGENTS_VIEWS.find((view) => view === record["agentsView"]) ?? FORK_DEFAULTS.agentsView;
+  settings.replyAnimation = REPLY_ANIMATIONS.find((mode) => mode === record["replyAnimation"]) ?? FORK_DEFAULTS.replyAnimation;
   return settings;
 }
 

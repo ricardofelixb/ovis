@@ -2,6 +2,12 @@
 [data-fork-read-aloud="true"] .chat-speak-progress { animation: chat-speak-spin var(--dur-spin) steps(8) infinite; }
 @keyframes chat-speak-spin { to { transform: rotate(360deg); } }
 
+@media (prefers-reduced-motion: no-preference) {
+  [data-fork-fade] { animation: fork-word-fade 250ms ease backwards; }
+}
+
+@keyframes fork-word-fade { from { opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   [data-fork-read-aloud="true"] .chat-speak-progress { animation: none; }
 }
