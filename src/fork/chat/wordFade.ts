@@ -23,6 +23,23 @@ interface MarkdownDraw {
 
 export const MarkdownTextContext = createContext<MarkdownDraw | null>(null);
 
+// Claim slots when React visits each child, not when a parent makes all its siblings.
+// Otherwise the text after <strong> gets a slot before the words inside it.
+function FadeText({ draw, text, place }: { draw: MarkdownDraw; text: string; place: string }): ReactNode {
+  return draw.text(text, place);
+}
+export function drawFadeText(draw: MarkdownDraw | null, key: number, text: string, place: string): ReactNode {
+  return draw === null ? text : createElement(FadeText, { key, draw, text, place });
+}
+
+type PieceRenderer = (props?: MarkdownPieceProps) => ReactNode;
+function FadePiece({ draw, place, render }: { draw: MarkdownDraw; place: string; render: PieceRenderer }): ReactNode {
+  return render(draw.piece(place));
+}
+export function drawFadePiece(draw: MarkdownDraw | null, key: string | number, place: string, render: PieceRenderer): ReactNode {
+  return draw === null ? render() : createElement(FadePiece, { key, draw, place, render });
+}
+
 /** words 60ms apart, an update's words all started within 600ms (Streamdown: 40 and 320); the fade's 250ms is in chat.css */
 const STAGGER_MS = 60;
 const MAX_BACKLOG_MS = 600;
@@ -32,6 +49,8 @@ const FADE_MS = 250;
 
 const SPACE = /\s/;
 const ONLY_SPACE = /^\s+$/;
+// Markdown can give the full stop in `**done**.` its own text run, but it is not a new word.
+const CLOSING_PUNCTUATION = /^[.,;:!?…、。！？：；\p{Pe}\p{Pf}]+\s*$/u;
 /** CJK has no spaces between words: each of its characters is a word */
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿＀-￯]/u;
 
@@ -97,9 +116,10 @@ export class WordFade {
   private key: number | null = null;
   private words = 0;
   private cursor = 0;
-  private seen = new Map<string, number | null>();
+  private seen = new Map<string, { delay: number; pass: Pass } | null>();
   private pass: Pass = { base: 0, step: 0, count: 0 };
   private started = 0;
+  private lastDelay: number | null = null;
   /** the reply was drawn as plain text again (settle) and has not grown since */
   settled = false;
 
@@ -115,6 +135,7 @@ export class WordFade {
   settle(): void {
     for (const place of this.seen.keys()) this.seen.set(place, null);
     this.pass = { base: 0, step: 0, count: 0 };
+    this.lastDelay = null;
     this.settled = true;
   }
 
@@ -130,6 +151,7 @@ export class WordFade {
       this.key = key;
       this.words = newRow && !still ? 0 : words;
       this.pass = { base: 0, step: 0, count: 0 };
+      this.lastDelay = null;
       if (this.seen.size > 20_000) this.seen = new Map();
     }
     if (words === this.words) return false;
@@ -140,15 +162,21 @@ export class WordFade {
     if (grew > 0) this.cursor = taken.cursor;
     this.pass = taken.pass;
     this.started = 0;
+    this.lastDelay = null;
     return true;
   }
 
   /** The delay of the word drawn at `place`: given once, the first time it is drawn; null draws it as it is. */
-  delay(place: string): number | null {
+  delay(place: string, withPrevious = false): number | null {
     const known = this.seen.get(place);
-    if (known !== undefined) return known;
-    const delay = this.started < this.pass.count ? Math.round(this.pass.base + this.started++ * this.pass.step) : null;
-    this.seen.set(place, delay);
+    if (known !== undefined) {
+      this.lastDelay = known?.pass === this.pass ? known.delay : null;
+      return known?.delay ?? null;
+    }
+    const delay = withPrevious ? this.lastDelay
+      : this.started < this.pass.count ? Math.round(this.pass.base + this.started++ * this.pass.step) : null;
+    this.seen.set(place, delay === null ? null : { delay, pass: this.pass });
+    this.lastDelay = delay;
     return delay;
   }
 
@@ -156,7 +184,8 @@ export class WordFade {
   text(text: string, place: string): ReactNode {
     return splitWords(text).map((word, index) => {
       if (ONLY_SPACE.test(word)) return word;
-      return createElement("span", { key: index, ...fadeProps(this.delay(`${place}:${index}`)) }, word);
+      const withPrevious = index === 0 && CLOSING_PUNCTUATION.test(word);
+      return createElement("span", { key: index, ...fadeProps(this.delay(`${place}:${index}`, withPrevious)) }, word);
     });
   }
 

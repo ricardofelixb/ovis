@@ -29,6 +29,53 @@ it("a bullet, inline code and a code block fade in their turn after the words be
   expect(shown.map((piece) => piece.tag)).toEqual(["span", "span", "span", "li", "span", "span", "span", "div", "span"]);
 });
 
+it.each([
+  ["bold text", "Before **bold words** after."],
+  ["nested emphasis", "Before **bold with *italic words* inside** after."],
+  ["a link label", "Before [linked words](https://example.com) after."],
+  ["a hard line break", "First line.  \nSecond line."],
+  ["a list", "- First item\n- Second item"],
+  ["a rule between paragraphs", "Before the rule.\n\n---\n\nAfter the rule."],
+  ["a multilevel list", "- First item\n  - Nested **bold** item\n- Last item"],
+  ["a quote", "> First **bold** line.\n> Second line."],
+  ["a table", "| First | Second |\n| --- | --- |\n| **Bold** | Last |"],
+  ["a heading and CJK prose", "## Heading\n\n先に **太字** を表示します。"],
+])("reveals %s in reading order", (_label, text) => {
+  const delays = fades(text).map((piece) => piece.delay);
+  expect(delays.length).toBeGreaterThan(2);
+  expect(delays).toEqual([...delays].sort((a, b) => a - b));
+});
+
+it("keeps a bold word's node and delay when its closing marks stream in", async () => {
+  const page = openPage();
+  try {
+    const render = (text: string) => page.render(<SettingsProvider>
+      <Turn paneId="test" turn={{ role: "assistant", ts: null, parts: [{ kind: "text", text }] }} rowKey="answer"
+        live waiting={false} showThinking={false} arrived animateReplyWords />
+    </SettingsProvider>);
+    await render("Before **bold");
+    const bold = page.one("strong [data-fork-fade]");
+    const delay = bold.getAttribute("style");
+    await render("Before **bold words** after.");
+    expect(page.container.querySelector("strong [data-fork-fade]")).toBe(bold);
+    expect(bold.getAttribute("style")).toBe(delay);
+    expect(page.one(".markdown").textContent).toBe("Before bold words after.");
+  } finally { await page.close(); }
+});
+
+it("keeps a period after bold text from taking the next word's fade", async () => {
+  const page = openPage();
+  try {
+    await page.render(<SettingsProvider>
+      <Turn paneId="test" turn={{ role: "assistant", ts: null, parts: [{ kind: "text", text: "Before **bold words**. After." }] }} rowKey="answer"
+        live={false} waiting={false} showThinking={false} arrived animateReplyWords />
+    </SettingsProvider>);
+    const words = [...page.container.querySelectorAll("[data-fork-fade]")];
+    expect(words.map((word) => word.textContent?.trim())).toEqual(["Before", "bold", "words", ".", "After."]);
+    expect(words.map((word) => word.getAttribute("style")?.match(/\d+ms/)?.[0])).toEqual(["0ms", "60ms", "120ms", "120ms", "180ms"]);
+  } finally { await page.close(); }
+});
+
 it("staggers a reply that arrives whole, without fading the user's message", async () => {
   const page = openPage();
   try {

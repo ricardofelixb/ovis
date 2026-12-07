@@ -34,7 +34,7 @@ import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettingsRef } from "../lib/settings.ts";
 import { openPullLink } from "../fork/github/pullLinks.ts";
-import { MarkdownTextContext } from "../fork/chat/wordFade.ts";
+import { drawFadePiece, drawFadeText, MarkdownTextContext } from "../fork/chat/wordFade.ts";
 import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
@@ -332,10 +332,8 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const skillMatcher = useContext(SkillMatcherContext);
   const draw = useContext(MarkdownTextContext);
   const place = useId();
-  const fadeIn = (key: string, element: ReactNode): ReactNode => {
-    const props = draw?.piece(`${place}${key}`);
-    return props === undefined ? element : <span key={key} {...props}>{element}</span>;
-  };
+  const fadeIn = (key: string, element: ReactNode): ReactNode =>
+    drawFadePiece(draw, key, `${place}${key}`, (props) => props === undefined ? element : <span {...props}>{element}</span>);
   const images = useContext(InlineImagesContext);
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
@@ -360,9 +358,9 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
       case "text": {
         const words = (value: string, at: string) => (interactive && skillMatcher !== null ? skillMatcher(value) : [value]).map((piece, p) => {
           if (typeof piece !== "string") return <span key={p} className="markdown-skill"><BookOpen aria-hidden="true" />{piece.raw}</span>;
-          if (open === null) return draw === null ? piece : <Fragment key={p}>{draw.text(piece, `${place}${key}${at}.${p}`)}</Fragment>;
+          if (open === null) return drawFadeText(draw, p, piece, `${place}${key}${at}.${p}`);
           return <Fragment key={p}>{splitFilePaths(piece).map((part, n) => typeof part !== "string" ? <FilePathLink key={n} path={part.path} code={false} open={open} />
-            : draw === null ? part : <Fragment key={n}>{draw.text(part, `${place}${key}${at}.${p}.${n}`)}</Fragment>)}</Fragment>;
+            : drawFadeText(draw, n, part, `${place}${key}${at}.${p}.${n}`))}</Fragment>;
         });
         return <span key={key}>{images === null ? words(node.value, "") : images.split(node.value).map((piece, i) => typeof piece === "string"
           ? <Fragment key={i}>{words(piece, `/${i}`)}</Fragment>
@@ -377,9 +375,9 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
       }
       case "math": return fadeIn(key, <MathExpression key={key} value={node.value} dollar={node.dollar} />);
       case "image": {
-        return <span key={key} {...draw?.piece(`${place}${key}`)}>{imageResolver === null
+        return drawFadePiece(draw, key, `${place}${key}`, (props) => <span key={key} {...props}>{imageResolver === null
           ? <Inline key={key} nodes={node.fallback} interactive={interactive} />
-          : <MarkdownImage src={node.src} alt={node.alt} width={node.width} resolve={imageResolver} interactive={interactive} standalone={standalone} fallback={<Inline nodes={node.fallback} interactive={interactive} />} />}</span>;
+          : <MarkdownImage src={node.src} alt={node.alt} width={node.width} resolve={imageResolver} interactive={interactive} standalone={standalone} fallback={<Inline nodes={node.fallback} interactive={interactive} />} />}</span>);
       }
       case "strong": return <strong key={key}><Inline nodes={node.children} interactive={interactive} /></strong>;
       case "em": return <em key={key}><Inline nodes={node.children} interactive={interactive} /></em>;
@@ -422,8 +420,8 @@ function List({ block }: { block: ListBlock }) {
   const draw = useContext(MarkdownTextContext);
   return (
     <Tag className={tasks ? "markdown-list markdown-task-list" : "markdown-list"} start={block.ordered ? block.start : undefined} style={digits > 1 ? { "--markdown-list-digits": digits } as CSSProperties : undefined}>
-      {block.items.map((item, index) => (
-        <li key={index} value={block.ordered ? item.number : undefined} className={item.checked === undefined ? undefined : "markdown-task"} {...draw?.piece(`${id}-${index}`)}>
+      {block.items.map((item, index) => drawFadePiece(draw, index, `${id}-${index}`, (props) => (
+        <li key={index} value={block.ordered ? item.number : undefined} className={item.checked === undefined ? undefined : "markdown-task"} {...props}>
           {/* a task's box shows its state; the agent's text owns it, so it cannot be ticked here. Drawn,
               not an <input>: a disabled checkbox is greyed by the browser and ignores the accent. It is
               named by the item's text, or, with none (`- [ ]`), as an empty task */}
@@ -432,7 +430,7 @@ function List({ block }: { block: ListBlock }) {
           {item.checked === undefined ? <Inline nodes={item.content} /> : <span id={`${id}-${index}`}><Inline nodes={item.content} /></span>}
           {item.blocks !== undefined && <Blocks blocks={item.blocks} />}
         </li>
-      ))}
+      )))}
     </Tag>
   );
 }
@@ -658,7 +656,7 @@ function Blocks({ blocks }: { blocks: MarkdownBlock[] }) {
       }
       case "math": return namesImage(block.value) ? <CodeBlock key={key} language="math" value={block.value} />
         : <MathExpression key={key} value={block.value} displayMode dollar={block.dollar} oneLine={block.oneLine} />;
-      case "hr": return <hr key={key} {...draw?.piece(`${place}${key}`)} />;
+      case "hr": return drawFadePiece(draw, key, `${place}${key}`, (props) => <hr key={key} {...props} />);
       case "table": return <TableBlock key={key} block={block} />;
     }
   })}</>;
