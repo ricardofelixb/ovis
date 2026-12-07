@@ -13,7 +13,7 @@ import { storeSelection } from "../../lib/useSplitView.ts";
 it.each(["saved fork settings", "a previous connection", "a remembered pane"])("labels only uploads on a device with %s", async (previous) => {
   const page = openPage();
   try {
-    if (previous === "saved fork settings") page.window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ chatMotion: true, squareCorners: true }));
+    if (previous === "saved fork settings") page.window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ squareCorners: true }));
     else if (previous === "a previous connection") page.window.localStorage.setItem("ovis:pi-receipt-resume", "d8e53d4d-4819-4a3e-a049-ada6b5289c35");
     else storeSelection("local", "w1:p1");
     const typed = "/home/me/typed.png";

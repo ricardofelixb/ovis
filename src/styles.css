@@ -225,6 +225,12 @@
   --dur-spin: 1600ms;
   /* one breath of the sidebar's working dot: held full, dimmed, held, back (Sidebar.css) */
   --dur-breathe: 2000ms;
+  /* the chat's working indicator (ChatView.css): one billow of the Wool's puffs, and a fifth of a
+     turn of the Spark, which looks the same again after it */
+  --dur-wool: 1800ms;
+  --dur-spark: 2400ms;
+  /* one pass of the light across the working words, and the rest before the next (ChatView.css) */
+  --dur-shimmer: 2800ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* the pulse jumps between its two looks: a smooth one has the browser draw a new frame at
@@ -1813,7 +1819,7 @@ html:lang(ko) :is(.composer-text, .composer-measure) {
 
 .modal-title,
 .composer-greeting-title,
-.settings-section h3 {
+.settings-section > h3 {
   text-wrap: balance;
 }
 
@@ -2074,7 +2080,7 @@ button {
 
 /* the chat's composer takes the home-indicator inset itself (Composer.css): kept here as
    well, it stacked under the composer's own padding as a band of another colour */
-.terminal-host:has(.composer) {
+.terminal-host.has-composer {
   padding-bottom: 0;
 }
 
@@ -3463,6 +3469,13 @@ button {
     overscroll-behavior-y: auto;
   }
 
+  /* These boxes clip a theme card's preview and its name, so each is a scroll container: a stroke
+     begun inside one goes on to the theme strip (which still keeps its sideways overscroll) or to the
+     page around the cards, in Settings and in the setup guide. */
+  .modal-scrim :is(.theme-card-art, .theme-card-name) {
+    overscroll-behavior: auto;
+  }
+
   .modal-scrim.is-leaving {
     pointer-events: none;
     animation: scrim-out var(--dur-sheet-out) var(--ease-out) forwards;
@@ -3818,7 +3831,7 @@ button {
 }
 
 @media (pointer: coarse), (max-width: 768px) {
-  .terminal-host:has(.key-bar) {
+  .terminal-host.has-key-bar {
     padding-bottom: 0;
   }
 }
@@ -3852,11 +3865,11 @@ button {
 }
 
 @media (max-width: 768px) {
-  .app:has(> .app-body > .pane-column.is-chat > .pane-split:first-child > .pane-slot > .terminal-host:first-child) {
+  .app.has-glass-header {
     --header-over: calc(var(--header-h) + env(safe-area-inset-top, 0px));
   }
 
-  .app:has(> .app-body > .pane-column.is-chat > .pane-split:first-child > .pane-slot > .terminal-host:first-child) > .app-header {
+  .app.has-glass-header > .app-header {
     z-index: var(--z-header);
     margin-bottom: calc(-1 * var(--header-over));
     background: var(--bar-bg);
@@ -4010,6 +4023,9 @@ time {
     --dur-pulse: 0s;
     --dur-spin: 0s;
     --dur-breathe: 0s;
+    --dur-wool: 0s;
+    --dur-spark: 0s;
+    --dur-shimmer: 0s;
     --dur-sheet: 0s;
     --dur-sheet-out: 0s;
   }

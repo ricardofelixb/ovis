@@ -24,17 +24,18 @@ import { otherPcRows, ShellPcs, shellPcOff, shownOf, unlistedShellPcs, useShellP
 import { currentOtherPcs, otherPcServer, useAccountOtherPcs } from "../lib/relay/otherPcs.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { DesktopSignInAgain } from "./DesktopSignInAgain.tsx";
-import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
+import { ACCOUNT_OFF, type DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { sidebarAgents } from "../lib/sidebarAgents.ts";
 import { useEdgeFades } from "../lib/useEdgeFades.ts";
 import "./Machines.css";
+import type { StatusDotState } from "./StatusDot.tsx";
 import "./SidebarSections.css";
 import { t, useT } from "../lib/i18n.ts";
 import { asksChoice, FoundHerdrChoices } from "./FoundHerdrChoices.tsx";
-import { shownSidebarLists, useSettings } from "../lib/settings.ts";
+import { shownSidebarLists, showsWorkspaceTree, useSettings } from "../lib/settings.ts";
 import { ComputerButton } from "../fork/computer/ComputerButton.tsx";
 import { FoldedBranches } from "../fork/sidebar/FoldedBranches.tsx";
 import { fullHeightOffice } from "../fork/settings/settings.ts";
@@ -188,10 +189,11 @@ export function MachineSidebar(props: Props) {
   // a lost carrier is told on the PC's row, so the lone PC keeps it while it lasts
   const headerless = loneHost !== null && shellPcs.pcs.length === 0 && !props.carrierLost;
   const unnamed = useMemo(() => new Set(headerless ? [loneHost] : []), [headerless, loneHost]);
-  const filter = useMemo(() => sidebarFilter(fullOffice ? "" : query, props.machines, { machineId: props.selectedMachineId, paneId: props.selectedPaneId }, t, branchLabels, unnamed), [fullOffice, query, props.machines, props.selectedMachineId, props.selectedPaneId, t, branchLabels, unnamed]);
+  const agentTree = showsWorkspaceTree(settings);
+  const filter = useMemo(() => sidebarFilter(fullOffice ? "" : query, props.machines, { machineId: props.selectedMachineId, paneId: props.selectedPaneId }, t, branchLabels, unnamed, agentTree), [fullOffice, query, props.machines, props.selectedMachineId, props.selectedPaneId, t, branchLabels, unnamed, agentTree]);
   const filterView = useMemo(() => ({ filter, reportBranches }), [filter, reportBranches]);
   // the field offers the labels the rows show, as the browser's own suggestions: nothing typed is kept
-  const suggestions = useMemo(() => filterSuggestions(props.machines, branchLabels, unnamed), [props.machines, branchLabels, unnamed]);
+  const suggestions = useMemo(() => filterSuggestions(props.machines, branchLabels, unnamed, agentTree), [props.machines, branchLabels, unnamed, agentTree]);
   const shell = useRef<HTMLDivElement>(null);
   const [filterAsked, setFilterAsked] = useState(false);
   const closable = !settings.sidebarFilter && filterAsked;
@@ -451,9 +453,6 @@ export function MachineSidebar(props: Props) {
   </div></SidebarFilterProvider></SidebarActivityProvider>;
 }
 
-/** what an account PC the account has not heard from lately reads as: the relay had nobody for it, as a check would say */
-const ACCOUNT_OFF: PcStatus = { kind: "offline", reason: "pc" };
-
 function splitPcRows<T>(rows: readonly T[], off: (row: T) => boolean): [off: T[], other: T[]] {
   const away: T[] = [], other: T[] = [];
   for (const row of rows) (off(row) ? away : other).push(row);
@@ -490,6 +489,12 @@ export function machineAway(machine: Pick<Machine, "kind" | "enabled" | "state" 
 export function machineDotState(machine: Machine): string {
   if (machine.action_required === "setup" || asksWhatToConnect(machine)) return "setup";
   return machineAway(machine) !== null ? "disconnected" : machine.state;
+}
+
+/** That state as the dot of Settings → PCs & devices draws it: on the PC's row, and on its node of the connection map. */
+export function machineStatusDot(machine: Machine): StatusDotState {
+  const state = machineDotState(machine);
+  return state === "connected" ? "ready" : state === "setup" ? "needs-you" : state === "connecting" || state === "reconnecting" ? "checking" : state === "error" ? "failed" : "offline";
 }
 
 export type ManageAction = "rename" | "toggle" | "setup" | "update" | "hide" | "remove";

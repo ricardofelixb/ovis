@@ -16,6 +16,7 @@ import { paneStorageId } from "../../shared/machines.ts";
 import { createSecretScreen, throttledReads } from "./secretScreen.ts";
 import { TERMINAL_HISTORY_LINES } from "../../shared/terminal-flow.ts";
 import type { ClientRole, ServerMessage } from "../../shared/protocol.ts";
+import type { ConversationDeltaFrame } from "./conversationStream.ts";
 import type { Settings } from "./settings.ts";
 import type { TerminalColors } from "./themes.ts";
 import { measurableFontStack, openingFontStack, TERMINAL_FONT_STACK } from "./fontFamily.ts";
@@ -77,6 +78,7 @@ export interface TerminalMountDeps {
   cancelTouchRef: RefObject<() => void>;
   chatMountedRef: RefObject<boolean>;
   chatOutputRef: RefObject<(() => void) | null>;
+  chatDeltaRef: RefObject<((frame: ConversationDeltaFrame) => void) | null>;
   chatViewRef: RefObject<boolean>;
   clearModifiers: () => void;
   consumeModifiers: () => void;
@@ -201,8 +203,11 @@ const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/u;
 /** a herdr-core stream's screen is read for a masked prompt at most this often (secretScreen.ts throttledReads) */
 const PROMPT_READ_GAP_MS = 50;
 const USER_EVENTS = ["keydown", "beforeinput", "paste", "compositionstart", "compositionend", "pointerdown"] as const;
+/** Non-typing control sequences (mouse reports, focus in/out) must never clear manual scroll pan. */
+const isNonTypingControlSequence = (data: string): boolean => data === "\x1b[I" || data === "\x1b[O" || /^\x1b\[(<|M)/.test(data);
 
 export function useTerminalMount(deps: TerminalMountDeps): void {
+  const { chatDeltaRef } = deps;
   const roster = useContext(MachineRosterContext);
   const { setTerminalHistory, typeAheadRef, activeRef, agentRef, barKeyRef, baseFontRef, pinchingRef, cachedRef, watchedRef, cachedReleaseRef, cancelLeaveRef, cancelTouchRef, chatMountedRef, chatOutputRef, chatViewRef, clearModifiers, clipboardTimerRef, coarseRef, commitPendingText, composingRef, compositionCommitPendingRef, consumeModifiers, deferAttachRef, draftHeldForRef, draftPaneRef, endedRef, findOpenRef, fitRef, fittedRef, fixedGridRef, followCursorRef, followRef, frameGateRef, heldRef, hostRef, hyperlinksRef, keyboardHoldsRef, keyboardToggleFocusRef, leaveRef, lineScroll, machineId, machineSessions, mirroredRef, mirrorWrapRef, modifiersRef, modifyOtherKeysRef, noteClipboard, observeRef, onChatSuggestion, onInputRowFrameRef, onRoleAckRef, onServerMessageRef, openFileRef, openWebRef, reuseExternalLinkTabRef, osc52AllowedRef, codexDragRef, outputTargetRef, colors, paneRef, pendingEpochRef, pendingScopeRef, pendingSubmissionsRef, pinchBadgeRef, pinchStatusRef, presentationRef, presentedRef, reassertIfStaleRef, reattachRef, redrawGreeting, releaseAwayRef, idleReleaseRef, setIdleView, releaseRef, releasedRef, retireOutputRef, secretRef, secretNowRef, sessionRef, setChatInvalidation, setChatRefresh, setChatSent, setComposing, setConnected, setConnectedBefore, setConversationPushes, setDraft, setEnded, setHeld, setInputError, setInputReady, setObserving, setOutputError, setOutputReady, setParsedTarget, setReleased, setSecret, setSelectionQuote, setTerminal, setUnsupported, setViewHeld, setWatching, sharedGridRef, shortcutSettings, shownRef, sizesPty, socketRef, stackRef, stalledRef, stopKeyRef, submitRetention, syncNativeScrollRef, t, tRef, termRef, terminalFontSize, updateSettings, uploadFileRef, attachFilesRef, gridPasteRef, watchingRef, wheelStateRef, readsDragsRef } = deps;
 
@@ -318,6 +323,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         compositionEndTimer = null;
         compositionCommitPendingRef.current = false;
         setComposing(true);
+        if (paneRef.current !== null && !followRef.current && !observeRef.current && !heldRef.current && presentedRef.current && shownRef.current && !term.options.disableStdin) {
+          followTypedCursor();
+        }
       };
       const compositionEnd = () => {
         if (compositionEndTimer !== null) window.clearTimeout(compositionEndTimer);
@@ -492,7 +500,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // else at the bottom of the view (a cleared shell's prompt on the first row stays in sight).
       const followFold = (): void => {
         const bottom = fold.cursorBottom();
-        if (bottom !== null) layoutScroll(host, () => { host.scrollTop = bottom <= host.clientHeight ? 0 : bottom - host.clientHeight; });
+        if (bottom === null) return;
+        const before = host.scrollTop;
+        layoutScroll(host, () => { host.scrollTop = bottom <= host.clientHeight ? 0 : bottom - host.clientHeight; });
+        if (host.scrollTop !== before) syncInputViewport();
       };
       const wideOwner = {};
       const fold = createTerminalFold(term, host, {
@@ -550,10 +561,16 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           followFold();
           return;
         }
-        const row = screen.offsetHeight / term.rows;
+        const row = term.rows > 0 ? screen.offsetHeight / term.rows : 0;
         const cursorBottom = screen.offsetTop + (viewRows(term).cursorY + 1) * row;
-        const max = host.scrollHeight - host.clientHeight;
+        const max = Math.max(0, host.scrollHeight - host.clientHeight);
+        const beforeTop = host.scrollTop;
         layoutScroll(host, () => { host.scrollTop = cursorBottom <= host.clientHeight ? 0 : cursorBottom - row >= max ? max : cursorBottom - host.clientHeight; });
+        if (host.scrollTop !== beforeTop) syncInputViewport();
+      };
+      const followTypedCursor = (): void => {
+        panned = false;
+        followCursor();
       };
       followCursorRef.current = () => { panned = false; fold.sync(); followCursor(); };
       const keyboardHolds = (force: boolean): boolean => {
@@ -1077,7 +1094,14 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // what judges a typed key against the prompt (onData, the keys caught before an attach, typing lost with a
       // connection) runs promptReads.now() first
       const promptReads = throttledReads(PROMPT_READ_GAP_MS);
-      secretNowRef.current = () => { promptReads.now(); return secretRef.current; };
+      // A watched pane's screen is read once each of its frames is parsed (watch-data below), and a key can come after
+      // a frame drew a masked prompt but before that read, or take the pane back first, when the read no longer runs:
+      // while a watched frame of this output is unread, whatever judges a key also asks whether the screen's text ends in
+      // a masked prompt now (secretScreen.peek, which keeps nothing), so a password is never taken for text to hold. The
+      // answer judges that key alone: kept nowhere, it cannot outlive the screen it was read from.
+      let unreadWatched: { pane: string; owner: number; frames: number } | null = null;
+      const watchedPrompt = (pane: string | null): boolean => pane !== null && unreadWatched?.pane === pane && unreadWatched.owner === outputOwner && secretScreen.peek() !== null;
+      secretNowRef.current = () => { promptReads.now(); return secretRef.current ?? (watchedPrompt(paneRef.current) ? secretScreen.peek() : null); };
       // What the field shows: the prompt, and whether its answer is typed unchecked (HerdrSocket.typesSecret). That
       // changes when the bridge says what it takes, which can come after the prompt was drawn
       const showSecret = (pane: string, prompt: string | null): void => {
@@ -1087,6 +1111,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       };
       const retireOutput = (): void => {
         outputOwner++;
+        unreadWatched = null;
         invalidateArrowModes();
         outputFrames.length = 0;
         outputHead = 0;
@@ -1107,14 +1132,24 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         let peakInFlight = 0;
         let writes = 0;
         let written = "";
+        // holdParsed(true) keeps the callbacks of frames parsed from now on until holdParsed(false): their text is on
+        // screen while what runs once a frame is parsed (a watched pane's prompt read) has not run yet, as for a
+        // frame still parsing on a slow device
+        let heldCallbacks: (() => void)[] | null = null;
         const write = writeFrame;
         writeFrame = (data, callback) => {
           inFlight++;
           writes++;
           if (typeof data === "string") written = (written + data).slice(-4096);
           peakInFlight = Math.max(peakInFlight, inFlight);
-          write(data, () => { inFlight--; callback(); });
+          write(data, () => { inFlight--; if (heldCallbacks !== null) heldCallbacks.push(callback); else callback(); });
         };
+        Object.assign(host, { holdParsed: (hold: boolean) => {
+          if (hold) { heldCallbacks ??= []; return; }
+          const waiting = heldCallbacks ?? [];
+          heldCallbacks = null;
+          for (const callback of waiting) callback();
+        } });
         Object.assign(host, { failTerminal: () => term.failForTest() });
         Object.assign(host, { outputProbe: () => ({ ...term.oscStringState(), parsingReplay, replayOscOpen, retired: writingOutput && parsingOwner !== outputOwner, queued: outputFrames.length - outputHead, inFlight, peakInFlight, writes, written, frameSettled: frameGateRef.current.current,
           history: ((rows) => ({ scrollback: term.options.scrollback ?? 0, length: rows.length, viewportY: rows.viewportY, baseY: rows.baseY }))(screenRows(term)),
@@ -1251,14 +1286,18 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       const failResume = (): void => {
         const resumed = takeResume();
         if (resumed === null) return;
-        for (const typed of resumed.items) retainTyped(resumed.pane, typed, secretRef.current !== null);
+        promptReads.now();
+        const secretNow = secretRef.current !== null || watchedPrompt(resumed.pane);
+        for (const typed of resumed.items) retainTyped(resumed.pane, typed, secretNow);
       };
       const flushResume = (): void => {
         const resumed = takeResume();
         if (resumed === null) return;
+        promptReads.now();
+        const secretNow = secretRef.current !== null || watchedPrompt(resumed.pane);
         const late = performance.now() - resumed.since > RESUME_INPUT_WAIT_MS;
         sendInOrder(resumed.items, late || draftHeldForRef.current === resumed.pane, (typed) => sendTyped(resumed.pane, typed),
-          (typed) => retainTyped(resumed.pane, typed, secretRef.current !== null));
+          (typed) => retainTyped(resumed.pane, typed, secretNow));
       };
       const startResume = (pane: string, since = performance.now()): void => {
         failResume();
@@ -1282,7 +1321,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
             if (!socket.linkedSince(item.typedAt)) held = true;
             // as typing here: a masked prompt on screen now makes it secret (never held, never kept for a receipt),
             // and a draft held for this pane (a late attach held what came first) takes what follows it
-            const secret = secretRef.current !== null;
+            const secret = secretRef.current !== null || watchedPrompt(pane);
             const arrow = item.arrow !== undefined ? terminalChord(item.arrow, NO_STICKY_MODIFIERS) : null;
             const typed: Typed = { input: item.input, keys: arrow !== null ? [arrow] : null, chord: false, stop: false, secret, typedAt: item.typedAt, ...(arrow !== null ? { arrowModeEpoch: null } : {}) };
             if (held || draftHeldForRef.current === pane) retainTyped(pane, typed, secret);
@@ -1369,6 +1408,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         if (message.type === "conversation-changed" && message.pane_id === paneRef.current
           && chatMountedRef.current && document.visibilityState !== "hidden") {
           setChatInvalidation((current) => current + 1);
+        }
+        if (message.type === "conversation-delta" && message.pane_id === paneRef.current
+          && chatMountedRef.current && document.visibilityState !== "hidden") {
+          chatDeltaRef.current?.(message);
         }
         noteInputReady();
         // the attach an idle pane started for typing will not take it (held, stalled, failed, ended): the typing is
@@ -1479,7 +1522,10 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           }
           const owner = message.pane_id;
           // a masked prompt drawn while the tab only watches: what is typed to take the pane back is not kept for it
+          const stream = outputOwner;
+          unreadWatched = unreadWatched?.pane === owner && unreadWatched.owner === stream ? { ...unreadWatched, frames: unreadWatched.frames + 1 } : { pane: owner, owner: stream, frames: 1 };
           writeOutput(message.data, false, () => {
+            if (unreadWatched?.pane === owner && unreadWatched.owner === stream) unreadWatched = unreadWatched.frames > 1 ? { ...unreadWatched, frames: unreadWatched.frames - 1 } : null;
             if (!disposed && paneRef.current === owner && releasedRef.current) secretRef.current = secretScreen.read(owner);
           });
         } else if (message.type === "watch-end") {
@@ -1611,8 +1657,12 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         setConversationPushes(socket.conversationPushes());
       });
       const offDisconnect = session.onDisconnect(() => {
-        // the screen still shows what was parsed: its prompt decides what is kept of the typing the connection lost
+        // the screen still shows what was parsed: its prompt decides what is kept of the typing the connection lost and
+        // of what is typed while it is down. A watched prompt is asked for before retireOutput forgets which watched
+        // frames were unread, and kept as the screen's prompt until the next connection's output is read
         promptReads.now();
+        const watchedSecret = watchedPrompt(paneRef.current);
+        if (watchedSecret) secretRef.current = secretScreen.peek();
         cancelTouchRef.current();
         rereadHerdrUi = true;
         clearModifiers();
@@ -1662,7 +1712,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // xterm.js types Shift+Enter and Ctrl+Enter as plain Enter: Shift+Enter becomes the Alt+Enter
       // newline chord, Ctrl+Enter what modifyOtherKeys makes it (Claude Code's "send now") while
       // the program has asked for that, and stays Enter otherwise. A mirrored pane never hears that
-      // request, so its Ctrl+Enter goes as herdr's key, which herdr encodes as the program asked.
+      // request, so its Ctrl+Enter goes as herdr's key, which herdr encodes as the program asked. A pane on herdr's
+      // Windows control session types the console key record of the real key instead: herdr's key name carries none,
+      // and a program that asked for no keyboard protocol (Claude Code) gets a plain CR from it.
       let enterAs: string | null = null;
       let enterKey: string | null = null;
       const onModifiedEnter = term.onKey(({ key, domEvent: event }) => {
@@ -1672,8 +1724,9 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           || event.isComposing || event.keyCode === 229) return;
         if (event.shiftKey && !event.ctrlKey) enterAs = "\x1b\r";
         else if (event.ctrlKey && !event.shiftKey) {
-          enterKey = mirroredCtrlEnterKey(fixedGridRef.current, modifyOtherKeysRef.current);
-          enterAs = enterKey !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current);
+          const windows = paneRef.current !== null && socket.offersWindowsFit(paneRef.current);
+          enterKey = mirroredCtrlEnterKey(fixedGridRef.current, modifyOtherKeysRef.current, windows);
+          enterAs = enterKey !== null ? "\r" : ctrlEnterSequence(modifyOtherKeysRef.current, windows);
         }
       });
       // xterm.js types Alt+K as ESC k; a program that asked for modifyOtherKeys level 2 (Pi, gentle-shell) reads only
@@ -1811,10 +1864,19 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       };
       // what someone typed, pasted or pressed, told apart from the terminal's own answers to the program at their source
       let userTyped = false;
-      const userInputSubscription = term.onUserInput(() => { userTyped = true; });
-      const userInput = { wasUserInput: (): boolean => { const was = userTyped; userTyped = false; return was; } };
+      let userMouse = false;
+      const userInputSubscription = term.onUserInput((mouse) => { userTyped = true; userMouse = mouse; });
+      const userInput = {
+        take: (): { automatic: boolean; mouse: boolean } => {
+          const automatic = !userTyped;
+          const mouse = userTyped && userMouse;
+          userTyped = false;
+          userMouse = false;
+          return { automatic, mouse };
+        },
+      };
       const typeData = (data: string): void => {
-        const automatic = !userInput.wasUserInput();
+        const { automatic, mouse } = userInput.take();
         if (!touchWheelDispatching && (barKeyRef.current !== null || stopKeyRef.current !== null || pasting)) cancelTouchRef.current();
         // the split half following the other half's grid of the same tab draws it only: the active
         // half's terminal answers the program's queries (a second answer would reach it as typing),
@@ -1857,7 +1919,7 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
         // while a masked prompt is on screen, what is typed goes to the program or nowhere: never
         // into a draft, which is kept in the clear and offered back for review
         promptReads.now();
-        const secret = secretRef.current !== null || promptUnknownFor === current;
+        const secret = secretRef.current !== null || promptUnknownFor === current || watchedPrompt(current);
         const input = data;
         const key = keyFromData(data);
         const composed = composedChord !== null && input === composedChord.letter ? composedChord.chord : null;
@@ -1906,15 +1968,17 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
           ...(arrow !== null ? { arrowModeEpoch: arrowModeWitness === arrowModeEpoch ? arrowModeEpoch : null } : {}), ...(automatic ? { automatic } : {}) };
         if (!composingRef.current && !automatic) beganMark = null;
         adoptTypeAhead(current);
+        const genuineTypedInput = !automatic && !mouse && !touchWheelDispatching && (pasting || !isNonTypingControlSequence(input));
         // typed into a tab taking its pane back from idleness: it waits for the new attach (never a password)
         if (resumeInput !== null && resumeInput.pane !== current) takeResume();
         // a mouse report is for the grid it was pressed on: the attach redraws the pane at another, so it is not kept
         if (resumeInput !== null && /^\x1b\[(<|M)/.test(input)) return;
         if (resumeInput !== null && !secret) {
+          if (genuineTypedInput) followTypedCursor();
           resumeInput.items.push(typed);
           return;
         }
-        sendTyped(current, typed);
+        if (sendTyped(current, typed) && genuineTypedInput) followTypedCursor();
       };
       const onData = term.onData(typeData);
       // a click a program asked for without SGR (mode 1000 alone) is reported in X10 bytes, which go as typing does
@@ -1923,12 +1987,12 @@ export function useTerminalMount(deps: TerminalMountDeps): void {
       // can name, so a press that was sent always gets its release.
       const onBinary = term.onBinary((data) => {
         const report = /^\x1b\[M([\s\S])([\s\S])([\s\S])$/.exec(data);
-        if (!report) return;
+        if (!report) { userInput.take(); return; }
         const [, button, col, row] = report as unknown as [string, string, string, string];
         const code = button.charCodeAt(0) - 32;
         const release = (code & 3) === 3 && (code & 96) === 0;
         const within = (cell: string): string => (cell > "\x7e" ? "\x7e" : cell);
-        if (!release && (col > "\x7e" || row > "\x7e")) return;
+        if (!release && (col > "\x7e" || row > "\x7e")) { userInput.take(); return; }
         typeData(`\x1b[M${button}${within(col)}${within(row)}`);
       });
 

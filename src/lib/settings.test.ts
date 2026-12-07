@@ -13,7 +13,7 @@ import { SHARED_SETTING_KEYS } from "../../shared/preferences.ts";
 import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings } from "../../shared/telemetry.ts";
 import { NOTICE_VERSION } from "../../shared/telemetry-notice.ts";
 import { SETTING_SCOPE, telemetrySettingsSnapshot, alertPrefs, CHAT_FONT_MAX, CHAT_FONT_MIN, CHAT_LANE_MAX_REM, CHAT_LANE_MIN, CHAT_WIDTHS, chatFontSize, chatLaneLength, chatLaneWidth, DEFAULT_SETTINGS, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, quickReplyButtons, sanitizeSettings, terminalTheme, forgetPaneViews, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES, wantsVoiceInput } from "./settings.ts";
-import { applyToDocument, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_SECRET_FIELD_STORAGE_KEY } from "./settings.ts";
+import { applyToDocument, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_SECRET_FIELD_STORAGE_KEY, WORKING_STYLE_STORAGE_KEY, WORKING_STYLES } from "./settings.ts";
 import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "./customThemes.ts";
 import { CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY } from "./themeBoot.ts";
 import { sanitizeSettings as oldSanitizeSettings, saveSettings as oldSaveSettings } from "./settings.legacy-fixture.ts";
@@ -578,8 +578,8 @@ describe("saved theme migration", () => {
     expect(loadSettings().composerPasteSend).toBe(false);
   });
 
-  it("keeps Expand thinking, Collapse work and Files beside the pane in keys of their own, out of an old tab's whole-record save", () => {
-    for (const [key, stored, initial] of [["expandThinking", "ovis:expand-thinking", false], ["foldWork", "ovis:fold-work", true], ["filesPanel", "ovis:files-panel", false]] as const) {
+  it("keeps device-only toggles in their own keys, out of an old tab's whole-record save", () => {
+    for (const [key, stored, initial] of [["expandThinking", "ovis:expand-thinking", false], ["foldWork", "ovis:fold-work", true], ["filesPanel", "ovis:files-panel", false], ["composerAttachLongPaste", "ovis:composer-attach-long-paste", true]] as const) {
       expect(loadSettings()[key]).toBe(initial);
       saveSettings(sanitizeSettings({ [key]: !initial }));
       expect(JSON.parse(records.get(main) ?? "{}")).not.toHaveProperty(key);
@@ -593,6 +593,13 @@ describe("saved theme migration", () => {
       records.set(stored, "not json");
       expect(loadSettings()[key]).toBe(initial);
     }
+  });
+
+  it("attaches long pastes on a device that never chose, and keeps an explicit off", () => {
+    expect(loadSettings().composerAttachLongPaste).toBe(true);
+    expect(sanitizeSettings({}).composerAttachLongPaste).toBe(true);
+    records.set("ovis:composer-attach-long-paste", "false");
+    expect(loadSettings().composerAttachLongPaste).toBe(false);
   });
 
   it("keeps Reuse tab for external links in its own key, out of an old tab's whole-record save", () => {
@@ -1865,6 +1872,40 @@ describe("shared settings", () => {
     }
     for (const bad of [null, "", "Editorial", "classic", 1]) {
       expect(sanitizeSettings({ markdownStyle: bad }).markdownStyle).toBe("editorial");
+    }
+  });
+
+  it("defaults workingStyle to wool, sanitizes unknown values, and keeps it per-device in its own storage key", () => {
+    expect(DEFAULT_SETTINGS.workingStyle).toBe("wool");
+    expect(SETTING_SCOPE.workingStyle).toBe("device");
+    for (const style of WORKING_STYLES) {
+      expect(sanitizeSettings({ workingStyle: style }).workingStyle).toBe(style);
+    }
+    for (const bad of [null, "", "Wool", "pulse", 1]) {
+      expect(sanitizeSettings({ workingStyle: bad }).workingStyle).toBe("wool");
+    }
+    const records = new Map<string, string>();
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => records.get(key) ?? null,
+          setItem: (key: string, value: string) => { records.set(key, value); },
+          removeItem: (key: string) => { records.delete(key); },
+        },
+        matchMedia: () => ({ matches: false }),
+      },
+    });
+    try {
+      expect(loadSettings().workingStyle).toBe("wool");
+      saveSettings(sanitizeSettings({ workingStyle: "spark" }));
+      expect(JSON.parse(records.get("ovis:settings") ?? "{}")).not.toHaveProperty("workingStyle");
+      expect(JSON.parse(records.get(WORKING_STYLE_STORAGE_KEY) ?? "null")).toBe("spark");
+      expect(loadSettings().workingStyle).toBe("spark");
+    } finally {
+      if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+      else Reflect.deleteProperty(globalThis, "window");
     }
   });
 });
