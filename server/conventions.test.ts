@@ -20,7 +20,7 @@ describe("PTY sidecar boundary", () => {
   const LOAD = /\bfrom\s*["'](?:@lydell\/)?node-pty[^"']*["']|\bimport\s*\(?\s*["'](?:@lydell\/)?node-pty[^"']*["']|\b(?:require|createRequire\s*\([^()]*(?:\([^()]*\))?[^()]*\))\s*\(\s*["'](?:@lydell\/)?node-pty[^"']*["']/;
 
   it("never loads node-pty", () => {
-    const code = [...files("{server,src,shared,scripts,site,telemetry}/**/*.{ts,tsx,mjs,cjs,js}"), "vite.config.ts"].filter((file) => file !== "server/conventions.test.ts");
+    const code = [...files("{server,src,shared,scripts,site,telemetry,tui}/**/*.{ts,tsx,mjs,cjs,js}"), "vite.config.ts"].filter((file) => file !== "server/conventions.test.ts");
     const loads = matches(code, LOAD);
     fail(loads.map((load) => load.at),
       "node-pty must never load inside Bun: it panics the runtime (oven-sh/bun#18546). PTY work goes through PtySession (server/pty/session.ts) on the Rust PTY host (crates/pty-sidecar).");
@@ -214,6 +214,7 @@ describe("herdr socket", () => {
     "server/line-call.ts": "one request to a private tool broker's socket, never herdr's",
     "server/ssh-askpass.ts": "the SSH askpass helper's own private socket, not herdr's",
     "server/approvals/relay.ts": "an agent's approval hook reaching the approval hub's own socket or pipe, not herdr's",
+    "server/approvals/extension.ts": "the generated pi, omp and omo extension reaching the approval hub's own socket or pipe for live stream deltas, not herdr's",
     "server/herdr-core/adapter.ts": "a liveness probe of the core adapter's own socket before startup: sends no request",
     "server/herdr-core/runtime.ts": "a liveness probe of herdr-core's socket, not herdr's: connects and closes, sends nothing",
     "server/runtime-move-lock.ts": "the herdr-core move's own lock socket, not herdr's: asks which Ovis server holds it",
@@ -336,7 +337,7 @@ describe("server entries", () => {
 
   it("starts the server's own entries only through entryCommand", () => {
     // a *.test-helpers.ts is test support, as a test is: it runs from a checkout, never in the compiled binary
-    const starts = matches([...serverCode(), "scripts/plugin.ts"].filter((file) => file !== "server/entries.ts" && !file.endsWith(".test-helpers.ts")), START_BY_PATH);
+    const starts = matches([...serverCode(), "scripts/plugin.ts", "scripts/plugin-tui.ts"].filter((file) => file !== "server/entries.ts" && !file.endsWith(".test-helpers.ts")), START_BY_PATH);
     fail(starts.filter((start) => !(start.file in ALLOWED)).map((start) => start.at),
       "Start the server's own code with entryCommand(name) from server/entries.ts (add the entry to ENTRIES), never with process.execPath and a .ts path: the compiled binary has no such file.");
     const users = new Set(starts.map((start) => start.file));

@@ -149,6 +149,17 @@ pane with `herdr pane report-metadata <pane_id> --source <id> --token role=backg
 moves up with the others until it is answered, and a pinned one stays in the pinned card. Panes
 without the tag stay where they are.
 
+To close several agents at once, Cmd-click (Ctrl-click off a Mac) their rows in the **Agents** list,
+or Shift-click to pick every row between two; a pinned agent joins only when it is clicked itself.
+From the keyboard, Cmd+Enter (Ctrl+Enter off a Mac) on a focused row picks or unpicks it, and
+Shift+Enter picks every row up to it.
+Right-click one of the picked rows and choose **Close N agents**: it asks once, then closes each
+agent's pane as its own Close pane does, saying first how many are still working or waiting for you
+and which workspaces close with their last pane. A right-click on a row outside the pick opens that
+row's menu as before, and Esc drops the pick. With a pick, your Close pane shortcut closes the picked
+agents instead. A watching device, a PC you only view and a locked agent
+cannot be picked.
+
 Workspaces can be set apart the same way: tag each one a tool opens for its workers with
 `herdr workspace report-metadata <workspace_id> --source <id> --token role=background`, and turn on
 **Settings > Appearance > Background workspaces apart** (off by default). The sidebar then lists those
@@ -176,7 +187,8 @@ Its terminals are its own. The app starts a herdr-core of its own (the session `
 **The `ovis` command:** the installer puts it in `~/.local/bin`. It runs the installed Ovis's own command line (`scripts/plugin.ts`), which it finds each time it runs, so it keeps working after an update or a reinstall:
 
 ```bash
-ovis           # show status
+ovis           # at a terminal with a running herdr-core: its terminals; otherwise: ovis status
+ovis tui       # herdr-core's terminals in this terminal, with herdr's keys (Linux and macOS)
 ovis login     # add this PC to your Ovis account (also: ovis add): sign in, type yes, then press Add on your phone
 ovis join --invite-file ./ovis-invite.txt   # the same with an invite line you already have (your file's path), no sign-in here
 ovis logout    # take this PC out of its account: Revoke all (code-paired devices too), after a typed yes
@@ -193,7 +205,11 @@ A terminal Ovis opens needs none of this: it has the app's `ovis` first on its P
 `ovis --help` and `ovis <command> --help` only print, and a flag a command does not take is refused (exit 2) before
 anything runs. The older names keep working without a word: `add` and `link` are `login`, `link --code` is
 `pair --relay`, and `pair --approve` is `approve`. On Windows, `install.ps1` puts `ovis` (`ovis.cmd`, beside the
-compiled server) on your PATH for new terminals; plain `ovis` shows `ovis status`.
+compiled server) on your PATH for new terminals; plain `ovis` there shows `ovis status`.
+
+Plain `ovis` opens the [terminal screen](tui.md) if the selected herdr-core session is already running and both
+standard input and output are terminals. Otherwise it prints the same output and exits with the same code as
+`ovis status`. Only explicit `ovis tui` offers to start a core.
 
 An `ovis` of your own that is already in `~/.local/bin` is left as it is, and the installer says so. So is another `ovis` elsewhere on your PATH: where `~/.local/bin` comes before it, the installer writes no command, since that would take its name; where it comes first, the installer writes the command and says to call it by its path. That other `ovis` keeps the name only until `~/.local/bin` comes before it on your PATH (a shell profile that puts `~/.local/bin` first does that at the next login), and from then on `ovis` is the installer's command. Without the command (an install from before it, until the installer is run again; Windows; a checkout), run the script itself, `bun scripts/plugin.ts <command>`, in the folder that holds Ovis: a checkout, or the plugin's own folder:
 
@@ -595,13 +611,14 @@ On an iPhone or iPad the app needs iOS 16 or later (Safari 16 or later on a Mac)
 Signed Android APKs built from `main` are published on the [android-nightly](https://github.com/ovis-sh/ovis/releases/tag/android-nightly) GitHub prerelease (`Ovis-android-nightly-<YYYYMMDD>-<commit>.apk` with its `.sha256` checksum):
 
 - **Installs beside the store app.** The APK uses package ID `sh.ovis.app.nightly` (**Ovis Nightly**), signed with a dedicated Nightly-only certificate (`SHA-256: 8c785c533cc4fd1593330726d19e9197542363edc9857858400b057a4eb62bdb`), so newer builds install over the previous signed Nightly without losing your paired PCs or app data.
+- **Updates itself.** When Ovis Nightly opens, it checks the android-nightly prerelease (at most every half hour), downloads a newer Nightly, checks its SHA-256 and offers to install it; **Settings → About** shows the running Nightly with **Check for updates** and **Restart to Update**. Android asks once to let Ovis Nightly install apps. **Settings → About → Get beta updates** (on by default) turns the check when the app opens off; Check for updates still works by hand. The store app never updates itself this way.
 - **Obtainium.** To track updates in [Obtainium](https://obtainium.imranr.dev/) without depending on GitHub's recent-releases page limit, add the app with:
   - **App Source URL:** `https://github.com/ovis-sh/ovis/releases/expanded_assets/android-nightly`
   - **Override Source:** `HTML`
   - **Custom APK link filter by regular expression:** `Ovis-android-nightly-\d{8}-[0-9a-f]{9}\.apk$`
   - **Version string extraction regular expression:** `Ovis-android-nightly-(\d{8}-[0-9a-f]{9})\.apk$`, with **Match group to use** set to `1`
 
-  The app reports the same version name in every Nightly, so Obtainium turns off its version detection after the first install and tracks the version taken from the APK's name.
+  The app's version name (`1.0.12-nightly.5540`) does not match the version taken from the APK's name, so Obtainium turns off its version detection after the first install and tracks the version taken from the APK's name.
 - **Without Google Play Services.** Connecting over the Ovis relay, Tailscale, Wi-Fi and SSH works without Google Play Services. Push alerts don't: the app's alerts go through Firebase Cloud Messaging, which needs Google Play Services.
 
 ### Through the Ovis relay
@@ -1099,8 +1116,12 @@ Whether the core runs is read from its socket file (`HC_SOCKET`, `socket` in hc'
 session, `default` otherwise); nothing connects to it.
 
 On Windows the automatic choice stays on herdr: Ovis serves herdr-core when it is chosen in
-Settings, or when `OVIS_RUNTIME=herdr-core` is set, as the desktop app sets it. Settings and
-`/api/health` find herdr there in `%LOCALAPPDATA%\Programs\Herdr\bin` and `%APPDATA%\herdr`.
+Settings, or when `OVIS_RUNTIME=herdr-core` is set. Settings and `/api/health` find herdr there in
+`%LOCALAPPDATA%\Programs\Herdr\bin` and `%APPDATA%\herdr`.
+
+The desktop app always serves its own bundled herdr-core, on every OS, whatever `OVIS_RUNTIME` it
+was started with, and Settings cannot switch it. To see herdr TUI's terminals, run Ovis as a herdr
+plugin instead.
 
 **Moving everything to herdr-core.** On a Linux or macOS PC where Ovis serves herdr's TUI through
 its own launcher and no Herdr app is installed, **Settings → Runtime** offers **Move
@@ -1267,7 +1288,7 @@ Each `OVIS_*` variable was called `HERDR_WEB_*` before Ovis took its name (`OVIS
 | `OVIS_PUSH_SUBJECT` | this repository's URL | VAPID contact URL or `mailto:` address |
 | `OVIS_BUNDLE_MANIFEST` | unset | Remote-PC bundle manifest (path or URL) that overrides local and published bundles |
 | `OVIS_HERDR_BIN` | `herdr` | herdr executable used for terminal attach |
-| `OVIS_RUNTIME` | chosen | `herdr-core` shows the terminals of [herdr-core](https://herdr.dev/core) (`hc`), the core the Herdr desktop app runs on, instead of herdr's TUI server. Unset, the runtime chosen in Settings, else what the PC has, decides; set, it wins and Settings cannot switch: see [Herdr app terminals](#herdr-app-terminals) |
+| `OVIS_RUNTIME` | chosen | `herdr-core` shows the terminals of [herdr-core](https://herdr.dev/core) (`hc`), the core the Herdr desktop app runs on, instead of herdr's TUI server. Unset, the runtime chosen in Settings, else what the PC has, decides; set, it wins and Settings cannot switch: see [Herdr app terminals](#herdr-app-terminals). The desktop app always uses its own herdr-core |
 | `OVIS_HC_BIN` | found | hc executable used with `OVIS_RUNTIME=herdr-core`, and the only one tried when set: the server runs it as its one `hc connect`, which also carries the live terminals. One whose `--version` does not say `hc …` stops the server with a message that names it, and no other hc is run in its place (see [Herdr app terminals](#herdr-app-terminals)). `HC_SESSION` and `HC_SOCKET` pick the core as for any hc command |
 | `OVIS_SSH` | `ssh` (Git for Windows' on Windows) | OpenSSH client for [remote PCs](#remote-pcs-over-ssh); the `sftp` and `ssh-keygen` beside it are used too |
 | `OVIS_APP_NAME` | unset (`Ovis`) | The name the installed app has on a phone or computer, for example the PC's name. Each PC installs as an app of its own, and without it they are all called `Ovis`. An app already installed takes the new name when the browser next updates it, usually within a day or two, without a reinstall. Keep it short: a home screen cuts a long label |
@@ -1303,14 +1324,17 @@ did not is never offered one. To opt in, write `beta` to the `update-channel` fi
 next check, within 5 minutes, offers the newest beta, and it installs like a release. To leave,
 remove the file or write `stable`: nothing is downgraded, and the PC waits for the next release.
 
-The desktop app has a switch for it: **Settings → About → Get beta updates** (Mac and Linux; there are
-no beta builds of the Windows app). It writes `beta` or `stable` to the app's own state dir
+A beta build of the desktop app has a switch for it: **Settings → About → Get beta updates** (Mac and
+Linux; there are no beta builds of the Windows app). A release build does not show it: to get the
+betas there, install a beta build of the app from the
+[desktop-beta](https://github.com/ovis-sh/ovis/releases/tag/desktop-beta) release, which then
+follows the betas by itself: when it starts and the `update-channel` file below names no channel, it
+writes `beta` there, so the releases it updates to keep following the betas too. The switch writes `beta` or `stable` to the app's own state dir
 (`server/update-channel` in the app's data folder) and checks at once. On beta the app updates from
 the beta builds of the app, or from a release that is newer than the last beta (a release day, before
-the next beta is made). Turning it off downgrades nothing: the app keeps the version it runs until a
-newer release. A beta build of the app follows the betas by itself until the switch is turned off; a
-release build follows releases until it is turned on. `OVIS_UPDATE_CHANNEL` wins over the switch,
-which is then not shown.
+the next beta is made). Turning it off downgrades nothing: the app keeps the beta it runs, with the
+switch, until a newer release, which then follows the releases and has no switch. `OVIS_UPDATE_CHANNEL`
+wins over the switch, which is then not shown.
 
 ### Updating herdr
 
@@ -1331,6 +1355,13 @@ A message holds the event (`install` or `update`), a random ID made on this PC, 
 The daily active message goes out at most once per UTC day on which the app is opened in a browser. It's dated with that day even when it goes out later (for example after the ten-minute wait), and it's sent again the same day only if a new kind of coding agent shows up (with the usage already sent), or, at most once an hour and only when the app is opened, when the day's usage below changed (a day's last usage goes out with the next day's message). A visit and its usage are recorded only once the current notice has been shown: nothing from before then is kept or sent. It holds the event (`active`), the day, the random ID, the app's version, the OS and CPU architecture, how the app was installed, the terminal runtime, `harnesses`: the kinds of coding agents running in herdr panes, taken from a fixed list (such as `claude` or `codex`), with any other agent counted as `other`, and `usage`: the kinds of screen the app was opened on that day (the iOS, Android or Mac app, an installed web app or a browser tab, each on a phone or a computer), how those screens reached this PC (from this PC itself, the local network, Tailscale, Funnel, a device paired through the Ovis relay whether it came through the relay or directly on the same network, Portal (when Portal proved the request) or another proxy; only those words, never an address, a Portal name or a relay ID), and three counts: prompt answers sent from the app, pane alerts that reached a device, and pane alerts tapped. From apps since they were added, `usage` also holds `agents`: for each kind of agent seen that day, the most of its panes seen at one visit, split into the ones this Ovis server started (`ovis`) and the rest (`other`: started by hand, by herdr, or before the server last restarted), and the versions its sessions named, as major.minor only and at most four (only Claude Code, Codex and OpenCode, whose session records say it); and `answers`: how the day's answers to agents' questions and approvals went, each as a range (1: 1-2 times, 2: 3-9, 3: 10-29, 4: 30 or more): `native` (through the agent's own service, hook, extension or ACP keeper, with no keys), `record` (keys for a card read from the agent's session record), `screen` (keys for a card read off the screen), and `terminal` (a wait the agent reported ended with no answer from the app: answered at the terminal or from another client, or the agent moved on by itself). A count made on a day the app is not opened is never sent. Pane names, paths, terminal content, which pane or agent an answer or alert was for, and the time of day are never part of the active message, and a remote PC's panes aren't included. The counts message below names a kind of agent, but only for switches between chat and terminal.
 
 Once a UTC day on which the app was used has ended, a counts message goes out once for that day (from apps since the version 6 notice). It holds the event (`counts`), the day, the random ID, the app's version that day, and how often the app's fixed controls were used that day, in a window at most 640 pixels wide (`narrow`) and in a wider one (`wide`) apart. Each count has a name from a fixed list (`TELEMETRY_COUNTERS` in [`shared/telemetry.ts`](../shared/telemetry.ts)): chat messages sent; the composer's Attach, voice, Paste and send, Stop, hold, slash-command, quick-reply and suggestion buttons; the agent inbox entered and left, its rail buttons, filter and search, and sessions opened from it; switches between chat and terminal, counted once under the kind of agent in the pane (from the same fixed list as `harnesses`, or `shell` for a pane with none) and once under how the switch was asked for (the header's buttons, the pane's own control, the shortcut or the command palette); and some actions (new workspace, new tab, split, close pane, files, settings, sidebar, agent inbox) by how they were taken (a button, a menu, the shortcut or the palette). An action is counted when it is asked for and the app can act on it then, even if the PC later refuses it (a new tab herdr turns down, a split that fails); one the app cannot act on at that moment is not counted. A count is sent only as a range, 1-2, 3-9, 10-29, or 30 or more, and a control not used is left out. With them goes a list of the controls that were shown that day (such as the voice button or the agent inbox), so a control nobody saw can be told from one nobody used. Only what is pressed after the version 6 notice was shown, while the switch is on, is counted, and an action on a pane only on this PC's own panes: a remote PC's panes, a watching device and a switch the app makes by itself (such as one to show a search result) are not. An action that is on no pane (opening Settings, a new workspace, the agent inbox) is counted whichever PC it is for. What was typed, which pane, workspace or project, what an agent said, and when in the day something was pressed are never part of it. The exact numbers stay on this PC; the message goes once, after the day has ended, and the receiver takes it up to 14 days late. It carries no country, and the receiver keeps none with it; the same day's active message, which does carry one, can be matched to it by the random ID and the day.
+
+The daily counts format also supports how a PC was successfully opened: by the account's sign-in
+key (`open_by_account_key`), by a pairing saved on this device (`open_by_saved_pairing`), by that
+saved pairing after the PC refused the account key (`open_by_saved_fallback`), or by making a new
+pairing (`open_by_join`), counted per session opened, on the PC whose page opened it. These use the
+same ranges and opt-out, and counting never delays the open. The counter adds no account, PC or
+pairing identifier to the existing message.
 
 The snapshot is the last one a browser reported to this server, not a list of devices or a complete picture of a person. Changing a setting updates that local snapshot but does not send another telemetry event. Before a browser reports, `settings` is `null`. The receiver ([`telemetry/`](../telemetry/README.md)) keeps the event fields, the day and the country the message came from (two letters, such as `KR`, worked out by its host from the connection), and never stores your IP address or anything finer than the country. The random install ID and settings can link events from an installation; they do not guarantee anonymity.
 
@@ -1469,7 +1500,7 @@ connection.
 <details>
 <summary><b>Does it replace herdr's own TUI?</b></summary>
 
-No. Both attach to the same terminals at the same time. Use the TUI at your desk and the web app anywhere else. Nothing needs to be stopped or handed over.
+No. Both attach to the same terminals at the same time. Use the TUI at your desk and the web app anywhere else. Nothing needs to be stopped or handed over. herdr-core has no screen of its own: there, `ovis tui` is the one, with herdr's keys ([Terminal screen](tui.md)).
 </details>
 
 <details>
@@ -1505,6 +1536,8 @@ See [Access and safety](#access-and-safety) for who can connect to the app.
 <summary><b>An agent is missing from the chat, or shows only terminal text.</b></summary>
 
 The chat needs the agent's own session file. Check that the agent runs in a herdr pane on this PC (or on an added PC) and has already written its first message. Agents without a native reader always get the terminal-text view, and the Terminal view always works.
+
+On Linux or WSL, several Codex panes can share one background server. If Ovis cannot tell which conversation a pane shows, use **Terminal** for that running session. For a new conversation with Codex 0.174, open a shell in a new herdr pane and run `codex --no-daemon`. That Codex process keeps its own transcript open, which lets Ovis identify it after the first message. The flag applies to that launch only and takes it outside the shared background server.
 </details>
 
 <details>

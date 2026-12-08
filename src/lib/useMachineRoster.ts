@@ -4,7 +4,7 @@ import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, Pend
 import type { ServerMessage } from "../../shared/protocol.ts";
 import { ApiError, authenticate, fetchMachines, observePaneSessions, paneSessionEvents, paneSessionsMoving, verifySourceBoot } from "./api.ts";
 import { passingFolder, recentDirectories } from "./recent-directories.ts";
-import { keepMachineEvents } from "./machineEventStream.ts";
+import { keepRosterFeed } from "./rosterFeed.ts";
 import { useHiddenLens } from "../fork/hidden/hiddenAgents.ts";
 import { MachineSessionRegistry } from "./machineSession.ts";
 import { receiveSeen } from "./seenFinishes.ts";
@@ -14,7 +14,7 @@ import { machineWithPaneStatus } from "./snapshot.ts";
 import { currentOtherPcs, otherPcServer, pageRoster, useOtherPcRows, withOtherPcs } from "./relay/otherPcs.ts";
 import { setAgentRowTokens } from "./agentRowTokens.ts";
 import { stateWatch } from "./agentStateWatch.ts";
-import { SnapshotRequests } from "./snapshotRequests.ts";
+import { RosterLedger, type RosterAnswer } from "./rosterLedger.ts";
 import { ReorderCoordinator } from "./workspaceOrder.ts";
 import { linkSearch, readLink, type AppLink } from "./deepLink.ts";
 import type { TerminalPeek } from "./terminalPeek.ts";
@@ -26,7 +26,7 @@ import { pruneWaitingSends } from "./sentWaiting.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 import { displayPaneTitle } from "../components/Sidebar.tsx";
 import { useHeaderConnection, type HeaderConnection } from "./headerConnection.ts";
-import { CarrierDownError } from "./transport.ts";
+import { CarrierDownError, getTransport } from "./transport.ts";
 import type { usePreferencesSync } from "./preferencesSync.ts";
 import type { useAlertSignals } from "./useAlertSignals.ts";
 import { receiveOmarchyTheme } from "./omarchyTheme.ts";
@@ -85,10 +85,6 @@ export function sameData(a: unknown, b: unknown): boolean {
 }
 type PaneStatus = Extract<ServerMessage, { type: "pane-status" }>;
 
-const RECOVERY_DROPS = 2;
-const RECOVERY_HELD = 64;
-interface Recovering { entered: number; dropped: number; held: { told: number; message: PaneStatus }[] }
-
 const REFETCH_DEBOUNCE_MS = 500;
 const HIDDEN_PANE_STATUS_BATCH_MS = 250;
 
@@ -96,7 +92,7 @@ export function useRosterState(desktopDrive = false) {
   const [machineSessions] = useState(() => new MachineSessionRegistry());
   useEffect(() => () => machineSessions.closeAll(), [machineSessions]);
   const [roster, setMachines] = useState<Machine[]>([]);
-  const others = useOtherPcRows();
+  const { others, pagePc } = useOtherPcRows();
   // Keep the wire roster intact. Every view in the own desktop window sees these PCs as driving.
   const allMachines = useMemo<Machine[]>(() => {
     const own: Machine[] = desktopDrive && roster.some((pc) => pc.own_window_drives === true && pc.view_only === true)
@@ -105,11 +101,11 @@ export function useRosterState(desktopDrive = false) {
         const { view_only, ...driving } = pc;
         return driving;
       }) : roster;
-    if (others.length === 0) return own;
     // a PC the page's PC only lets this device watch is listed once, as the tree this device opens itself
+    if (others.length === 0) return withOtherPcs(own, others, pagePc);
     const trees = new Set(others.map((pc) => pc.server_id));
-    return [...own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), ...others];
-  }, [desktopDrive, roster, others]);
+    return withOtherPcs(own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), others, pagePc);
+  }, [desktopDrive, roster, others, pagePc]);
   // the one place hidden agents leave the roster the app reads (fork/hidden/hiddenAgents.ts)
   const machines = useHiddenLens(allMachines);
   const [machineRosterLoaded, setMachineRosterLoaded] = useState(false);
@@ -171,7 +167,7 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
   lockedRef: RefObject<boolean | null>;
   refetchTimer: RefObject<number | null>;
 }) {
-  const snapshotRequests = useRef(new SnapshotRequests());
+  const ledger = useRef(new RosterLedger());
   const stream = useRef({ open: false, localConnected: false });
   const polling = useRef<((readNow: boolean) => void) | null>(null);
   const [link, setLink] = useState<RosterLink>({ open: false, before: false });
@@ -189,7 +185,7 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
   const onRosterStream = useCallback((update: RosterStreamUpdate) => {
     setLink((previous) => rosterLinkAfter(previous, update));
     // a roster pushed over the carrier proves it is back, though no read has got through: on a busy PC the PC's own
-    // news overtakes every read (SnapshotRequests), and the lost carrier would be told on long after its return
+    // news overtakes every read (RosterLedger), and the lost carrier would be told on long after its return
     if (Array.isArray(update)) { stateWatch.pushed(); carrierBack(); }
     else stateWatch.subscription(update);
     const previous = stream.current.open && stream.current.localConnected;
@@ -216,53 +212,36 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
   }, [locked]);
   const loadRef = useRef<() => Promise<void>>(async () => {});
   const [reorderCoordinator] = useState(() => new ReorderCoordinator({ verify: verifySourceBoot, onSettled: () => void loadRef.current() }));
-  const recovery = useRef({ machines: new Map<string, Recovering>(), told: new Map<string, number>() });
+  // the PCs whose pushed compact roster could not be read: the next full read gives their rows
+  const recovery = useRef(new Set<string>());
   const read = useCallback(async (full: boolean) => {
     const started = reorderCoordinator.loadStarted();
     const asked = stateWatch.asked();
     const readAfter = paneSessionEvents();
-    const toldBefore = new Map(recovery.current.told);
+    const ticket = ledger.current.begin();
     try {
-      await snapshotRequests.current.read(() => fetchMachines(undefined, full).then(pageRoster), (next) => {
-        paneLifetimes.observe(next, displayPaneTitle);
-        pruneWaitingSends(next);
-        observePaneSessions(next, readAfter);
-        if (stream.current.localConnected && !localConnectedIn(next)) {
-          stream.current.localConnected = false;
-          polling.current?.(false);
-        }
-        reorderCoordinator.roster(withOtherPcs(next), { kind: "load", started });
-        for (const machine of next) recovery.current.machines.delete(machine.id);
-        setMachines((previous) => sameData(previous, next) ? previous : next);
-        rosterIn();
-        stateWatch.read(asked);
-        setMachineRosterLoaded(true);
-        carrierBack();
-        setError(null); setLocked(false);
-      }, full ? (next) => {
-        // A PC whose own messages keep overtaking its reads would never recover: after RECOVERY_DROPS such
-        // reads, the next one begun in this recovery is applied anyway, with the pane statuses that came while
-        // it was out on top
-        const { machines: waiting, told } = recovery.current;
-        const recovered = next.flatMap((machine) => {
-          const recovering = waiting.get(machine.id);
-          if (!recovering) return [];
-          const before = toldBefore.get(machine.id) ?? 0;
-          if ((told.get(machine.id) ?? 0) !== before && (recovering.dropped < RECOVERY_DROPS || before < recovering.entered)) {
-            recovering.dropped++;
-            return [];
-          }
-          waiting.delete(machine.id);
-          return [recovering.held.filter((held) => held.told > before).reduce((shown, held) => machineWithPaneStatus(shown, held.message), machine)];
-        });
-        if (recovered.length === 0) return;
-        paneLifetimes.observe(recovered, displayPaneTitle);
-        pruneWaitingSends(recovered);
-        observePaneSessions(recovered, readAfter);
-        setMachines((previous) => previous.map((machine) => recovered.find((read) => read.id === machine.id) ?? machine));
-      } : undefined);
+      const next = await fetchMachines(undefined, full).then(pageRoster);
+      const answer = ledger.current.answer(next, ticket);
+      if (answer === null) return;
+      // only the rows this read gave: a PC whose newer row is shown says nothing through it
+      paneLifetimes.observe(answer.rows, displayPaneTitle);
+      pruneWaitingSends(answer.rows);
+      observePaneSessions(answer.rows, readAfter);
+      if (answer.taken.has("local") && stream.current.localConnected && !localConnectedIn(answer.rows)) {
+        stream.current.localConnected = false;
+        polling.current?.(false);
+      }
+      reorderCoordinator.roster(withOtherPcs(next), { kind: "load", started });
+      for (const id of answer.taken) recovery.current.delete(id);
+      setMachines((previous) => shownAfter(previous, answer));
+      rosterIn();
+      stateWatch.read(asked);
+      setMachineRosterLoaded(true);
+      carrierBack();
+      setError(null); setLocked(false);
     }
     catch (err) {
+      ledger.current.end(ticket);
       if (err instanceof ApiError && err.status === 401) { setLocked(true); return; }
       // an account-joined device on a PC from before it answered this read: the roster comes over the socket alone
       if (err instanceof ApiError && err.status === 403 && err.code === "local_only") { carrierBack(); setError(null); return; }
@@ -277,7 +256,7 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [rosterIn, reorderCoordinator, carrierBack]);
-  const load = useCallback(() => read(false), [read]);
+  const load = useCallback(() => read(recovery.current.size > 0), [read]);
   loadRef.current = load;
 
   useEffect(() => {
@@ -325,8 +304,8 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
       refetchTimer.current = null;
       const wanted = refetchWanted.current;
       refetchWanted.current = { full: false, plain: false };
-      const fullRead = wanted.full && recovery.current.machines.size > 0;
-      // hidden, the page loads on return (its polls pick up at once, the stream brings a full roster)
+      const fullRead = wanted.full && recovery.current.size > 0;
+      // Hidden pages defer refetches to the roster load on return.
       if (lockedRef.current !== true && document.visibilityState !== "hidden" && (fullRead || wanted.plain)) void read(fullRead);
     }, REFETCH_DEBOUNCE_MS);
   }, [read]);
@@ -335,16 +314,22 @@ export function useRosterLoader({ locked, healthFailing, rosterIn, setMachines, 
     if (refetchTimer.current !== null) window.clearTimeout(refetchTimer.current);
     carrierBack();
   }, [carrierBack]);
-  return { snapshotRequests, recovery, reorderCoordinator, load, scheduleRefetch, onRosterStream, rosterConnection };
+  return { ledger, recovery, reorderCoordinator, load, scheduleRefetch, onRosterStream, rosterConnection };
 }
 
-export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRosterStream, receivePreferencesRef, snapshotRequests, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef }: {
+/** The rows a roster's answer leaves shown over `previous` (RosterLedger), the same list when they equal it. */
+function shownAfter(previous: Machine[], answer: RosterAnswer): Machine[] {
+  const next = pageRoster(answer.over(previous));
+  return sameData(previous, next) ? previous : next;
+}
+
+export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRosterStream, receivePreferencesRef, ledger, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef }: {
   machineSessions: MachineSessionRegistry;
   locked: boolean | null;
   onRosterStream: (update: RosterStreamUpdate) => void;
   receivePreferencesRef: RefObject<ReturnType<typeof usePreferencesSync>["receive"]>;
-  snapshotRequests: RefObject<SnapshotRequests>;
-  recovery: RefObject<{ machines: Map<string, Recovering>; told: Map<string, number> }>;
+  ledger: RefObject<RosterLedger>;
+  recovery: RefObject<Set<string>>;
   onRoster: ReturnType<typeof useAlertSignals>["onRoster"];
   reorderCoordinator: ReorderCoordinator;
   setMachines: Dispatch<SetStateAction<Machine[]>>;
@@ -455,7 +440,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    const onMessage = (event: MachineEvent, kept: ReadonlySet<string>) => {
+    const onMessage = (event: MachineEvent, kept: ReadonlySet<string>, answer?: RosterAnswer) => {
       // the hosted app's other PCs are told by their own sessions alone (relay/otherPcs.ts), never by this PC
       if (event.type === "machine-message" && otherPcServer(event.machine_id) !== null) return;
       if (event.type !== "machine-message" || event.message.type !== "pane-status") flushPaneStatuses();
@@ -480,31 +465,21 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       if (payload.type === "remote-pairings") return;
       if (payload.type === "device-removed") { setRemovedNotices((list) => withPairedNotice(list, payload)); return; }
       if (payload.type === "pending-redemptions") { setPendingKeys(payload.pending); return; }
-      const fresh = payload.type === "machines" ? payload.machines.filter((machine) => !kept.has(machine.id)) : [];
-      const vouches = payload.type !== "machines" || kept.size === 0 || fresh.length > 0;
-      if (vouches) snapshotRequests.current.invalidate();
-      const tell = (machineId: string) => { const { told } = recovery.current; told.set(machineId, (told.get(machineId) ?? 0) + 1); };
       if (payload.type === "machines") {
-        for (const machine of fresh) { tell(machine.id); recovery.current.machines.delete(machine.id); }
-        if (vouches) onRosterStream(payload.machines);
-        paneLifetimes.observe(payload.machines, displayPaneTitle);
-        pruneWaitingSends(payload.machines);
-        observePaneSessions(fresh);
-        onRoster(withOtherPcs(payload.machines));
-        reorderCoordinator.roster(withOtherPcs(payload.machines), { kind: "event" });
-        setMachines((previous) => sameData(previous, payload.machines) ? previous : payload.machines);
+        // the rows it gave, and the whole list as it will be shown: the statuses heard during its read on them
+        const rows = answer === undefined ? payload.machines.filter((machine) => !kept.has(machine.id)) : pageRoster([...answer.rows]);
+        const listed = answer === undefined ? payload.machines : pageRoster(answer.over(machinesRef.current));
+        for (const machine of rows) recovery.current.delete(machine.id);
+        if (kept.size === 0 || rows.length > 0) onRosterStream(listed);
+        paneLifetimes.observe(rows, displayPaneTitle);
+        pruneWaitingSends(rows);
+        observePaneSessions(rows);
+        onRoster(withOtherPcs(listed));
+        reorderCoordinator.roster(withOtherPcs(listed), { kind: "event" });
+        setMachines((previous) => answer === undefined ? (sameData(previous, payload.machines) ? previous : payload.machines) : shownAfter(previous, answer));
         rosterIn();
         setMachineRosterLoaded(true);
         return;
-      }
-      tell(payload.machine_id);
-      const recovering = recovery.current.machines.get(payload.machine_id);
-      if (recovering) {
-        if (payload.message.type === "pane-status") {
-          recovering.held.push({ told: recovery.current.told.get(payload.machine_id)!, message: payload.message });
-          if (recovering.held.length > RECOVERY_HELD) recovering.held.shift();
-        }
-        scheduleRefetch(true);
       }
       machineMessage(payload);
     };
@@ -556,7 +531,9 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       observePaneSessions([row], readAfter);
       reorderCoordinator.roster(withOtherPcs(pageRoster(machinesRef.current)), { kind: "event" });
     });
-    const stop = keepMachineEvents(machineSessions.get("local").socket, {
+    // the same feed as another PC's row: the socket's events, then the stream, then the roster read in their place
+    const stop = keepRosterFeed(machineSessions.get("local").socket, getTransport(), {
+      ledger: ledger.current,
       opened: () => { flushPaneStatuses(); onRosterStream("opened"); preferencesResubscribedRef.current(); },
       // lost (the browser reconnects by itself): a shared-settings save waits for that instead of retrying
       lost: () => { flushPaneStatuses(); onRosterStream("lost"); preferencesDisconnectedRef.current(); },
@@ -571,9 +548,19 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       },
       unreadable: (machineIds) => {
         flushPaneStatuses();
-        const { machines: waiting, told } = recovery.current;
-        for (const id of machineIds) if (!waiting.has(id)) waiting.set(id, { entered: told.get(id) ?? 0, dropped: 0, held: [] });
+        for (const id of machineIds) recovery.current.add(id);
         scheduleRefetch(true);
+      },
+    }, {
+      schedule: (run, ms) => { const timer = window.setInterval(run, ms); return () => window.clearInterval(timer); },
+      // the reads that stand in for the stream pause with the page's own polls, and catch up when it is shown
+      pause: {
+        hidden: pageHidden,
+        onShown: (run) => {
+          const shown = (): void => { if (!pageHidden()) run(); };
+          document.addEventListener("visibilitychange", shown);
+          return () => document.removeEventListener("visibilitychange", shown);
+        },
       },
     });
     return () => {

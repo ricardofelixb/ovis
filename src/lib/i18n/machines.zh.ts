@@ -5,8 +5,6 @@
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const MACHINES_ZH: Record<string, string> = {
-  "1 agent": "1 个代理",
-  "{n} agents": "{n} 个代理",
   "1 PC off": "1 台电脑已关闭",
   "{count} PCs off": "{count} 台电脑已关闭",
   "{where} refused the SSH connection: the PC may be off, or nothing answers on that port.": "{where} 拒绝了 SSH 连接：PC 可能已关机，或该端口上没有服务响应。",
@@ -40,8 +38,6 @@ export const MACHINES_ZH: Record<string, string> = {
   "Starting without Windows sign-in can break Codex sandbox commands, and desktop-control tools may be unavailable. This choice applies to one start.": "不登录 Windows 直接启动可能导致 Codex 沙箱命令失败，桌面控制工具也可能无法使用。此选择仅适用于本次启动。",
   "Expand {name}": "展开 {name}",
   "Collapse {name}": "折叠 {name}",
-  "Disconnected": "已断开连接",
-  "Connection error": "连接错误",
   "PCs and workspaces": "PC 和工作区",
   "Loading PCs…": "正在加载 PC…",
   "PC name": "PC 名称",
@@ -51,6 +47,7 @@ export const MACHINES_ZH: Record<string, string> = {
   "over SSH": "通过 SSH",
   "by its address": "通过地址",
   "through the relay": "通过中继",
+  "{state} · updated every {seconds} s": "{state} · 每 {seconds} 秒更新",
   "No saved sessions": "没有已保存的会话",
   "Updating the bridge": "正在更新 bridge",
   "You can keep using the app; this PC reconnects when it is done.": "你可以继续使用应用。完成后此 PC 会重新连接。",

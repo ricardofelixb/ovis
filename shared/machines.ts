@@ -13,6 +13,8 @@ export const LOCAL_MACHINE = "local";
  */
 export const WINDOW_SECRET_ENV = "OVIS_WINDOW_SECRET";
 export const WINDOW_SECRET_HEADER = "x-ovis-window";
+/** Grace for an absent window signer, also the limit on keeping it connected before the reloaded window reads its directory. */
+export const WINDOW_PC_GRACE_MS = 15_000;
 /** The roster ID of an account PC the own window opened: the same each time it opens it again (no other PC's starts so). */
 export const windowPcId = (serverId: string): string => `account-${serverId}`;
 export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");
@@ -60,6 +62,11 @@ export interface Machine {
   route?: "relay" | "direct";
   /** on a direct `route`, which network carries it: Tailscale's, or the PC's own (`lan`). Absent otherwise, and from an older server. */
   direct_via?: "lan" | "tailscale";
+  /**
+   * Connected, its roster read every few seconds instead of pushed: the PC ended or refused its event stream to this
+   * device (the hosted app's other PCs, relay/otherPcs.ts). No server sends it.
+   */
+  polling?: true;
   /** A relay PC that devices of this server may only watch. */
   view_only?: true;
   /**
@@ -75,6 +82,8 @@ export interface Machine {
   enabled: boolean;
   state: MachineState;
   error: string | null;
+  /** This saved relay pairing was explicitly refused. Older servers omit this; an unreachable PC never sets it. */
+  pairing_refused?: true;
   /**
    * While the server waits to try this PC again on its own (`reconnecting`), how long until it does, as of when the
    * roster was read: a time left, not a time, since a device's clock need not match the server's. Absent while it is
@@ -317,8 +326,8 @@ export const HC_OTHER_WORKSPACE_ID = "hc-other";
 export type RuntimeName = "herdr" | "herdr-core" | "alt-runtime";
 /** where this server's runtime came from: OVIS_RUNTIME, the choice saved from Settings, or what the PC has */
 export type RuntimeSource = "env" | "saved" | "detected";
-/** why Settings cannot switch the runtime: OVIS_RUNTIME decides, the server was not started by Ovis's launcher, or herdr-core is not served on this OS */
-export type RuntimeLock = "env" | "unmanaged" | "platform";
+/** why Settings cannot switch the runtime: the desktop app always serves its own herdr-core, OVIS_RUNTIME decides, the server was not started by Ovis's launcher, or herdr-core is not served on this OS */
+export type RuntimeLock = "desktop" | "env" | "unmanaged" | "platform";
 /**
  * Which runtime this server serves and what Settings may switch it to (GET /api/health, a driving
  * owner only). `switch_to`: the other runtime when this PC has it and nothing locks the choice.

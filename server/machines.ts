@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { createServer as tcpServer } from "node:net";
 import { hostname } from "node:os";
 import { basename, join, posix } from "node:path";
-import { accountAddRelay, BRIDGE_PROTOCOL, LOCAL_MACHINE, OWN_UPDATE_OFFER, pcServerId, windowPcId, type AccountAddRelay, type AccountAddTarget, type BridgeIdentity, type HerdrIdentity, type RemoteOvis, type Machine, type MachineAction, type SetupErrorCode, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../shared/machines.ts";
+import { accountAddRelay, BRIDGE_PROTOCOL, LOCAL_MACHINE, OWN_UPDATE_OFFER, pcServerId, WINDOW_PC_GRACE_MS, windowPcId, type AccountAddRelay, type AccountAddTarget, type BridgeIdentity, type HerdrIdentity, type RemoteOvis, type Machine, type MachineAction, type SetupErrorCode, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../shared/machines.ts";
 import { REMOTE_BUNDLE_VERSION, newerBundleRelease } from "./bundle-version.ts";
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../shared/protocol.ts";
 import type { PushService } from "./push.ts";
@@ -43,7 +43,7 @@ import { readMoveOffer } from "./remote-move.ts";
 import { TargetAccountPcError, WINDOW_SIGN_MS, type RelaySocket } from "../shared/relay-channel.ts";
 import { verifyRelayProof } from "./relay/auth-proof.ts";
 import { savedIdentityReader } from "./relay/identity.ts";
-import { MAX_DIRECT_CARRIERS, MuxProtocolError } from "../shared/relay-mux.ts";
+import { keyRefused, MAX_DIRECT_CARRIERS, MuxProtocolError } from "../shared/relay-mux.ts";
 import { newRouteProbes, openRelayPcTunnel, RelayPcKey, RelayPcOutdated, RelayPcRefused, relayPcLabel, removeRelayPcKey, serverDialable, vouchedSupport, WindowRelayPcKey, type RelayPcTunnel, type RouteProbes, type VouchedSupport } from "./relay-pc.ts";
 import { base64url } from "../shared/relay-device.ts";
 import { relayClock } from "./relay/session.ts";
@@ -59,7 +59,11 @@ import { hcTwin } from "./hc-machine-twin.ts";
 const RELAY_FOUND_MS = 10 * 60_000;
 /** the account service keeps an admission for 10 minutes: a key made for another PC of the account waits no longer */
 const ACCOUNT_PC_MS = 10 * 60_000;
-const WINDOW_PC_GRACE_MS = 15_000;
+/** shared across every tab viewing this PC: cap automatic status checks well below the relay's 30 connections/min limit */
+export const ACCOUNT_PC_CHECK_WINDOW_MS = 60_000;
+export const ACCOUNT_PC_CHECKS_PER_WINDOW = 8;
+const ACCOUNT_PC_NEGATIVE_CACHE_MS = 1_000;
+const ACCOUNT_PC_CHECK_CACHE_MAX = 128;
 const WEB_FORWARDS_PER_MACHINE = 8;
 
 export class WindowPcError extends Error {
@@ -71,7 +75,7 @@ class WindowSignatureTimeout extends Error {
 }
 
 interface WindowChallenge { readonly id: string; readonly server_id: string; readonly nonce: string }
-interface WindowSigner { send(challenge: WindowChallenge): void; close(): void }
+interface WindowSigner { send(line: WindowChallenge | { ready: true; retained?: string[] }): void; close(): void }
 
 export class MachineForwardError extends Error {
   constructor(readonly code: "machine_not_found" | "forward_not_ssh" | "machine_offline" | "forward_busy" | "forward_cancelled" | "forward_failed", message: string) {
@@ -88,14 +92,16 @@ interface WebForwards {
   tail: Promise<unknown>;
 }
 
-export type AccountPcFailure = "invalid" | "added" | "self" | "outdated" | "offline" | "gone" | "busy" | "refused" | "declined" | "unanswered" | "cancelled";
+export type AccountPcFailure = "invalid" | "added" | "self" | "outdated" | "offline" | "throttled" | "gone" | "busy" | "refused" | "declined" | "unanswered" | "cancelled";
 
 /** A key this PC made for another PC of the account (startAccountPc), in memory only, and its comparison while one runs. */
 type HeldAccountPc = { offer: RelayOffer; key: RelayPcKey; id: string; name: string; at: number; running?: { comparison: AbortController; done: Promise<void> } };
 export class AccountPcError extends Error {
-  constructor(readonly failure: AccountPcFailure, message: string, options?: ErrorOptions) {
+  readonly retryAfterMs: number | undefined;
+  constructor(readonly failure: AccountPcFailure, message: string, options?: ErrorOptions & { readonly retryAfterMs?: number }) {
     super(message, options);
     this.name = "AccountPcError";
+    this.retryAfterMs = options?.retryAfterMs;
   }
 }
 
@@ -483,6 +489,12 @@ export class MachineManager {
   private accountPcs = new Map<string, HeldAccountPc>();
   /** the random tickets only the asking window gets, each good for one comparison of the key it names */
   private accountPcTickets = new Map<string, HeldAccountPc>();
+  /** in-flight account PC support checks, coalesced across tabs by target tuple */
+  private readonly accountPcChecksInFlight = new Map<string, Promise<VouchedSupport>>();
+  /** short-lived support check results shared across tabs so duplicate retries do not reopen relay sockets */
+  private readonly accountPcCheckCache = new Map<string, { readonly state: VouchedSupport; readonly at: number }>();
+  /** timestamps of new relay probes started inside ACCOUNT_PC_CHECK_WINDOW_MS across all clients */
+  private readonly accountPcCheckStarts: number[] = [];
   private readonly openingWindowPcs = new Map<string, { readonly abort: AbortController; readonly opened: Promise<Machine> }>();
   /** each challenge with the window key it was issued for: only a signature by that key answers it */
   private readonly windowChallenges = new Map<string, { readonly challenge: WindowChallenge; readonly key: string; readonly nonce: Uint8Array; answer(signature: string): void }>();
@@ -2330,6 +2342,7 @@ export class MachineManager {
     runtime.poll = setInterval(() => void this.refresh(runtime).catch((e) => this.lost(runtime, generation, e)), runtime.hc ? 30_000 : 5000);
     runtime.poll.unref();
     if (runtime.ssh || runtime.tunnel || runtime.forward) this.watchMove(runtime, generation);
+    this.clearPairingRefusal(runtime);
   }
   private watchMove(runtime: Runtime, generation: number): void {
     const watch = runtime.moveWatch ??= { reading: false, again: false };
@@ -2420,6 +2433,8 @@ export class MachineManager {
     this.remoteDiagnostics.failed(runtime.machine.id, error instanceof MachineActionRequired ? "action_required" : "connection_lost", { operation: "bridge", machine_id: runtime.machine.id });
     this.disconnect(runtime);
     runtime.machine.error = error instanceof Error ? error.message : String(error);
+    const cause = error instanceof Error ? error.cause ?? error : error;
+    if (!runtime.windowKey && runtime.machine.kind === "relay" && keyRefused(cause)) runtime.machine.pairing_refused = true;
     // the other PC turned this one away for good (revoked it, say): trying again could only fail the same way
     if (error instanceof RelayPcRefused || error instanceof AddressPcRefused) {
       runtime.machine.state = "error"; runtime.machine.action_required = null;
@@ -2539,7 +2554,15 @@ export class MachineManager {
     this.bridgeWork.set(id, tracked);
     return tracked;
   }
+  private clearPairingRefusal(runtime: Runtime): void {
+    if (runtime.machine.pairing_refused) {
+      delete runtime.machine.pairing_refused;
+      this.closeAccountPc(runtime.machine.relay!.server_id);
+    }
+  }
   private disconnect(runtime: Runtime): void {
+    // A retry drops the saved transport, not the window's working fallback.
+    if (!runtime.machine.enabled || this.stopped) this.clearPairingRefusal(runtime);
     if (!this.stopped && runtime.observer) this.agentChanges.disconnected(runtime.machine.id);
     runtime.generation++;
     runtime.refreshQueued = false;
@@ -2810,6 +2833,10 @@ export class MachineManager {
     this.cancelWindowExpiry?.();
     this.cancelWindowExpiry = undefined;
     previous?.close();
+    // Only these tunnels survived for this key. A roster from before a key change or expiry is not proof of an offer.
+    const retained = [...this.machines.values()].flatMap(({ machine, windowKey }) =>
+      windowKey?.publicSpki === publicKey && machine.relay ? [machine.relay.server_id] : []);
+    signer.send(retained.length ? { ready: true, retained } : { ready: true });
     for (const { challenge, key } of this.windowChallenges.values()) if (key === this.windowPublicKey) signer.send(challenge);
     return () => {
       if (this.windowSigner !== signer) return;
@@ -2897,7 +2924,14 @@ export class MachineManager {
     }
   }
 
-  async openAccountPc(pc: unknown, publicKey: unknown): Promise<Machine> {
+  /** The ordinary open must not displace a saved PC. A fallback names the exact, still-refused registration. */
+  private windowOpenConflict(serverId: string, refusedPairing?: string): boolean {
+    const rows = [...this.machines.values()].filter(({ machine }) => pcServerId(machine) === serverId);
+    return serverId === this.serverId?.() || (refusedPairing === undefined ? rows.length !== 0
+      : rows.length !== 1 || rows[0]!.machine.id !== refusedPairing || rows[0]!.machine.pairing_refused !== true);
+  }
+
+  async openAccountPc(pc: unknown, publicKey: unknown, refusedPairing?: string): Promise<Machine> {
     if (this.stopped) throw new WindowPcError("machine_unavailable", "Server stopping");
     const { offer, name } = this.accountPcOffer(pc);
     const serverId = offer.server_id;
@@ -2907,9 +2941,9 @@ export class MachineManager {
     this.windowPublicKey = publicKey;
     const opening = this.openingWindowPcs.get(serverId);
     if (opening) return opening.opened;
-    const existingRuntime = [...this.machines.values()].find(({ machine }) => pcServerId(machine) === serverId);
+    const existingRuntime = this.machines.get(windowPcId(serverId));
     if (existingRuntime?.windowKey) return existingRuntime.machine;
-    if (existingRuntime || serverId === this.serverId?.()) throw new WindowPcError("already_listed", "That PC is already listed.");
+    if (this.windowOpenConflict(serverId, refusedPairing)) throw new WindowPcError("already_listed", "That PC is already listed.");
     const hints = pc && typeof pc === "object" && "direct" in pc && Array.isArray(pc.direct) ? pc.direct : [];
     const direct = hints.slice(0, MAX_DIRECT_CARRIERS).filter((route): route is string => typeof route === "string" && serverDialable(route));
     const abort = new AbortController();
@@ -2928,7 +2962,7 @@ export class MachineManager {
       let tunnel: RelayPcTunnel;
       try { tunnel = await openRelayPcTunnel(offer, key, this.tunnelOptions(runtime, runtime.generation)); }
       catch (error) {
-        if (error instanceof WindowSignatureTimeout && !abort.signal.aborted) {
+        if (refusedPairing === undefined && error instanceof WindowSignatureTimeout && !abort.signal.aborted) {
           const machine = await this.adoptRelayPc(runtime, undefined);
           this.lost(runtime, runtime.generation, error);
           return machine;
@@ -2939,7 +2973,8 @@ export class MachineManager {
         tunnel.close();
         throw new WindowPcError("machine_unavailable", "The desktop window disconnected.");
       }
-      const machine = await this.adoptRelayPc(runtime, tunnel);
+      const machine = await this.adoptRelayPc(runtime, tunnel, undefined, refusedPairing);
+      if (refusedPairing !== undefined && machine.state !== "connected" && this.machines.get(machine.id) === runtime) this.closeAccountPc(serverId);
       if (this.machines.get(machine.id) !== runtime) throw new WindowPcError("machine_unavailable", "The desktop window disconnected.");
       return machine;
     })().finally(() => {
@@ -2950,13 +2985,58 @@ export class MachineManager {
     return opened;
   }
 
-  async checkAccountPcs(pcs: unknown): Promise<{ server_id: string; state: VouchedSupport }[]> {
+  private rememberAccountPcCheck(key: string, state: VouchedSupport): void {
+    if (this.stopped) return;
+    this.accountPcCheckCache.delete(key);
+    this.accountPcCheckCache.set(key, { state, at: this.now() });
+    while (this.accountPcCheckCache.size > ACCOUNT_PC_CHECK_CACHE_MAX) {
+      const oldest = this.accountPcCheckCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.accountPcCheckCache.delete(oldest);
+    }
+  }
+
+  private checkAccountPc(offer: RelayOffer, mode: "status" | "add" = "status"): Promise<{ readonly state: VouchedSupport; readonly retry_after_ms?: number }> {
+    const key = `${offer.server_id}\n${offer.server_public_key}\n${offer.relay}`;
+    const running = this.accountPcChecksInFlight.get(key);
+    if (running !== undefined) return running.then((state) => ({ state }));
+    const now = this.now();
+    const cached = this.accountPcCheckCache.get(key);
+    if (cached !== undefined) {
+      const negative = cached.state === "offline" || cached.state === "unreachable";
+      const maxAge = negative ? ACCOUNT_PC_NEGATIVE_CACHE_MS : ACCOUNT_PC_CHECK_WINDOW_MS;
+      if (now - cached.at >= maxAge) this.accountPcCheckCache.delete(key);
+      // An explicit Add checks again after a failed probe, but still shares the in-flight check and rate limit.
+      else if (!negative || mode === "status") return Promise.resolve({ state: cached.state });
+    }
+    while (this.accountPcCheckStarts.length > 0 && now - this.accountPcCheckStarts[0]! >= ACCOUNT_PC_CHECK_WINDOW_MS) {
+      this.accountPcCheckStarts.shift();
+    }
+    if (this.accountPcCheckStarts.length >= ACCOUNT_PC_CHECKS_PER_WINDOW) {
+      const oldest = this.accountPcCheckStarts[0]!;
+      const retry_after_ms = Math.max(1, ACCOUNT_PC_CHECK_WINDOW_MS - (now - oldest));
+      return Promise.resolve({ state: "unreachable", retry_after_ms });
+    }
+    this.accountPcCheckStarts.push(now);
+    const pending = vouchedSupport(offer, this.relaySocket ? { socket: this.relaySocket } : {}).then((state) => {
+      this.rememberAccountPcCheck(key, state);
+      return state;
+    }).finally(() => {
+      if (this.accountPcChecksInFlight.get(key) === pending) this.accountPcChecksInFlight.delete(key);
+    });
+    this.accountPcChecksInFlight.set(key, pending);
+    return pending.then((state) => ({ state }));
+  }
+
+  async checkAccountPcs(pcs: unknown): Promise<{ server_id: string; state: VouchedSupport; retry_after_ms?: number }[]> {
     if (this.stopped) throw new Error("Server stopping");
     if (!Array.isArray(pcs) || pcs.length > 32) throw new AccountPcError("invalid", "Expected the account's PCs");
     const offers = pcs.map((pc) => this.accountPcOffer(pc).offer);
     // as long as a device waits for a PC (PC_ANSWER_MS): a busy PC answers late, and a PC that does not answer is not known to be off
-    return Promise.all(offers.map(async (offer) => ({ server_id: offer.server_id,
-      state: await vouchedSupport(offer, this.relaySocket ? { socket: this.relaySocket } : {}) })));
+    return Promise.all(offers.map(async (offer) => {
+      const result = await this.checkAccountPc(offer);
+      return { server_id: offer.server_id, state: result.state, ...(result.retry_after_ms === undefined ? {} : { retry_after_ms: result.retry_after_ms }) };
+    }));
   }
 
   /**
@@ -2969,7 +3049,8 @@ export class MachineManager {
     const { offer, name } = this.accountPcOffer(pc);
     if (offer.server_id === this.serverId?.()) throw new AccountPcError("self", "That is this PC.");
     if (this.relayServerIds().has(offer.server_id)) throw new AccountPcError("added", "That PC is already added.");
-    const support = await vouchedSupport(offer, this.relaySocket ? { socket: this.relaySocket } : {});
+    const { state: support, retry_after_ms: retryAfterMs } = await this.checkAccountPc(offer, "add");
+    if (retryAfterMs !== undefined) throw new AccountPcError("throttled", "Too many checks right now. Try again shortly.", { retryAfterMs });
     if (support === "outdated") throw new AccountPcError("outdated", "Update Ovis on that PC first.");
     if (support === "offline") throw new AccountPcError("offline", "That PC is not on the relay now.");
     if (support === "unreachable") throw new AccountPcError("offline", "That PC could not be reached just now. Try again.");
@@ -3086,11 +3167,12 @@ export class MachineManager {
     return this.adoptRelayPc(runtime, tunnel, keyPath);
   }
 
-  private async adoptRelayPc(runtime: Runtime, tunnel: RelayPcTunnel | undefined, keyPath?: string): Promise<Machine> {
+  private async adoptRelayPc(runtime: Runtime, tunnel: RelayPcTunnel | undefined, keyPath?: string, refusedPairing?: string): Promise<Machine> {
     const { id, relay } = runtime.machine;
     const serverId = relay!.server_id;
     const generation = runtime.generation;
-    const listed = [...this.machines.values()].some(({ machine }) => keyPath === undefined ? pcServerId(machine) === serverId : machine.relay?.server_id === serverId);
+    const listed = keyPath === undefined ? this.windowOpenConflict(serverId, refusedPairing)
+      : [...this.machines.values()].some(({ machine }) => machine.relay?.server_id === serverId);
     if (this.stopped || listed) {
       tunnel?.close();
       if (keyPath !== undefined) removeRelayPcKey(keyPath);
@@ -3116,6 +3198,9 @@ export class MachineManager {
     this.cancelWindowExpiry?.();
     for (const { abort } of this.openingWindowPcs.values()) abort.abort();
     this.openingWindowPcs.clear();
+    this.accountPcChecksInFlight.clear();
+    this.accountPcCheckCache.clear();
+    this.accountPcCheckStarts.length = 0;
     for (const id of this.jobs.keys()) this.cancelJob(id);
     this.installer.stop();
     for (const runtime of this.machines.values()) { runtime.ownJob?.abort.abort(); this.disconnect(runtime); }

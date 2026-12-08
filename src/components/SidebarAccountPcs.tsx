@@ -6,9 +6,12 @@ import "./SidebarAccountPcs.css";
 
 import type { Machine } from "../../shared/machines.ts";
 import { pcAccountStatus } from "../lib/account/join.ts";
-import { ACCOUNT_SESSION_EVENT } from "../lib/account/store.ts";
+import { ACCOUNT_SESSION_EVENT, indexedAccountStore } from "../lib/account/store.ts";
 import { apiFetch } from "../lib/api-request-id.ts";
 import { fetchRelay } from "../lib/api.ts";
+import { CheckOpenAgain, usePagePcRow } from "./PagePcs.tsx";
+import { StatusDot } from "./StatusDot.tsx";
+import { pcWordText } from "./relayPcState.tsx";
 import { useT } from "../lib/i18n.ts";
 import type { AccountPcEntry } from "../lib/api.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
@@ -16,13 +19,10 @@ import { signedInAccount, useAccountPcs, type AccountPcRow as ListedAccountPc, t
 
 /**
  * Signed in to the Ovis account on a PC that is in that account with its relay online: the account's other PCs that
- * are not in this app yet, under the PCs the sidebar lists, each added to this PC on its own as soon as it answers, one
- * at a time (the relay tab's Add, and the same approval on another device), so every PC of the account lists every
- * other whichever one a device opens. Each row only says where it is, with nothing to press: Connecting… while it is
- * added, why it was not once a pairing failed (asked again once the account lists something new), that it cannot be
- * reached and may be off where nothing answered in time (all such a check knows: never that it is switched off), or that
- * its Ovis needs an update. The approval itself is asked on the account's devices, never here. A PC once
- * added is the sidebar's own group above. A page that is not signed in asks this PC nothing for it.
+ * are not in this app yet. A ready PC offers Add to this PC, using the same approval as the relay tab's Add. A server
+ * may opt back into adding ready PCs automatically, one at a time. Rows still say where each PC is and why a link
+ * failed. The approval itself is asked on the account's devices, never here. A PC once added is the sidebar's own
+ * group above. A page that is not signed in asks this PC nothing for it.
  */
 export function SidebarAccountPcs({ machines, onAdded, onListed, onRows, tails, openable, byKey, source, hidden = false }: { machines: readonly Machine[]; onAdded: (machine: Machine) => void; /** the rows it draws, so the sidebar tells PCs of one name apart across all its rows (lib/pcNames.ts) */ onRows?: (rows: readonly { readonly server_id: string; readonly name: string }[]) => void; /** the start of a row's relay ID by `pc:<server_id>`, where another PC the sidebar lists has its name */ tails?: ReadonlyMap<string, string>; /** the relay IDs of the PCs being added, empty when none are (the hosted app's own list leaves those out) */ onListed?: (serverIds: readonly string[]) => void; /** the PCs this device keeps its own link to (the hosted app's list): a row of one opens it as that link would */ openable?: ReadonlySet<string>; /** the PCs this page reaches by a way of its own (the desktop app's window by its key, desktopPcs.ts; the hosted app's page by this device's pairings and the account key, relay/otherPcs.ts): never added to this PC, which would list them a second time, to watch only */ byKey?: ReadonlySet<string>; source?: AccountPcsSource; /** the sidebar filter is on: the rows step aside, a pairing under way stays */ hidden?: boolean }) {
   const account = useRef<AccountPcsSource | null>(null);
@@ -66,10 +66,12 @@ export function SidebarAccountPcs({ machines, onAdded, onListed, onRows, tails, 
  */
 function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows, tails, openable, byKey, source, hidden }: { account: string; reads: number; machines: readonly Machine[]; onAdded: (machine: Machine) => void; onListed?: (serverIds: readonly string[]) => void; onRows: ((rows: readonly { readonly server_id: string; readonly name: string }[]) => void) | undefined; tails: ReadonlyMap<string, string> | undefined; openable: ReadonlySet<string> | undefined; byKey: ReadonlySet<string> | undefined; source: AccountPcsSource; hidden: boolean }) {
   const [joined, setJoined] = useState(false);
+  const [autoLink, setAutoLink] = useState(false);
   useEffect(() => {
     let live = true;
     Promise.all([fetchRelay(), pcAccountStatus(apiFetch)]).then(([relay, pc]) => {
       if (!live) return;
+      setAutoLink(relay.sidebar_auto_link_account_pcs === true);
       // the relay off or blocked, or this PC in another account, ends the list (and a pairing under way); a relay still
       // reconnecting (a PC waking up) leaves it as it was
       if (relay.blocked !== null || relay.phase === "off" || pc.account !== account) setJoined(false);
@@ -80,19 +82,36 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
   }, [account, reads]);
   const accountPcs = useAccountPcs({ machines, source, enabled: joined, expect: account, refresh: reads, onAdded });
   const waiting = accountPcs.pcs?.filter((pc) => accountPcs.added(pc.server_id) === undefined && byKey?.has(pc.server_id) !== true) ?? [];
-  // each PC is added on its own once. A member's Deny is kept in this browser per account, asking PC and PC, across page loads, until
-  // the account lists that PC anew; one that failed for a passing reason gets one more try when the window comes back;
-  // any other is asked again once the account lists something new. A read of the list that failed changes nothing.
-  const [tried, setTried] = useState<ReadonlySet<string>>(new Set());
-  const [, noteDecline] = useState(0);
+  // automatic Add runs once per target tuple (key + relay + new_until). A member's Deny is kept in this
+  // browser per account, asking PC and PC, across page loads, until the account lists that PC anew; one that failed
+  // for a passing reason gets one more try when the window comes back; any other is asked again once the account lists
+  // something new. A read of the list that failed changes nothing.
+  const targetSig = (pc: ListedAccountPc): string => `${pc.server_public_key}\n${pc.relay}\n${pc.new_until ?? ""}`;
+  const [tried, setTried] = useState<ReadonlyMap<string, string>>(new Map());
+  const [denials, setDenials] = useState<Readonly<Record<string, string>> | null>();
   const passing = useRef(new Set<string>());
   const retried = useRef(new Set<string>());
   // a Deny is to the PC that asked: the hosted app and the phone app keep one storage for every PC's page
   const asking = machines.find((machine) => machine.kind === "local")?.server_id ?? "";
-  const declineKey = (serverId: string): string => `ovis:declined-pc:${account}:${asking}:${serverId}`;
-  const declined = (pc: AccountPcEntry & { readonly new_until?: string | null }): boolean => {
-    try { return localStorage.getItem(declineKey(pc.server_id)) === (pc.new_until ?? ""); } catch { return false; }
-  };
+  const decisions = source.store ?? indexedAccountStore;
+  const declineKey = (serverId: string): string => `${account}:${asking}:${serverId}`;
+  useEffect(() => {
+    let live = true;
+    const read = async () => {
+      const old: Record<string, string> = {}, prefix = "ovis:declined-pc:";
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i);
+        if (key?.startsWith(prefix)) old[key.slice(prefix.length)] = window.localStorage.getItem(key) ?? "";
+      }
+      if (!Object.keys(old).length) return await decisions.get("declined_links") ?? {};
+      let result: Readonly<Record<string, string>> = {};
+      await decisions.update("declined_links", (current) => result = { ...old, ...current });
+      return result;
+    };
+    void read().then((rows) => { if (live) setDenials(rows); }, () => { if (live) setDenials(null); });
+    return () => { live = false; };
+  }, [decisions, reads]);
+  const declined = (pc: AccountPcEntry & { readonly new_until?: string | null }): boolean => denials?.[declineKey(pc.server_id)] === (pc.new_until ?? "");
   const failure = accountPcs.failure;
   // each PC's own failure, kept while the next PC is added (the pairing keeps the last one alone), until it is tried anew
   const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map());
@@ -107,8 +126,9 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
     }
     const pc = accountPcs.pcs?.find((entry) => entry.server_id === failure.server_id);
     if (pc === undefined) return;
-    try { localStorage.setItem(declineKey(pc.server_id), pc.new_until ?? ""); } catch { /* not kept: asked again on the next load */ }
-    noteDecline((count) => count + 1);
+    const key = declineKey(pc.server_id), listing = pc.new_until ?? "";
+    setDenials((current) => (current == null ? current : { ...current, [key]: listing }));
+    void decisions.update("declined_links", (current) => ({ ...current, [key]: listing })).catch(() => setDenials(null));
   }, [failure]);
   // a PC asked nothing because this page was not signed in to the account says so only until it is again: a sign-in
   // written in this window, or the window coming back, reads it, and the PC gets its turn
@@ -137,7 +157,7 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
       if (!live || read !== account) return;
       const back = [...signedOut.current];
       signedOut.current.clear();
-      setTried((current) => new Set([...current].filter((serverId) => !back.includes(serverId))));
+      setTried((current) => new Map([...current].filter(([serverId]) => !back.includes(serverId))));
       setFailures((current) => new Map([...current].filter(([serverId]) => !back.includes(serverId))));
     }, () => undefined);
     return () => { live = false; };
@@ -147,43 +167,63 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
     const again = [...passing.current];
     passing.current.clear();
     for (const serverId of again) retried.current.add(serverId);
-    setTried((current) => new Set([...current].filter((serverId) => !again.includes(serverId))));
+    setTried((current) => new Map([...current].filter(([serverId]) => !again.includes(serverId))));
     setFailures((current) => new Map([...current].filter(([serverId]) => !again.includes(serverId))));
   }, [reads]);
-  const listing = accountPcs.pcs?.map((pc) => `${pc.server_id}:${pc.new_until ?? ""}`).join("\n") ?? "";
-  const lastListing = useRef("");
+  // Track the exact listing (including empty `""` vs unread `null`) so removing and re-adding the only PC with the
+  // same tuple still resets `tried` and `failures` and retries Add once any prior pairing settles.
+  const listing = accountPcs.pcs === null ? null : accountPcs.pcs.map((pc) => `${pc.server_id}:${targetSig(pc)}`).join("\n");
+  const lastListing = useRef<string | null>(null);
   useEffect(() => {
-    if (listing === "" || listing === lastListing.current) return;
+    if (listing === null || listing === lastListing.current) return;
     lastListing.current = listing;
     retried.current.clear();
-    setTried(new Set());
+    setTried(new Map());
     setFailures(new Map());
   }, [listing]);
   // the relay back on after it was off is a new look at every PC but a declined one, as a new listing is
   const wasJoined = useRef(false);
   useEffect(() => {
-    if (joined && !wasJoined.current && lastListing.current !== "") {
+    if (joined && !wasJoined.current && lastListing.current !== null && lastListing.current !== "") {
       retried.current.clear();
-      setTried(new Set());
+      setTried(new Map());
       setFailures(new Map());
     }
     wasJoined.current = joined;
   }, [joined]);
   // only a PC being added stands in for this device's own link to it (ShellPcs.tsx): one that is outdated, off,
   // declined or failed leaves that link where it was, so an update never costs a phone the way to a PC it drives
-  const readyToAdd = (pc: ListedAccountPc) => !tried.has(pc.server_id) && !declined(pc);
-  const adding = waiting.filter((pc) => accountPcs.stateOf(pc.server_id) === "ready" && (accountPcs.pairing?.server_id === pc.server_id || readyToAdd(pc)));
+  const readyToAdd = (pc: ListedAccountPc) => denials != null && tried.get(pc.server_id) !== targetSig(pc) && !declined(pc);
+  const pageRow = usePagePcRow();
+  const addable = (pc: ListedAccountPc) => pageRow(pc.server_id, { pc, accountCheck: { state: accountPcs.stateOf(pc.server_id), adding: false }, canAdd: true }).actions.add;
+  const adding = waiting.filter((pc) => addable(pc) && (accountPcs.pairing?.server_id === pc.server_id || (autoLink && readyToAdd(pc))));
   const listed = adding.map((pc) => pc.server_id).join("\n");
   useEffect(() => {
     onListed?.(listed === "" ? [] : listed.split("\n"));
     return () => onListed?.([]);
   }, [listed, onListed]);
-  const next = accountPcs.pairing === null ? waiting.find((pc) => accountPcs.stateOf(pc.server_id) === "ready" && readyToAdd(pc)) : undefined;
+  // A PC deferred back to Checking… (e.g. startAccountPc hit the server's probe window) was neither added nor failed:
+  // clear its `tried` mark so automatic mode can retry Add once its deferred check confirms it is ready again.
   useEffect(() => {
-    if (next === undefined) return;
-    setTried((current) => new Set(current).add(next.server_id));
+    setTried((current) => {
+      let release = false;
+      for (const [id] of current) {
+        if (accountPcs.stateOf(id) === undefined && !failures.has(id) && accountPcs.pairing?.server_id !== id) {
+          release = true;
+          break;
+        }
+      }
+      if (!release) return current;
+      return new Map([...current].filter(([id]) => accountPcs.stateOf(id) !== undefined || failures.has(id) || accountPcs.pairing?.server_id === id));
+    });
+  }, [accountPcs, failures]);
+  const next = joined && autoLink && accountPcs.pairing === null ? waiting.find((pc) => addable(pc) && readyToAdd(pc)) : undefined;
+  const nextSig = next === undefined ? undefined : targetSig(next);
+  useEffect(() => {
+    if (next === undefined || nextSig === undefined) return;
+    setTried((current) => new Map(current).set(next.server_id, nextSig));
     void accountPcs.add(next);
-  }, [next?.server_id]);
+  }, [next?.server_id, nextSig]);
   // what it draws, told the sidebar once per change of the rows themselves
   const shownRows = JSON.stringify(waiting.map((pc) => ({ server_id: pc.server_id, name: pc.name })));
   useEffect(() => {
@@ -191,35 +231,48 @@ function JoinedAccountPcs({ account, reads, machines, onAdded, onListed, onRows,
     return () => onRows?.([]);
   }, [shownRows, onRows]);
   if (waiting.length === 0) return null;
-  return <>{waiting.map((pc) => <AccountPcRow key={pc.server_id} pc={pc} tail={tails?.get(`pc:${pc.server_id}`)} pcs={accountPcs} declined={declined(pc)} failedWith={failures.get(pc.server_id)} hidden={hidden} opens={openable?.has(pc.server_id) === true} />)}</>;
+  const add = (pc: ListedAccountPc): void => {
+    setTried((current) => new Map(current).set(pc.server_id, targetSig(pc)));
+    setFailures((current) => {
+      const remaining = new Map(current);
+      remaining.delete(pc.server_id);
+      return remaining;
+    });
+    void accountPcs.add(pc);
+  };
+  return <>{waiting.map((pc) => <AccountPcRow key={pc.server_id} pc={pc} tail={tails?.get(`pc:${pc.server_id}`)} pcs={accountPcs} declined={declined(pc)} failedWith={failures.get(pc.server_id)} hidden={hidden} opens={openable?.has(pc.server_id) === true} onAdd={joined && denials !== undefined && (!autoLink || denials === null) ? () => add(pc) : undefined} />)}</>;
 }
 
 /**
  * One PC of the account not in this app yet, as a PC group's header with where it is under it. `opens`: this device keeps
  * its own link to it, which the row stands in for while the PC is added, so its name opens it as that link would.
  */
-function AccountPcRow({ pc, tail, hidden, declined, failedWith, opens, pcs: { stateOf, pairing } }: { pc: ListedAccountPc; /** the start of its relay ID, where another PC listed has its name */ tail: string | undefined; hidden: boolean; /** a member declined it, in this browser, for this listing */ declined: boolean; /** why its last add failed, until it is tried anew */ failedWith: string | undefined; opens: boolean; pcs: AccountPcs }) {
+export function AccountPcRow({ pc, tail, hidden, declined, failedWith, opens, onAdd, pcs: { stateOf, pairing } }: { pc: ListedAccountPc; /** the start of its relay ID, where another PC listed has its name */ tail: string | undefined; hidden: boolean; /** a member declined it, in this browser, for this listing */ declined: boolean; /** why its last add failed, until it is tried anew */ failedWith: string | undefined; opens: boolean; onAdd: (() => void) | undefined; pcs: AccountPcs }) {
   const t = useT();
   const state = stateOf(pc.server_id);
   const adding = pairing?.server_id === pc.server_id;
   const failed = !adding && failedWith !== undefined;
   const refused = !adding && !failed && declined;
-  const away = state === "offline" || state === "unreachable" || state === "outdated" || failed || refused;
-  // where it is, beside its name only: the words are the dot's tooltip and what a screen reader hears
-  const words = failed ? failedWith : refused ? t("Not approved") : state === "unreachable" ? t("Can't reach the PC")
-    : state === undefined ? t("Checking…") : state === "offline" ? t("The PC is not answering") : state === "outdated" ? t("Update Ovis on that PC") : t("Connecting…");
+  const pageRow = usePagePcRow();
+  const row = pageRow(pc.server_id, { pc, accountCheck: { state, adding }, canAdd: onAdd !== undefined && !declined });
+  const away = row.dot === "offline" || row.dot === "failed" || row.dot === "needs-you" || failed || refused;
+  const words = [pcWordText(row.word, t), failed ? failedWith : refused ? t("Not approved") : undefined].filter(Boolean).join(" · ");
   return (
-    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""}`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={state ?? "checking"}>
+    <section hidden={hidden && !adding} className={`machine-group account-pc-group${away ? " is-offline" : ""}`} aria-label={t("PC {name}", { name: pc.name })} data-pc-state={row.failure ? row.word : state ?? "checking"}>
       <header className="machine-header">
         <div className="machine-title">
           <span className="sidebar-mark" aria-hidden="true"><Monitor /></span>
           {opens ? <a className="machine-name" title={pc.name} href={serverScopePath(pc.server_id)}>{pc.name}</a>
             : <span className="machine-name" title={pc.name}>{pc.name}</span>}
           {tail !== undefined && <span className="machine-kind">· {tail}</span>}
-          <span className={`machine-dot is-${away ? "disconnected" : "connecting"}`} title={words} aria-hidden="true" />
+          {row.dot && <span className="account-pc-dot" title={words}><StatusDot state={row.dot} size="inline" /></span>}
         </div>
       </header>
-      <p className="machine-state visually-hidden" role={failed ? "alert" : "status"}>{words}</p>
+      <p className={row.retryOpen ? "machine-state" : "machine-state visually-hidden"} role={failed ? "alert" : "status"}>{words}</p>
+      {(row.retryOpen || row.actions.add) && <div className="account-pc-line">
+        <CheckOpenAgain retry={row.retryOpen} />
+        {row.actions.add && <button type="button" className="btn account-pc-add" disabled={pairing !== null} onClick={onAdd}>{t("Add to this PC")}</button>}
+      </div>}
     </section>
   );
 }

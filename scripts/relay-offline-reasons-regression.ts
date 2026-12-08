@@ -1,12 +1,13 @@
+import { visitPcList } from "./relay-qa-list.ts";
 /**
- * Machine offline and Could not reach this machine, where they belong (measurement nc0, step S2: every PC off, the phone's
+ * Off and Could not reach this machine, where they belong (measurement nc0, step S2: every PC off, the phone's
  * list still read "pc-a · Open · Ready"). Two real PCs the account heard from five minutes ago, so the account alone calls
  * both Ready, both paired on this device:
  *
  * - pc-a is stopped while the page is open. This device's own check of it then finds nobody at the relay: its row on Add
- *   a PC (the front page) is noted Off, and opening it ends on a screen headed Machine offline, with Try again.
+ *   a PC (the front page) is noted Off, and opening it ends on a screen headed Off, with Check again.
  * - the relay goes out of this device's reach (every socket to it closes before the relay assigns it). Opening m1-box
- *   ends on a screen headed Could not reach this machine, with Try again; once the relay is back, Try again reaches m1-box.
+ *   ends on a screen headed Could not reach this machine, with Check again; once the relay is back, Check again reaches m1-box.
  *
  * Every state is read by its markup (data-relay-state) and its words in the page's language. The front page's own check
  * of its PCs runs as it loads, so each load is awaited by the check's socket, not by time. Walked side by side at 390 px
@@ -274,7 +275,7 @@ try {
             await link(entry).click();
             const screen = page.locator(`main[data-relay-state="${failure}"]`);
             await screen.waitFor({ timeout });
-            return { title: await screen.locator("h1").innerText(), retry: await screen.getByRole("button", { name: t("Try again"), exact: true }).count() };
+            return { title: await screen.locator("h1").innerText(), retry: await screen.getByRole("button", { name: t("Check again"), exact: true }).count() };
           };
           const scroll = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -285,8 +286,7 @@ try {
           // a sign-in lands on My PCs, or on the join an account PC its launch picked asks by itself (#16)
           await page.locator('main.relay-add-screen[data-account-state="signed-in"] [data-view="my-pcs"], [data-add-pc-mode], [data-approval-wait]').first().waitFor({ timeout: LOAD_MS });
           // the person goes to the front page (as Cancel or Back would): it stays My PCs, launching nothing (#16)
-          await page.evaluate(() => sessionStorage.setItem("ovis-front-chosen", "1"));
-          await page.goto(`${APP}/`);
+          await visitPcList(page);
           await page.locator('main.relay-add-screen[data-account-state="signed-in"] [data-view="my-pcs"]').waitFor({ timeout: LOAD_MS });
           await seed(page, entries);
           await step("precondition: both rows", () => toFront(a));
@@ -312,11 +312,11 @@ try {
           const unreachableOpen = await step("relay out of reach: Open", () => openFromFront(box, "relay-unreachable", LOAD_MS));
           await shot("unreachable-open", true);
 
-          // ---- back in reach: Try again reaches m1-box ----
+          // ---- back in reach: Check again reaches m1-box ----
           // the pairings here are seeded, never admitted by the PC, so what follows is the PC's own answer, not the relay's
           relayReachable = true;
-          const reached = await step("relay back: Try again", async () => {
-            await page.getByRole("button", { name: t("Try again"), exact: true }).click();
+          const reached = await step("relay back: Check again", async () => {
+            await page.getByRole("button", { name: t("Check again"), exact: true }).click();
             return page.waitForFunction(() => {
               if (document.querySelector(".app")) return "app";
               const state = document.querySelector("main[data-relay-state]")?.getAttribute("data-relay-state");
@@ -327,13 +327,13 @@ try {
           await shot("back-reached");
 
           assert.equal(offlineNote, off, `${tag}: stopped pc-a's row on My PCs is noted Off`);
-          assert.deepEqual(offlineOpen, { title: t("Machine offline"), retry: 1 }, `${tag}: Open anyway ends on Machine offline with Try again`);
-          assert.deepEqual(unreachableOpen, { title: t("Could not reach this machine"), retry: 1 }, `${tag}: with the relay out of reach, Open ends on Could not reach this machine with Try again`);
-          assert.ok(reached !== "pc-offline", `${tag}: once the relay is back, Try again reaches m1-box (${reached})`);
+          assert.deepEqual(offlineOpen, { title: off, retry: 1 }, `${tag}: Open anyway ends on Off with Check again`);
+          assert.deepEqual(unreachableOpen, { title: t("Could not reach this machine"), retry: 1 }, `${tag}: with the relay out of reach, Open ends on Could not reach this machine with Check again`);
+          assert.ok(reached !== "pc-offline", `${tag}: once the relay is back, Check again reaches m1-box (${reached})`);
           assert.ok(offlineScroll <= 0 && unreachableScroll <= 0, `${tag}: the front page does not scroll sideways (${offlineScroll}, ${unreachableScroll} px)`);
           assert.deepEqual(errors, [], `${tag}: no page error`);
           await closeMarked(context);
-          return `PASS ${tag}: stopped pc-a is noted Off on My PCs and Open ends on Machine offline with Try again; with the relay out of reach Open on m1-box ends on Could not reach this machine, and Try again reaches it once the relay is back (${reached})`;
+          return `PASS ${tag}: stopped pc-a is noted Off on My PCs and Open ends on Off with Check again; with the relay out of reach Open on m1-box ends on Could not reach this machine, and Check again reaches it once the relay is back (${reached})`;
         }
       }
 

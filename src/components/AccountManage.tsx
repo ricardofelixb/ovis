@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { accountLabel } from "../../shared/account-asker.ts";
 import type { PairedDevice } from "../../shared/protocol.ts";
 import { removeFromAccount } from "../lib/account/leave.ts";
-import { ACCOUNT_PCS_CHANGED_EVENT, OFFLINE_AFTER_MS } from "../lib/account/myPcs.ts";
-import { AccountService, sameSignIn, type DirectoryPc } from "../lib/account/service.ts";
+import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "../lib/account/myPcs.ts";
+import { accountNow, AccountService, sameSignIn, type DirectoryPc } from "../lib/account/service.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { fetchDevices } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { loadRelayShell } from "../lib/relay.ts";
 import { indexedDeviceStore } from "../lib/relay/device.ts";
+import { pcRow } from "../lib/relay/pcRow.ts";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { serverIdOfPath } from "../lib/shellMode.ts";
 import { getTransport } from "../lib/transport.ts";
@@ -18,6 +19,7 @@ import { NameTail, signInOfAccount } from "./AccountPcs.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { RegisteredDevices } from "./RegisteredDevices.tsx";
 import type { Shown } from "../lib/account/hostedSignIn.ts";
+import { pcWordText } from "./relayPcState.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 import { pcRemovalFailure, usePcRemoval } from "./usePcRemoval.tsx";
 
@@ -30,12 +32,6 @@ import { pcRemovalFailure, usePcRemoval } from "./usePcRemoval.tsx";
 export function offersAccountRemove(devices: readonly PairedDevice[], row: PairedDevice, account: string, key: string | null): boolean {
   return key !== null && !row.current && row.account === account && row.account_key !== undefined && row.account_key !== key
     && devices.some((d) => d.account === account && d.account_key === key && d.role === "drive");
-}
-
-/** A PC the account has not heard from for this long (three missed mailbox pulls) is off, and Manage account may remove it. */
-export function offlinePc(pc: { readonly last_seen_at: string | null; readonly added_at: string | null }, now: number): boolean {
-  const heard = Date.parse(pc.last_seen_at ?? pc.added_at ?? "");
-  return Number.isFinite(heard) && now - heard > OFFLINE_AFTER_MS;
 }
 
 /**
@@ -200,11 +196,13 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
     window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
     return () => { window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed); };
   }, [read]);
-  const now = Date.now();
+  const now = accountNow();
   // two PCs of one name are told apart by the start of their relay IDs (lib/pcNames.ts), in their rows and in Remove's confirm
   const tails = nameTails((Array.isArray(pcs) ? [...pcs, ...unconfirmed] : []).map((pc) => ({ key: pc.server_id, name: accountLabel(pc.label), serverId: pc.server_id })));
   // the confirm keeps the name its row had when pressed: a list read meanwhile does not change which PC it names
   const ask = (pc: DirectoryPc, label: string) => setAsked({ pc, name: tailedName(label, tails.get(pc.server_id)) });
+  const shownRemoval = removal.promptFor !== null && Array.isArray(pcs)
+    && (pcs.some((pc) => pc.server_id === removal.promptFor) || unconfirmed.some((pc) => pc.server_id === removal.promptFor));
   return (
     <section className="account-manage-part" aria-label={t("PCs")}>
       <h3 className="account-manage-h">{t("PCs")}</h3>
@@ -212,27 +210,24 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
         {pcs === null ? <li className="account-manage-row account-manage-dim" role="status">{t("Loading…")}</li>
           : pcs === "failed" ? <li className="account-manage-row account-manage-dim" role="alert">{t("PCs could not be loaded.")}</li>
           : pcs.map((pc) => {
-            const off = offlinePc(pc, now);
-            return (
-              <li key={pc.server_id} className="account-manage-row" data-pc-id={pc.server_id}>
-                <StatusDot state={off ? "offline" : "ready"} />
-                <span className="visually-hidden">{off ? t("Offline") : t("Online")}</span>
-                <span className="account-manage-name account-manage-pc"><span>{pc.label}</span><NameTail tail={tails.get(pc.server_id)} /></span>
-                {/* a PC in use lists itself again on its next pull: only an offline one is offered, whatever its age */}
-                {off && !watching && !settling && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={() => ask(pc, pc.label)}>{t("Remove")}</button>}
-              </li>
-            );
+            const prompt = removal.promptFor === pc.server_id ? removal.prompt : null;
+            return <DirectoryPcRow key={pc.server_id} pc={pc} now={now} tail={tails.get(pc.server_id)} prompt={prompt}
+              onRemove={watching || settling ? undefined : () => ask(pc, pc.label)} />;
           })}
-        {Array.isArray(pcs) && unconfirmed.map((pc) => (
-          <li key={pc.server_id} className="account-manage-row" data-pc-id={pc.server_id} data-unconfirmed-pc-row="">
-            <StatusDot state="needs-you" />
-            <span className="account-manage-name account-manage-pc"><span>{accountLabel(pc.label)}</span><NameTail tail={tails.get(pc.server_id)} /><span className="settings-hint" data-pc-note=""> · {t("Not added: listed with a sign-in code")}</span></span>
-            {/* removed by its listing's ID only, so a listing replaced or added meanwhile is never the one removed */}
-            {!watching && typeof pc.listing_id === "string" && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={() => ask(pc, accountLabel(pc.label))}>{t("Remove")}</button>}
-          </li>
-        ))}
+        {Array.isArray(pcs) && unconfirmed.map((pc) => {
+          const promptHere = removal.promptFor === pc.server_id && removal.prompt !== null;
+          return (
+            <li key={pc.server_id} className={promptHere ? "account-manage-row account-manage-row-prompt" : "account-manage-row"} data-pc-id={pc.server_id} data-unconfirmed-pc-row="">
+              <StatusDot state="needs-you" />
+              <span className="account-manage-name account-manage-pc"><span>{accountLabel(pc.label)}</span><NameTail tail={tails.get(pc.server_id)} /><span className="settings-hint" data-pc-note=""> · {t("Not added: listed with a sign-in code")}</span></span>
+              {/* removed by its listing's ID only, so a listing replaced or added meanwhile is never the one removed */}
+              {!watching && typeof pc.listing_id === "string" && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={() => ask(pc, accountLabel(pc.label))}>{t("Remove")}</button>}
+              {promptHere && <div className="account-manage-prompt">{removal.prompt}</div>}
+            </li>
+          );
+        })}
       </ul>
-      {removal.prompt !== null && <p className="settings-condition">{removal.prompt}</p>}
+      {removal.prompt !== null && !shownRemoval && <p className="settings-condition">{removal.prompt}</p>}
       {asked !== null && (
         <ConfirmDialog title={t("Remove {name} from your account?", { name: asked.name })}
           body={asked.pc.unconfirmed === true
@@ -253,4 +248,19 @@ function AccountPcs({ account, watching, settling }: { readonly account: string;
       )}
     </section>
   );
+}
+
+/** Only Manage counts from addition until the first check-in when deciding whether removal is offered. */
+export function DirectoryPcRow({ pc, now, tail, prompt, onRemove }: { pc: DirectoryPc; now: number; tail?: string | undefined; prompt: ReactNode; onRemove?: (() => void) | undefined }) {
+  const t = useT();
+  const offline = accountSilentSince(pc.last_seen_at ?? pc.added_at, now);
+  const row = pcRow({ pc: { ...pc, offline, listed: true } });
+  const dot = row.dot ?? (row.word === "seen" ? "ready" : undefined);
+  return <li className={prompt ? "account-manage-row account-manage-row-prompt" : "account-manage-row"} data-pc-id={pc.server_id}>
+    {dot && <StatusDot state={dot} />}
+    <span className="visually-hidden">{pcWordText(row.word, t)}</span>
+    <span className="account-manage-name account-manage-pc"><span>{pc.label}</span><NameTail tail={tail} /></span>
+    {offline && onRemove && <button type="button" className="btn account-head-btn" data-action="remove-pc" onClick={onRemove}>{t("Remove")}</button>}
+    {prompt && <div className="account-manage-prompt">{prompt}</div>}
+  </li>;
 }

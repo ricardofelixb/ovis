@@ -7,6 +7,8 @@ import { callNative, hasNativeMethod, hasNativePlugin } from "../lib/nativeApp.t
 import { isLoopbackHost, tailnetHost } from "../lib/phone.ts";
 import { endPairCodeComposition, typePairCode } from "../lib/pairCodeInput.ts";
 import type { KnownPc } from "../lib/account/knownPcs.ts";
+import { pcRow, type PcRow as PcDisplay } from "../lib/relay/pcRow.ts";
+import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import type { MyPc } from "../lib/account/myPcs.ts";
 import { serverIdOfPath, serverScopePath } from "../lib/shellMode.ts";
 import { markRemovedPc, removedPcs, type RemovedPcMark } from "../lib/relay/shellState.ts";
@@ -15,7 +17,9 @@ import { followUnlessOffline, useOffline } from "../lib/useOffline.ts";
 import { AddressForm, atDots, canScanQr, clearOutcome, offlineOpenText, OpenError, OpenStatus, OtherWayButton, scanQr, sshHandoff, TailscaleOff, tailscaleOn, useAddressOpen, Way, type AddressOpen, type SavedPc } from "./RelayAddPc.tsx";
 import { codeFailureText, type TypedCodeFailure } from "./codeFailureText.ts";
 import { SheepMascot } from "./SheepMascot.tsx";
-import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
+import { nameTails, tailedName } from "../lib/pcNames.ts";
+import { pcWordText } from "./relayPcState.tsx";
+import { StatusDot } from "./StatusDot.tsx";
 
 export type ConnectWay = "relay" | "tailscale" | "ssh";
 const CONNECT_WAYS: readonly ConnectWay[] = ["relay", "tailscale", "ssh"];
@@ -94,12 +98,9 @@ export function savedWayTag(t: Translate, pc: Pick<PhoneSavedPc, "way">): string
   return pc.way === "address" ? t("Address") : pc.way === "ssh" ? "SSH" : "Tailscale";
 }
 
-/** what this device's own check last found of a PC, where it settled it: it answered, or the relay found it off */
-export type CheckedPc = "online" | "off";
-
 /** A relay PC of My PCs: this phone's own pairing (`saved`, by a QR or a code), or one of the account's. */
 export interface RelayTabPc {
-  readonly server_id: string; readonly name?: string | undefined; readonly status?: "online" | "seen" | "off" | "update" | "removed" | undefined; readonly saved: boolean;
+  readonly server_id: string; readonly name?: string | undefined; readonly display: PcDisplay; readonly saved: boolean;
 }
 
 /**
@@ -115,29 +116,23 @@ export interface RelayTabPc {
  * the account service down), its word is no longer said: a PC is on or off only by this device's own check. `known`:
  * then, the account's PCs it listed last (knownPcs), with no state word, each that is not listed already.
  */
-export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[] | null, removed: Readonly<Record<string, RemovedPcMark>> = {}, checked: ReadonlyMap<string, CheckedPc> = new Map(), { known = [], unread = false }: { readonly known?: readonly KnownPc[] | undefined; readonly unread?: boolean } = {}): RelayTabPc[] {
+export function relayTabPcs(devices: readonly SavedPc[], account: readonly MyPc[] | null, removed: Readonly<Record<string, RemovedPcMark>> = {}, checked: ReadonlyMap<string, PcStatus> = new Map(), { known = [], unread = false }: { readonly known?: readonly KnownPc[] | undefined; readonly unread?: boolean } = {}): RelayTabPc[] {
   const listed = new Map((account ?? []).map((pc) => [pc.server_id, pc]));
-  const heard = (pc: MyPc): RelayTabPc["status"] => unread ? undefined : pc.state === "offline" ? "off" : pc.last_seen_at !== null ? "seen" : undefined;
   const own = devices.map((device): RelayTabPc => {
     const row = listed.get(device.server_id);
-    return { server_id: device.server_id, name: device.name, status: device.status ?? (row?.state === "needs-update" ? "update" : row?.listed ? heard(row) : undefined), saved: true };
+    return { server_id: device.server_id, name: device.name, display: pcRow({ pc: row, savedOutdated: device.outdated, probe: checked.get(device.server_id), unread }), saved: true };
   });
-  const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")
-    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, status: removed[pc.server_id] === "removed" ? "removed" : pc.state === "needs-update" ? "update" : checked.get(pc.server_id) ?? heard(pc), saved: false }));
+  const more = (account ?? []).filter((pc) => !pc.paired && pc.join !== undefined && !own.some((row) => row.server_id === pc.server_id))
+    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ pc, removed: removed[pc.server_id] === "removed", probe: checked.get(pc.server_id), unread }), saved: false }));
   const rows = [...own, ...more];
   const kept = known.filter((pc) => !rows.some((row) => row.server_id === pc.server_id) && removed[pc.server_id] !== "hidden")
-    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, status: removed[pc.server_id] === "removed" ? "removed" : undefined, saved: false }));
+    .map((pc): RelayTabPc => ({ server_id: pc.server_id, name: pc.name, display: pcRow({ removed: removed[pc.server_id] === "removed" }), saved: false }));
   return [...rows, ...kept];
 }
 
-/** What a row of My PCs says of its PC after its name: the account's word for it, or that this is the PC in use now. */
-type PcWord = "online" | "seen" | "off" | "update" | "removed" | "in-use";
-
-const WORD_DOT: Partial<Record<PcWord, StatusDotState>> = { online: "ready", off: "offline", update: "needs-you" };
-
-
 /** One row of My PCs: one row component fed by the relay's PCs and the phone app's. */
 interface PhonePc {
+  readonly serverId?: string | undefined;
   readonly key: string;
   readonly name: string;
   readonly way: PcWay;
@@ -145,7 +140,8 @@ interface PhonePc {
   readonly ways?: readonly WayLine[];
   /** a PC saved by several ways: the saved ways its tap does not open, which its More ways lists */
   readonly others?: readonly OtherLine[];
-  readonly word?: PcWord | undefined;
+  readonly word?: PcDisplay["word"] | "in-use";
+  readonly dot?: PcDisplay["dot"];
   readonly address?: string | undefined;
   /** a relay PC's own page, or what opening it does */
   readonly href?: string;
@@ -194,8 +190,8 @@ function PcRow({ pc, editing = false, asking, onAsk, onKeep }: { readonly pc: Ph
   const others = editing ? [] : pc.others ?? [];
   const tagOf = usePcWayWord();
   const tag = [...new Set((pc.ways ?? [{ way: pc.way }]).map((line) => line.way))].map(tagOf).join(" · ");
-  const word = pc.word === undefined ? null : { online: t("On|pc state"), seen: t("Seen recently|pc state"), off: t("Off|pc state"), update: t("Update needed|pc state"), removed: t("Removed|pc state"), "in-use": t("In use now|pc state") }[pc.word];
-  const dot = pc.word === undefined ? undefined : WORD_DOT[pc.word];
+  const word = pc.word === undefined || pc.word === "unknown" ? null : pcWordText(pc.word, t);
+  const dot = pc.word === "in-use" ? undefined : pc.dot;
   const inside = (
     <>
       <span className="my-pc-text">
@@ -324,7 +320,7 @@ const SEARCH_PAST = 8;
  */
 export function pcsShown<T extends { readonly name: string; readonly word?: string | undefined }>(rows: readonly T[], query: string, show: PcShow): T[] {
   const wanted = query.trim().toLowerCase();
-  const kept = (word: string | undefined): boolean => show === "all" || (show === "on" ? word === "online" || word === "in-use" : word === "off");
+  const kept = (word: string | undefined): boolean => show === "all" || (show === "on" ? word === "on" || word === "in-use" : word === "off");
   return rows.filter((row) => (wanted === "" || row.name.toLowerCase().includes(wanted)) && kept(row.word));
 }
 
@@ -385,7 +381,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   /** the account's last read failed: no row says on or off by its word (relayTabPcs) */
   readonly accountUnread?: boolean;
   /** what this device's own checks settled of the account's PCs (relayTabPcs) */
-  readonly checked?: ReadonlyMap<string, CheckedPc>;
+  readonly checked?: ReadonlyMap<string, PcStatus> | undefined;
   /** counts the times Add a PC's Back, the control with the focus, came back here: each gives Add PC the focus again */
   readonly focusAdd?: number;
   readonly phone: ReturnType<typeof usePhoneSaved>;
@@ -446,22 +442,22 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   const openOf = (pc: PhoneSavedPc): (() => void) => isCurrent(pc.origin, current) && goBack ? goBack : () => openSaved(pc);
   const otherLine = (pc: PhoneSavedPc): OtherLine => ({ key: pc.origin, way: savedWayTag(t, pc), host: pc.host, open: openOf(pc) });
   const fromPhone = (pc: PhoneSavedPc): PhonePc => ({
-    key: pc.origin, name: pc.name, way: pc.way, address: pc.host, ...(pc.way === "tailscale" ? { data: { "data-tailnet-pc": pc.origin } } : {}),
+    key: pc.origin, serverId: pc.serverId, name: pc.name, way: pc.way, address: pc.host, ...(pc.way === "tailscale" ? { data: { "data-tailnet-pc": pc.origin } } : {}),
     ...(isCurrent(pc.origin, current) ? { word: "in-use" as const } : {}),
     open: openOf(pc),
     forget: pc.way === "ssh" ? undefined : forgetSaved(pc),
     ...(pc.way === "ssh" ? { kept: "ssh" as const } : {}),
   });
   const relayUsed = (pc: RelayTabPc): boolean => pc.server_id === inUse || (current !== null && "serverId" in current && current.serverId === pc.server_id);
-  const forgetRelay = (pc: RelayTabPc): (() => void) | undefined => pc.status === "removed" ? () => { markRemovedPc(pc.server_id, "hidden"); setRemoved(removedPcs()); }
+  const forgetRelay = (pc: RelayTabPc): (() => void) | undefined => pc.display.word === "removed" ? () => { markRemovedPc(pc.server_id, "hidden"); setRemoved(removedPcs()); }
     : pc.saved && onForget ? () => onForget(pc.server_id) : undefined;
   // an account PC this device has no pairing for: nothing here forgets it
-  const relayKept = (pc: RelayTabPc): "account" | undefined => pc.saved || pc.status === "removed" ? undefined : "account";
+  const relayKept = (pc: RelayTabPc): "account" | undefined => pc.saved || pc.display.word === "removed" ? undefined : "account";
   const fromRelay = (pc: RelayTabPc): PhonePc => {
     const used = relayUsed(pc);
     return {
-      key: pc.server_id, name: pc.name ?? t("Unnamed PC"), way: "relay", ...(used && goBack ? { open: goBack } : accountWay(pc)),
-      word: used ? "in-use" : pc.status, forget: forgetRelay(pc), kept: relayKept(pc),
+      key: pc.server_id, serverId: pc.server_id, name: pc.name ?? t("Unnamed PC"), way: "relay", ...(used && goBack ? { open: goBack } : accountWay(pc)),
+      dot: pc.display.dot, word: used ? "in-use" : pc.display.word, forget: forgetRelay(pc), kept: relayKept(pc),
     };
   };
   const phoneLine = (pc: PhoneSavedPc): WayLine => ({ key: pc.origin, way: pc.way, address: pc.host, forget: pc.way === "ssh" ? undefined : forgetSaved(pc), kept: pc.way === "ssh" ? "ssh" : undefined, inUse: isCurrent(pc.origin, current) });
@@ -481,20 +477,22 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
     const data = { "data-pc-ways": [...new Set(lines.map((line) => line.way))].join(" "), ...(tailnet ? { "data-tailnet-pc": tailnet.origin } : {}) };
     if (relay !== undefined) {
       const used = relayUsed(relay);
-      return { key: relay.server_id, name: relay.name ?? t("Unnamed PC"), way: "relay", ways: lines, others: phones.map(otherLine), word: used ? "in-use" : relay.status, ...(used && goBack ? { open: goBack } : accountWay(relay)), data };
+      return { key: relay.server_id, serverId: relay.server_id, name: relay.name ?? t("Unnamed PC"), way: "relay", ways: lines, others: phones.map(otherLine), dot: relay.display.dot, word: used ? "in-use" : relay.display.word, ...(used && goBack ? { open: goBack } : accountWay(relay)), data };
     }
     // the way the app keeps open, where one is: the row's tap goes back to it, so the row shows it and More ways the rest
     const kept = phones.find((pc) => isCurrent(pc.origin, current));
     const shown = kept ?? by ?? phones[0]!;
     const used = kept !== undefined;
     return {
-      key: shown.serverId ?? shown.origin, name: shown.name, way: shown.way, ways: lines, others: phones.filter((pc) => pc !== shown).map(otherLine), address: shown.host, ...(used ? { word: "in-use" as const } : {}),
+      key: shown.serverId ?? shown.origin, serverId: shown.serverId, name: shown.name, way: shown.way, ways: lines, others: phones.filter((pc) => pc !== shown).map(otherLine), address: shown.host, ...(used ? { word: "in-use" as const } : {}),
       open: used && goBack ? goBack : () => openSaved(shown, otherWay(group, shown)), data,
     };
   };
   const tailscaleFirst = [...phone.pcs.filter((pc) => pc.way === "tailscale"), ...phone.pcs.filter((pc) => pc.way !== "tailscale")];
-  const rows: PhonePc[] = onePcRows(relayTabPcs(devices, accountPcs, removed, checked, { known: knownPcs, unread: accountUnread }), tailscaleFirst).map((group) =>
+  const grouped: PhonePc[] = onePcRows(relayTabPcs(devices, accountPcs, removed, checked, { known: knownPcs, unread: accountUnread }), tailscaleFirst).map((group) =>
     group.phones.length === 0 && group.relay ? fromRelay(group.relay) : group.relay === undefined && group.phones.length === 1 ? fromPhone(group.phones[0]!) : together(group));
+  const tails = nameTails(grouped.map((pc) => ({ key: pc.key, name: pc.name, serverId: pc.serverId })));
+  const rows = grouped.map((pc) => ({ ...pc, name: tailedName(pc.name, tails.get(pc.key)) }));
   // what Forget PCs can forget here: a row's own Forget, or a line's of a row of several
   const forgets = rows.flatMap((row) => row.ways === undefined ? (row.forget ? [row.key] : []) : row.ways.flatMap((line) => line.forget ? [line.key] : []));
   const forgettable = forgets.length > 0;
@@ -504,7 +502,7 @@ export function MyPcs({ devices, accountPcs = null, knownPcs, accountUnread = fa
   const currentName = rows.find((row) => row.word === "in-use")?.name ?? t("this PC");
   const searchable = rows.length > SEARCH_PAST;
   const shown = searchable ? pcsShown(rows, query, wide ? show : "all") : rows;
-  const label: Record<PcShow, string> = { all: t("All"), on: t("On|pc state"), off: t("Off|pc state") };
+  const label: Record<PcShow, string> = { all: t("All"), on: pcWordText("on", t), off: pcWordText("off", t) };
   return (
     <div className="my-pcs" data-view="my-pcs" hidden={hidden || undefined}>
       <ConnectHead title={t("Your PCs")} onBack={onBack ?? backToCurrent} backLabel={backToCurrent ? t("Back to {name}", { name: currentName }) : undefined} menu={<StartScreenAccountMenu account={accountMenu} onForgetPcs={forgettable ? () => setEditing(true) : undefined} />} />

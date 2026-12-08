@@ -1,59 +1,23 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, createElement } from "react";
-import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
-import type { Machine } from "../../../shared/machines.ts";
+import { WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
 import { base64url } from "../../../shared/relay-device.ts";
 import { fromBase64Url } from "../../../shared/relay-pair-sas.ts";
 import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
-import { bounded } from "../../../server/relay/test-helpers.ts";
+import { bounded, TestClock } from "../../../server/relay/test-helpers.ts";
 import { ShellPcs } from "../../components/ShellPcs.tsx";
 import { openPage } from "../page.fixture.ts";
+import { NO_ROSTER_MS } from "../relay/pcHub.ts";
 import { accountOpenablePcs } from "../relay/pcPick.ts";
+import type { PcFinding } from "../relay/pcStatus.ts";
 import { SettingsProvider } from "../settings.ts";
 import { AWAY_KEEP_MS, OPEN_RETRY_MS, RECHECK_MS, readKeyPcs, useDesktopKeyPcs, type DesktopKeyPcs, type KeyPcsDeps } from "./desktopPcs.ts";
-import { AccountService } from "./service.ts";
-import { beginSignIn, finishSignIn, signInReturn } from "./signin.ts";
+import { desktopSignedIn } from "./desktopSignedIn.test-helpers.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT } from "./myPcs.ts";
-import { ACCOUNT_SESSION_EVENT, memoryAccountStore, memoryLock, type AccountStore } from "./store.ts";
-
-const SERVICE = "https://account.example";
-
-/**
- * The fake with the service's key routes: `stale` answers a registration as the service does past ten minutes,
- * `unreachable` drops the first registration's connection, `failing` answers it 500 once, `off` has no device keys (G5).
- * `listed`, when given, is the account's PCs as the service lists them at each read.
- */
-async function desktopSignedIn(subject: string, answer: "fresh" | "stale" | "unreachable" | "failing" | "off", listed?: () => readonly unknown[]) {
-  let dropped = false;
-  const fake = new FakeAccountService();
-  const registered: string[] = [];
-  const fetch = async (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
-    const url = new URL(String(input instanceof Request ? input.url : input));
-    const refuse = (status: number, code: string): Response => Response.json({ error: { code, message: "no" } }, { status });
-    if (url.pathname === "/v1/devices/challenge") return answer === "off" ? refuse(404, "not_found") : Response.json({ challenge_id: "c1", challenge: "challenge-c1", expires_in: 60 });
-    if (url.pathname === "/v1/devices" && init?.method === "POST") {
-      if (answer === "unreachable" && !dropped) { dropped = true; throw new TypeError("connection lost"); }
-      if (answer === "failing" && !dropped) { dropped = true; return refuse(500, "internal"); }
-      const body = JSON.parse(String(init.body)) as { key: string; label?: string };
-      registered.push(body.label ?? "");
-      return answer !== "stale" ? Response.json({ no: 4, key: body.key }) : refuse(403, "session_not_fresh");
-    }
-    if (listed !== undefined && url.pathname === "/v1/pcs" && (init?.method ?? "GET") === "GET") return Response.json({ pcs: listed() });
-    return fake.fetch(input, init);
-  };
-  const store: AccountStore = memoryAccountStore();
-  fake.signInAs("github", subject);
-  const start = await beginSignIn("github", { store, service: SERVICE, redirectUri: WEB_REDIRECT });
-  await finishSignIn(signInReturn(new URL((await fake.fetch(start)).headers.get("location") ?? "").hash)!, { store, fetch });
-  const openable: Parameters<KeyPcsDeps["openable"]>[0][] = [];
-  const deps = {
-    service: new AccountService({ store, fetch, lock: memoryLock() }), store, devices: async () => [],
-    openable: ((pcs) => { openable.push(pcs); return []; }) as KeyPcsDeps["openable"],
-  };
-  return { deps, store, registered, openable };
-}
+import { AccountService, SignedOutError } from "./service.ts";
+import { ACCOUNT_SESSION_EVENT, type AccountStore } from "./store.ts";
 
 describe("the desktop app's own key to the account's PCs", () => {
   it("registers this sign-in's key under the app's name, then reads the PCs that key opens", async () => {
@@ -104,6 +68,25 @@ describe("the desktop app's own key to the account's PCs", () => {
     expect(await read()).toEqual({ kind: "signed-out" });
   });
 
+  it.each([
+    ["48 hours ahead", 48 * 3_600_000],
+    ["48 hours behind", -48 * 3_600_000],
+  ])("never opens by key a PC the account still lists inside its 24 hours, with this device's clock %s; once the account says it passed, opens it", async (_case, shift) => {
+    const pair = generateKeyPair();
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const fresh = { server_id: deriveServerId(pair.publicKey), label: "New desk", added_at: ago(3_600_000), last_seen_at: ago(60_000), public_key: bytesToHex(pair.publicKey),
+      relay: "wss://relay.ovis.sh", new_until: new Date(Date.now() + 3_600_000).toISOString(), admitted_at: ago(3_600_000) };
+    let listed: unknown[] = [fresh];
+    const { deps } = await desktopSignedIn(`desk-clock-${shift}`, "fresh", () => listed);
+    const read = () => readKeyPcs({ ...deps, openable: accountOpenablePcs }, "Ovis Desktop (Mac)");
+    setSystemTime(new Date(Date.now() + shift));
+    try {
+      expect(await read()).toMatchObject({ kind: "listed", pcs: [] });
+      listed = [{ ...fresh, new_until: null }];
+      expect(await read()).toMatchObject({ kind: "listed", pcs: [{ server_id: fresh.server_id, name: "New desk" }] });
+    } finally { setSystemTime(); }
+  });
+
   it("marks a PC the account has not heard from for 15 minutes off, and one heard from lately not", async () => {
     const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
     const entry = (label: string, lastSeen: number) => {
@@ -118,6 +101,16 @@ describe("the desktop app's own key to the account's PCs", () => {
     expect(pcs.map((pc) => [pc.name, pc.off])).toEqual([["Fresh", undefined], ["Stale", true]]);
   });
 
+  it("keeps a PC inside its 24 hours closed though the account service's clock says the window is over (condition 3 takes no service clock)", async () => {
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const pair = generateKeyPair();
+    const fresh = { server_id: deriveServerId(pair.publicKey), label: "Fresh", added_at: ago(60_000), last_seen_at: ago(60_000), public_key: bytesToHex(pair.publicKey),
+      relay: "wss://relay.ovis.sh", new_until: new Date(Date.now() + 30 * 60_000).toISOString(), admitted_at: ago(60_000), admitted_before_you: true };
+    const { deps } = await desktopSignedIn("desk-window", "fresh", () => [fresh], () => Date.now() + 60 * 60_000);
+    const read = await readKeyPcs({ ...deps, openable: accountOpenablePcs }, "Ovis Desktop (Mac)");
+    expect(read).toMatchObject({ kind: "listed", pcs: [] });
+  });
+
   it("signed out, nothing is asked", async () => {
     const { deps, registered } = await desktopSignedIn("desk-out", "fresh");
     await deps.store.set("session", undefined);
@@ -130,7 +123,7 @@ const office = { server_id: "b".repeat(32), server_public_key: "pinned-key", rel
 const relayApi = "/api/machines/relay/account";
 /** every URL the hook asked for in the current withDesktopLink */
 const requested: string[] = [];
-type Roster = readonly Pick<Machine, "id" | "relay" | "server_id">[];
+type Roster = readonly (Pick<Machine, "id" | "relay" | "server_id"> & Partial<Pick<Machine, "state">>)[];
 
 async function withDesktopLink(answer: (path: string, init: RequestInit | undefined) => Response | Promise<Response>, run: (fixture: {
   readonly store: AccountStore;
@@ -140,14 +133,15 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
   readonly recheck: () => void;
   readonly setRoster: (roster: Roster) => Promise<void>;
   readonly setDirectory: (pcs: ReturnType<KeyPcsDeps["openable"]>, event?: string) => Promise<void>;
-}) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined, initialDirectory: ReturnType<KeyPcsDeps["openable"]> = [office]) {
+}) => Promise<void>, initialRoster: Roster = [], checkAnswer?: (check: number) => Promise<Awaited<ReturnType<KeyPcsDeps["check"]>>> | undefined, initialDirectory: ReturnType<KeyPcsDeps["openable"]> = [office], reading?: Promise<void>) {
   const { deps, store } = await desktopSignedIn("desk-driving", "fresh");
+  if (reading) await readKeyPcs(deps, "Desktop"); // a reload already holds its registered key
   requested.length = 0;
   const page = openPage();
   const checked = Promise.withResolvers<Awaited<ReturnType<KeyPcsDeps["check"]>>>();
   let checks = 0;
   let directory = [...initialDirectory];
-  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, openable: () => [...directory], check: () => { checks++; return checkAnswer?.(checks) ?? checked.promise; } });
+  const load = async (): Promise<KeyPcsDeps> => ({ ...deps, devices: async () => { await reading; return []; }, openable: () => [...directory], check: () => { checks++; return checkAnswer?.(checks) ?? checked.promise; } });
   // answered by path; the sign stream's query (its key) is kept for the tests that read it
   const fetched = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     requested.push(String(input));
@@ -155,7 +149,8 @@ async function withDesktopLink(answer: (path: string, init: RequestInit | undefi
   }, { preconnect: globalThis.fetch.preconnect }));
   let hook: DesktopKeyPcs | undefined;
   function Probe({ roster }: { roster: Roster }) {
-    hook = useDesktopKeyPcs(true, true, load, roster);
+    // a roster entry that does not say otherwise brought a good roster
+    hook = useDesktopKeyPcs(true, true, load, roster.map((machine) => ({ state: "connected" as const, ...machine })));
     return createElement(ShellPcs, hook);
   }
   const setRoster = (roster: Roster) => page.render(createElement(SettingsProvider, null, createElement(Probe, { roster })));
@@ -179,6 +174,117 @@ function signs(lines: (tell: (line: object) => void) => void): Response {
 }
 
 const answered = { kind: "answered", route: "relay", rttMs: 1 } as const;
+
+/** Advance only this deadline; rendering, stream delivery and bounded event waits keep their real timers. */
+function deadlineClock(ms: number) {
+  const clock = new TestClock(), cancels = new Map<number, () => void>();
+  const original = globalThis.setTimeout, clear = globalThis.clearTimeout;
+  let id = 0;
+  const setTimer = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number, ...args: unknown[]) => {
+    if (delay !== ms) return original(run, delay, ...args);
+    cancels.set(--id, clock.setTimeout(run, ms));
+    return id;
+  }) as unknown as typeof setTimeout);
+  const clearTimer = spyOn(globalThis, "clearTimeout").mockImplementation(((timer?: number) => {
+    const cancel = cancels.get(timer!);
+    if (cancel) cancel(); else clear(timer);
+  }) as typeof clearTimeout);
+  return { advance: (by: number) => act(async () => { clock.advance(by); }), restore: () => { setTimer.mockRestore(); clearTimer.mockRestore(); } };
+}
+
+it("a reloaded window keeps its signer during the directory read and resumes its listed tree without a probe or another open", async () => {
+  const directory = Promise.withResolvers<void>(), stream = Promise.withResolvers<void>(), signed = Promise.withResolvers<void>();
+  const removed = "a".repeat(32);
+  const actions: string[] = [];
+  try {
+    await withDesktopLink((path, init) => {
+      if (path === `${relayApi}/signs`) return signs((send) => {
+        send({ ready: true, retained: [office.server_id, removed] });
+        send({ id: "removed", server_id: removed, nonce: base64url(new Uint8Array(32)) });
+        send({ id: "resume", server_id: office.server_id, nonce: base64url(new Uint8Array(32)) });
+        stream.resolve();
+      });
+      if (path === `${relayApi}/sign`) {
+        actions.push(JSON.parse(String(init?.body)).id);
+        signed.resolve();
+        return new Response(null, { status: 204 });
+      }
+      if (path === `${relayApi}/close`) {
+        actions.push(`close:${JSON.parse(String(init?.body)).server_id}`);
+        return Response.json({ ok: true });
+      }
+      actions.push(path);
+      return Response.json({ ok: true });
+    }, async ({ checked }) => {
+      await bounded(stream.promise, 1500);
+      expect(actions).toEqual([]);
+      await act(async () => { directory.resolve(); });
+      await bounded(signed.promise, 1500);
+      await act(async () => { checked.resolve(answered); });
+      expect(actions).toEqual([`close:${removed}`, "resume"]);
+    }, [{ id: `account-${office.server_id}`, server_id: office.server_id }], undefined, [office], directory.promise);
+  } finally { directory.resolve(); }
+});
+
+it("releases the retained tunnel signer at grace when the directory fails, without signing or renewing on another failed read", async () => {
+  const directory = Promise.withResolvers<void>(), ready = Promise.withResolvers<void>();
+  const streams: AbortSignal[] = [], actions: string[] = [];
+  const clock = deadlineClock(WINDOW_PC_GRACE_MS);
+  try {
+    await withDesktopLink((path, init) => {
+      if (path === `${relayApi}/signs` && init?.signal) {
+        streams.push(init.signal);
+        return signs((send) => {
+          send({ ready: true, retained: [office.server_id] });
+          send({ id: "unconfirmed", server_id: office.server_id, nonce: base64url(new Uint8Array(32)) });
+          ready.resolve();
+        });
+      }
+      actions.push(path);
+      return Response.json({ ok: true });
+    }, async ({ setDirectory }) => {
+      await bounded(ready.promise);
+      const list = spyOn(AccountService.prototype, "listPcs").mockRejectedValue(new Error("directory unavailable"));
+      try {
+        await clock.advance(WINDOW_PC_GRACE_MS - 1);
+        await setDirectory([office]); // a retry must not buy another grace
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(streams.map((s) => s.aborted)).toEqual([false]);
+        await clock.advance(1);
+        expect(streams.map((s) => s.aborted)).toEqual([true]);
+        await setDirectory([office]);
+        expect(streams).toHaveLength(1);
+        expect(actions).toEqual([]);
+      } finally { list.mockRestore(); }
+      // Once the directory does answer, the window can subscribe again with the same key.
+      await act(async () => { directory.resolve(); });
+      await setDirectory([office]);
+      expect(streams.map((s) => s.aborted)).toEqual([true, false]);
+    }, [{ id: `account-${office.server_id}`, server_id: office.server_id }], undefined, [office], directory.promise);
+  } finally { directory.resolve(); clock.restore(); }
+});
+
+it("leaves a retained tunnel reconnecting on its server past the first-roster deadline", async () => {
+  const signed = Promise.withResolvers<void>();
+  const actions: string[] = [];
+  const clock = deadlineClock(NO_ROSTER_MS);
+  try {
+    await withDesktopLink((path) => {
+      if (path === `${relayApi}/signs`) return signs((send) => {
+        send({ ready: true, retained: [office.server_id] });
+        send({ id: "resumed", server_id: office.server_id, nonce: base64url(new Uint8Array(32)) });
+      });
+      actions.push(path);
+      if (path === `${relayApi}/sign`) signed.resolve();
+      return Response.json({ ok: true });
+    }, async ({ page }) => {
+      await bounded(signed.promise, 1_500);
+      await clock.advance(NO_ROSTER_MS);
+      expect(actions).toEqual([`${relayApi}/sign`]);
+      expect(page.one(".shell-pc").getAttribute("data-pc-state")).not.toBe("failed");
+    }, [{ id: `account-${office.server_id}`, server_id: office.server_id, state: "reconnecting" }], undefined, [office], Promise.resolve());
+  } finally { clock.restore(); }
+});
 
 it("keeps the signs stream through a short trip to another app, closes it once hidden for AWAY_KEEP_MS, and re-offers its PC when shown", async () => {
   const streams: AbortSignal[] = [];
@@ -400,13 +506,26 @@ it("keeps a PC its check found off in the fold after the account hears from it a
   }, [], () => { const found = Promise.resolve({ kind: "offline", reason: "pc", at: 0 } as const); void found.then(() => ended.resolve()); return found; }, [{ ...office, off: true }]);
 });
 
+it("keeps a PC's check result and asks no new check when the account changes only its off word, on the same route", async () => {
+  const ended = Promise.withResolvers<void>();
+  await withDesktopLink(() => new Response(null, { status: 404 }), async ({ page, checks, setDirectory }) => {
+    await bounded(ended.promise);
+    await act(async () => {});
+    const row = () => page.one(`a[href="/s/${office.server_id}/"]`).closest("li");
+    expect(row()?.getAttribute("data-pc-state")).toBe("off");
+    // the account's word alone changes (a seed): the check's finding stays, and its route is not checked again
+    await setDirectory([office], ACCOUNT_PCS_CHANGED_EVENT);
+    expect({ state: row()?.getAttribute("data-pc-state"), checks: checks() }).toEqual({ state: "off", checks: 1 });
+  }, [], () => { const found = Promise.resolve({ kind: "offline", reason: "pc", at: 0 } as const); void found.then(() => ended.resolve()); return found; }, [{ ...office, off: true }]);
+});
+
 it.each(["relay", "refused"] as const)("folds a PC whose check ended with %s once the account calls it off", async (reason) => {
   const ended = Promise.withResolvers<void>();
   await withDesktopLink(() => new Response(null, { status: 404 }), async ({ page, setDirectory }) => {
     await bounded(ended.promise);
     await act(async () => {});
     const row = () => page.one(`a[href="/s/${office.server_id}/"]`).closest("li");
-    expect(row()?.getAttribute("data-pc-state")).toBe("unknown");
+    expect(row()?.getAttribute("data-pc-state")).toBe("failed");
     await setDirectory([{ ...office, off: true }], ACCOUNT_PCS_CHANGED_EVENT);
     expect(row()?.getAttribute("data-pc-state")).toBe("off");
   }, [], () => { const found = Promise.resolve({ kind: "offline", reason, at: 0 } as const); void found.then(() => ended.resolve()); return found; });
@@ -766,6 +885,68 @@ it("aborts an in-flight open and closes on the server when the PC leaves the acc
   });
 });
 
+it("fails an opened PC whose first roster brings no good entry in time (its herdr away), closes it, says why on its link, opens it again on Check again, and leaves a reconnect after a good roster to the server", async () => {
+  // the roster deadline's timers, run by the test; every other timer runs as it would
+  const deadlines = new Map<number, () => void>();
+  let nextTimer = 2e9;
+  const armed = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let armedCount = 0;
+  const original = globalThis.setTimeout, originalClear = globalThis.clearTimeout;
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== NO_ROSTER_MS) return original(callback, ms, ...rest);
+    deadlines.set(++nextTimer, callback);
+    armed[armedCount++]?.resolve();
+    return nextTimer;
+  }) as unknown as typeof setTimeout);
+  const clears = spyOn(globalThis, "clearTimeout").mockImplementation(((id?: number) => { if (!deadlines.delete(id as number)) originalClear(id); }) as typeof clearTimeout);
+  const deadlineComes = () => act(async () => { for (const [id, expire] of [...deadlines]) { deadlines.delete(id); expire(); } });
+  const opens = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let openCount = 0;
+  // the open Check again starts answers when the test says: until then its row is still the failed one
+  const secondOpen = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<unknown>();
+  let closes = 0;
+  const window = { id: `account-${office.server_id}`, relay: { server_id: office.server_id, relay: office.relay } };
+  await withDesktopLink((path, init) => {
+    if (path === `${relayApi}/signs`) return signs((send) => send({ ready: true }));
+    if (path === `${relayApi}/open` && init?.method === "POST") {
+      opens[openCount++]?.resolve();
+      return openCount === 2 ? secondOpen.promise.then(() => Response.json({ machine: { id: window.id } })) : Response.json({ machine: { id: window.id } });
+    }
+    if (path === `${relayApi}/close` && init?.method === "POST") {
+      closes++;
+      closed.resolve(JSON.parse(String(init.body)));
+      return Response.json({ ok: true });
+    }
+    return new Response(null, { status: 404 });
+  }, async ({ page, setRoster, recheck }) => {
+    const link = () => page.window.document.querySelector(".shell-pc")?.getAttribute("data-pc-state");
+    await bounded(opens[0]!.promise, 5_000);
+    // the server lists the PC, but its herdr is away: its own entry carries the error, never a good roster
+    await setRoster([{ ...window, state: "reconnecting" }, { id: "local", state: "connected" }]);
+    await bounded(armed[0]!.promise, 5_000);
+    await deadlineComes();
+    expect(await bounded(closed.promise, 5_000)).toEqual({ server_id: office.server_id });
+    expect(link()).toBe("failed");
+    expect(openCount).toBe(1);
+    // Check again offers it once more; this time its first roster is good, which ends the wait for it
+    await setRoster([{ id: "local", state: "connected" }]);
+    await act(async () => { recheck(); });
+    await bounded(opens[1]!.promise, 5_000);
+    expect(openCount).toBe(2);
+    // the press says nothing new of the PC: the row keeps its failure, never the check's On, until the open answers
+    expect(link()).toBe("failed");
+    secondOpen.resolve();
+    await bounded(armed[1]!.promise, 5_000);
+    await setRoster([{ ...window, state: "connected" }, { id: "local", state: "connected" }]);
+    expect({ deadlines: deadlines.size, link: link() }).toEqual({ deadlines: 0, link: "on" });
+    // past it, the window PC's state is the server's connection to the PC (a laptop waking): the server reconnects it
+    await setRoster([{ ...window, state: "reconnecting" }, { id: "local", state: "connected" }]);
+    await deadlineComes();
+    expect({ deadlines: deadlines.size, armed: armedCount, closes }).toEqual({ deadlines: 0, armed: 2, closes: 1 });
+  }, [], () => Promise.resolve(answered)).finally(() => { timers.mockRestore(); clears.mockRestore(); });
+});
+
 it("closes a window PC still in the server roster when the account no longer lists it", async () => {
   const closed = Promise.withResolvers<unknown>();
   const closes: unknown[] = [];
@@ -784,4 +965,71 @@ it("closes a window PC still in the server roster when the account no longer lis
     await setRoster([{ id: `account-${office.server_id}`, relay: { server_id: office.server_id, relay: office.relay } }, { id: "local" }]);
     expect(closes).toEqual([{ server_id: office.server_id }]);
   }, [{ id: `account-${office.server_id}`, relay: { server_id: office.server_id, relay: office.relay } }], undefined, []);
+});
+
+it("does not return signed-in desktop directory state after sign-out during the pairing read", async () => {
+  const { deps, store } = await desktopSignedIn("list-owner", "fresh", () => []);
+  await readKeyPcs(deps, "Desktop"); // Register the fixture's sign-in key.
+  const pairings = Promise.withResolvers<[]>();
+  // Await the real listPcs through its own commit, not merely receipt of its HTTP headers.
+  const listed = Promise.withResolvers<void>();
+  const session = await deps.service.session();
+  if (session === undefined) throw new Error("expected a signed-in fixture");
+  const scoped = deps.service.forSignIn(session);
+  const read = scoped.listPcs.bind(scoped);
+  scoped.listPcs = async () => {
+    const result = await read();
+    listed.resolve();
+    return result;
+  };
+  deps.service.forSignIn = () => scoped;
+  const old = readKeyPcs({ ...deps, devices: () => pairings.promise }, "Desktop");
+  const outcome = old.catch((error: unknown) => {
+    if (error instanceof SignedOutError) return { kind: "signed-out" };
+    throw error;
+  });
+  await listed.promise;
+  await store.set("session", undefined);
+  pairings.resolve([]);
+  expect((await outcome).kind).toBe("signed-out");
+});
+
+it("does not mark a moved desktop PC offline using a check of its old relay", async () => {
+  const { deps } = await desktopSignedIn("route-owner", "fresh");
+  await readKeyPcs(deps, "Desktop");
+  const page = openPage();
+  const pc = { server_id: "b".repeat(32), name: "Desk", server_public_key: "fixture", relay: "wss://old.example" };
+  let directory = pc;
+  const old = Promise.withResolvers<PcFinding>();
+  const asked = Promise.withResolvers<void>();
+  const next = Promise.withResolvers<void>();
+  let hook: DesktopKeyPcs | undefined;
+  const load = async (): Promise<KeyPcsDeps> => ({
+    ...deps, openable: () => [{ ...directory }],
+    check: (target) => {
+      if (target.relay === pc.relay) { asked.resolve(); return old.promise; }
+      next.resolve();
+      return Promise.resolve({ kind: "answered", route: "relay", relay: target.relay, rttMs: 1 });
+    },
+  });
+  function Probe() {
+    hook = useDesktopKeyPcs("links", true, load);
+    return null;
+  }
+  try {
+    await page.render(createElement(Probe));
+    await act(async () => { await asked.promise; });
+    await act(async () => {
+      directory = { ...pc, name: "Moved desk", relay: "wss://new.example" };
+      page.window.dispatchEvent(new page.window.Event(ACCOUNT_PCS_CHANGED_EVENT));
+    });
+    expect(hook?.pcs[0]?.name).toBe("Moved desk");
+    await act(async () => { old.resolve({ kind: "offline", reason: "pc" }); await old.promise; });
+    const afterOld = hook?.status.get(pc.server_id)?.kind;
+    await act(async () => { hook?.recheck(pc.server_id); await next.promise; });
+    expect(hook?.status.get(pc.server_id)?.kind).toBe("answered");
+    expect(afterOld).not.toBe("offline");
+  } finally {
+    await page.close();
+  }
 });

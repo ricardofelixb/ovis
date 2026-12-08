@@ -126,11 +126,12 @@
   overflow-wrap: anywhere;
 }
 
+.relay-shell-pcs > li > .shell-pc-check { margin-block-end: var(--space-2); }
+
 .account-pc-join {
   width: 100%;
   background: none;
   border: 0;
-  border-bottom: var(--hairline) solid var(--border);
   font: inherit;
   text-align: start;
   cursor: pointer;
@@ -226,6 +227,23 @@
   border-bottom: var(--hairline) solid var(--border);
 }
 
+.account-manage-row-prompt {
+  flex-wrap: wrap;
+  padding-bottom: var(--space-2);
+}
+
+.account-manage-prompt {
+  flex: 1 0 100%;
+}
+
+.pc-removal-sign-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+}
+
 .account-device-meta {
   display: block;
   color: var(--text-dim);
@@ -273,6 +291,13 @@
   width: 100%;
   min-height: calc(var(--pointer-target) + var(--space-3));
   font-size: var(--fs-md);
+}
+
+/* Add this PC asking for a name of its own (PcNameForm): the sentence, the field, then its buttons */
+.account-pc-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .account-add-pc-done {

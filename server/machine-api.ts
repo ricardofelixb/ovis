@@ -1,4 +1,4 @@
-import { subscribeMachineEvents } from "./machine-events.ts";
+import { shownPairings, subscribeMachineEvents } from "./machine-events.ts";
 import { wireMachine, wireMachineEvent, type WireMachine } from "../shared/compact-agents.ts";
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -80,7 +80,6 @@ async function handleWindowPc(request: Request, action: string, manager: Machine
           if ((controller.desiredSize ?? 0) <= 0) { close(); return; }
           controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
         };
-        line({ ready: true });
         unwatch = manager.watchWindowSigns({ send: line, close }, publicKey);
         unwatchRevoke = closed ? undefined : onRevoke?.(close);
         if (closed) { unwatch(); unwatchRevoke?.(); }
@@ -107,7 +106,8 @@ async function handleWindowPc(request: Request, action: string, manager: Machine
     return jsonResponse({ ok: true });
   }
   try {
-    return jsonResponse({ machine: wireMachine(await manager.openAccountPc(body.pc, body.public_key), false) });
+    return jsonResponse({ machine: wireMachine(await manager.openAccountPc(body.pc, body.public_key,
+      typeof body.refused_pairing === "string" ? body.refused_pairing : undefined), false) });
   } catch (error) {
     if (error instanceof AccountPcError && error.failure === "invalid") return fail("invalid_body", error.message, 400);
     if (!(error instanceof WindowPcError)) throw error;
@@ -118,7 +118,7 @@ async function handleWindowPc(request: Request, action: string, manager: Machine
 
 /** POST /api/machines/relay/account/*: the status each refusal answers, as `account_pc_<failure>`. */
 const ACCOUNT_PC_STATUS: Record<AccountPcFailure, number> = {
-  invalid: 400, added: 409, self: 409, outdated: 409, offline: 502, gone: 410, busy: 409, refused: 403, declined: 403, unanswered: 504, cancelled: 499,
+  invalid: 400, added: 409, self: 409, outdated: 409, offline: 502, throttled: 429, gone: 410, busy: 409, refused: 403, declined: 403, unanswered: 504, cancelled: 499,
 };
 
 /** POST /api/machines/relay/code: why a typed code found no PC, as `typed_code_<failure>` (the app words each one). */
@@ -284,7 +284,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       // as the machine events tell it, for every answer below: without the token values herdr's rows hide
       // (withoutHiddenTokens), and without a PC's own agent_refs (wireMachine)
       // the PCs the own window opened are that window's alone (machine-events.ts `hidden`)
-      const listed = () => ownWindow ? manager.list() : manager.list().filter((machine) => !manager.ownWindowDrives(machine.id));
+      const listed = () => ownWindow ? shownPairings(manager.list()) : manager.list().filter((machine) => !manager.ownWindowDrives(machine.id));
       const shown = () => (accountRow ? accountRoster : withoutHiddenTokens)(herdrSidebar?.get() ?? null, listed()).map((machine) => wireMachine(machine, false));
       if (asked.length === 0) {
         if (url.searchParams.get("compact_agents") !== "1") return jsonResponse({ machines: shown() } satisfies MachineRoster);
@@ -480,7 +480,10 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       if (!isJsonObject(body)) return fail("invalid_body", "Expected a PC of the account", 400);
       const refused = (error: unknown): Response => {
         if (!(error instanceof AccountPcError)) throw error;
-        return fail(`account_pc_${error.failure}`, error.message, ACCOUNT_PC_STATUS[error.failure]);
+        const headers = error.retryAfterMs !== undefined
+          ? { "retry-after": String(Math.max(1, Math.ceil(error.retryAfterMs / 1000))) }
+          : undefined;
+        return jsonResponse({ error: { code: `account_pc_${error.failure}`, message: error.message } }, ACCOUNT_PC_STATUS[error.failure], headers);
       };
       if (parts[2] === "check") {
         try { return jsonResponse({ pcs: await manager.checkAccountPcs(body.pcs) }, 200, { "cache-control": "no-store" }); }

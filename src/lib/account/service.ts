@@ -134,6 +134,31 @@ export const PC_ADD_FRESH_MS = 9 * 60_000;
 interface PcAddProof { readonly challenge_id: string; readonly signature: string }
 
 /**
+ * The account service's clock against this device's, in ms to add to Date.now(), as its last PC list said (`now`,
+ * seconds, the clock that decides its rows' times); null while the last list came from a service that tells none.
+ */
+let serviceClockOffset: number | null = null;
+/** PC lists asked so far, and the one whose `now` the offset is: a list asked earlier that answers later never sets it back */
+let clockAsks = 0;
+let clockFrom = 0;
+
+function noteServiceClock(body: unknown, asked: number): void {
+  if (asked < clockFrom) return;
+  clockFrom = asked;
+  const now = isRecord(body) ? body.now : undefined;
+  serviceClockOffset = typeof now === "number" && Number.isSafeInteger(now) && now > 0 ? now * 1000 - Date.now() : null;
+}
+
+/**
+ * The account service's time now, to judge its PC list by (a PC off after OFFLINE_AFTER_MS without a pull, and Remove
+ * on it): its rows' times are its own clock's, which a device clock that is off by minutes would misread. This
+ * device's clock while no list said the service's (an older service).
+ */
+export function accountNow(): number {
+  return Date.now() + (serviceClockOffset ?? 0);
+}
+
+/**
  * `retryAfterMs`: the wait the answer's `retry-after` named (a 429's), or null without one. `reason`: the one word the
  * refusal adds to its code, where it has one, never its message.
  */
@@ -338,8 +363,8 @@ export function sessionOf(body: unknown, service: string, now: number): AccountS
 }
 
 /** The id of a sign-in saved without one: a digest of the refresh token it was saved with, the same in every tab. */
-function legacySignInId(refreshToken: string): string {
-  return `saved-${bytesToHex(sha256(utf8ToBytes(refreshToken)).subarray(0, 16))}`;
+export function signInIdOf(session: AccountSession): string {
+  return session.sign_in_id ?? `saved-${bytesToHex(sha256(utf8ToBytes(session.refresh_token)).subarray(0, 16))}`;
 }
 
 export function sameSignIn(a: AccountSession, b: AccountSession): boolean {
@@ -352,7 +377,7 @@ export function sameSignIn(a: AccountSession, b: AccountSession): boolean {
  * token: the service keeps a subscription after its sign-in ends, and would ring the phone for it.
  */
 function holdsDoorbell(doorbell: Doorbell | undefined, session: AccountSession): boolean {
-  return doorbell !== undefined && doorbell.sign_in_id === (session.sign_in_id ?? legacySignInId(session.refresh_token));
+  return doorbell !== undefined && doorbell.sign_in_id === (signInIdOf(session));
 }
 
 /**
@@ -486,7 +511,7 @@ export class AccountService {
       const stored = current.session;
       if (generation !== undefined && current.generation !== generation) return current;
       if (stored === undefined || (expected !== undefined && (stored.account !== expected.account || !sameSignIn(stored, expected)))) return current;
-      const session = stored.sign_in_id === undefined ? { ...stored, sign_in_id: legacySignInId(stored.refresh_token) } : stored;
+      const session = stored.sign_in_id === undefined ? { ...stored, sign_in_id: signInIdOf(stored) } : stored;
       seen = { generation: current.generation ?? crypto.randomUUID(), session };
       return seen;
     });
@@ -523,7 +548,7 @@ export class AccountService {
     let seen: AccountSession | undefined;
     try {
       await this.options.store.update("session", (current) => {
-        seen = current === undefined || current.sign_in_id !== undefined ? current : { ...current, sign_in_id: legacySignInId(current.refresh_token) };
+        seen = current === undefined || current.sign_in_id !== undefined ? current : { ...current, sign_in_id: signInIdOf(current) };
         return seen;
       });
     } catch {
@@ -542,9 +567,11 @@ export class AccountService {
   }
 
   async listPcs(signal?: AbortSignal, again?: SendAgain): Promise<DirectoryPc[]> {
+    const asked = ++clockAsks;
     const body = await this.call("GET", "/v1/pcs", undefined, signal, again);
     const pcs = isRecord(body) && Array.isArray(body.pcs) ? body.pcs : null;
     if (pcs === null) throw new AccountServiceError(502, "invalid_answer", "The account service sent no PC list");
+    noteServiceClock(body, asked);
     // a row the service marks unconfirmed is never the account's here, whatever asked for it
     return pcs.map(parsePc).filter((pc): pc is DirectoryPc => pc !== null && pc.unconfirmed !== true);
   }
@@ -838,7 +865,7 @@ export class AccountService {
    */
   async putDoorbell(subscription: { readonly endpoint: string; readonly keys: { readonly p256dh: string; readonly auth: string } }): Promise<void> {
     const started = await this.snapshot();
-    const wanted = { sign_in_id: started.session.sign_in_id ?? legacySignInId(started.session.refresh_token), endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth };
+    const wanted = { sign_in_id: signInIdOf(started.session), endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth };
     const same = (put: Doorbell | undefined): put is Doorbell => put !== undefined && put.sign_in_id === wanted.sign_in_id && put.endpoint === wanted.endpoint && put.p256dh === wanted.p256dh && put.auth === wanted.auth;
     let recorded = false;
     await this.options.store.updateMany(["session", "doorbell"], (current) => {
@@ -858,21 +885,25 @@ export class AccountService {
    * the QR or digits path stays (G5). A sign-in registers one key; another key for it is refused (T40). `label` is
    * the name the account's lists and the PCs' notices show for the key; without one the service names it "Device {no}".
    */
-  async registerDeviceKey(key: { readonly private_key: CryptoKey; readonly public_spki: string }, label?: string): Promise<{ no: number; key: string } | null> {
+  async registerDeviceKey(key: { readonly private_key: CryptoKey; readonly public_spki: string }, label?: string, signal?: AbortSignal): Promise<{ no: number; key: string } | null> {
+    signal?.throwIfAborted();
     const started = await this.snapshot();
+    signal?.throwIfAborted();
     const account = this.forSnapshot(started);
     let issued: unknown;
-    try { issued = await account.call("POST", "/v1/devices/challenge", {}); }
+    try { issued = await account.call("POST", "/v1/devices/challenge", {}, signal); }
     catch (error) {
+      signal?.throwIfAborted();
       if (error instanceof AccountServiceError && error.status === 404) return null;
       throw error;
     }
     if (!isRecord(issued) || typeof issued.challenge_id !== "string" || typeof issued.challenge !== "string") throw new AccountServiceError(502, "invalid_answer", "The account service sent no challenge");
     const bytes = registerSigningBytes(started.session.account, key.public_spki, issued.challenge_id, issued.challenge);
     const signature = toBase64Url(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key.private_key, bytes)));
+    signal?.throwIfAborted();
     const name = accountLabel(label ?? "");
     const os = issued.accepts_os === true && typeof navigator !== "undefined" ? deviceOs(navigator.userAgent, navigator.maxTouchPoints) : null;
-    const body = await account.call("POST", "/v1/devices", { challenge_id: issued.challenge_id, key: key.public_spki, signature, ...(name === "" ? {} : { label: name }), ...(os ? { os } : {}) });
+    const body = await account.call("POST", "/v1/devices", { challenge_id: issued.challenge_id, key: key.public_spki, signature, ...(name === "" ? {} : { label: name }), ...(os ? { os } : {}) }, signal);
     if (!isRecord(body) || !Number.isSafeInteger(body.no) || body.key !== key.public_spki) throw new AccountServiceError(502, "invalid_answer", "The account service answered for another key");
     return { no: body.no as number, key: key.public_spki };
   }
@@ -910,7 +941,7 @@ export class AccountService {
     const before = await this.current(started);
     return {
       generation: started.generation, session: before, linkToken, bearer: before.access_token,
-      link: { account: before.account, sign_in_id: before.sign_in_id ?? legacySignInId(before.refresh_token) },
+      link: { account: before.account, sign_in_id: signInIdOf(before) },
     };
   }
 
