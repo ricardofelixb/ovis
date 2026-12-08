@@ -1,6 +1,16 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `c0df041bec252e638215fbe9cb41a389133677e7`. The starting-file inventory and older verification entries below describe earlier syncs.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `fe84904ce4c897a82fe617ab1820800b866f1aea`. The starting-file inventory and older verification entries below describe earlier syncs.
+
+## Upstream sync to fe84904ce
+
+| Conflicts | Resolution |
+| --- | --- |
+| `.claude/skills/verify-status-collector/README.md` | Keep the fork's pane-move note and upstream's first-start coverage limit. Rerun all five explorer schedules and all five mutations on the merged collector. |
+| `.claude/skills/verify-status-collector/pins.json` | Keep the fork's pane-move parser pin and regenerate the collector pin for the combined code. |
+
+`fe84904ce` closes the startup gap without replacing the fork's move payload for friend alerts.
+`2953bef6d` adds pending-input timeout diagnostics. No fork feature or lockfile changed.
 
 ## Upstream sync to c0df041be
 
