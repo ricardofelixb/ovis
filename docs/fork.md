@@ -20,6 +20,8 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 
 `e079d9db9` replaces the fork's stale roster recovery with upstream's ledger, which replays intervening status updates on the first usable read. `379f39621` replaces the fork's local PC state labels with upstream's shared vocabulary. `6be4d8f7d` removes the count from each PC header; the fork's Agents switch count is separate and stays. `78b3ca94d` brings live Pi, OmP and OmO chat through upstream's extensions; the fork's former Pi live token path was already removed. Pi voice and the conversation page's transcript deltas stay. Upstream did not change the lockfile; Bun verified it with a frozen install.
 
+The restored TUI loads fork settings and translations through shared client modules. `scripts/ci-server-reach.sh` keeps server-side jobs on changes to those files; `scripts/ci-server-reach.test.ts` checks the import graph and covers the fork paths.
+
 ## Upstream sync to 21eb170d6
 
 `server/core/status.ts` keeps the Android inbox widget scheduler shutdown next to upstream's card follow-up cleanup from `1f083b5c0`. No fork feature was replaced. Upstream did not change its lockfile.
