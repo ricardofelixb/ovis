@@ -1636,10 +1636,10 @@ export const addAddressPc = (address: string, code: string) => machineRequest<{ 
 export interface AccountPcEntry { readonly server_id: string; readonly server_public_key: string; readonly relay: string; readonly name: string }
 const ACCOUNT_PC_RELAY = "/api/machines/relay/account";
 
-export function openAccountPc(pc: Omit<AccountPcEntry, "name"> & { readonly direct?: readonly string[]; readonly name?: string }, publicKey: string, signal: AbortSignal): Promise<{ machine: Machine }> {
+export function openAccountPc(pc: Omit<AccountPcEntry, "name"> & { readonly direct?: readonly string[]; readonly name?: string }, publicKey: string, signal: AbortSignal, refusedPairing?: string): Promise<{ machine: Machine }> {
   return getJson(`${ACCOUNT_PC_RELAY}/open`, {
     method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" },
-    body: JSON.stringify({ pc, public_key: publicKey }), signal,
+    body: JSON.stringify({ pc, public_key: publicKey, refused_pairing: refusedPairing }), signal,
   });
 }
 
@@ -1650,7 +1650,7 @@ export function closeAccountPc(serverId: string, signal: AbortSignal): Promise<{
   });
 }
 
-export type AccountPcSignLine = { readonly ready: true } | { readonly id: string; readonly server_id: string; readonly nonce: string };
+export type AccountPcSignLine = { readonly ready: true; readonly retained: readonly string[] } | { readonly id: string; readonly server_id: string; readonly nonce: string };
 
 export async function* accountPcSigns(publicKey: string, signal: AbortSignal): AsyncGenerator<AccountPcSignLine> {
   const url = `${ACCOUNT_PC_RELAY}/signs?public_key=${encodeURIComponent(publicKey)}`;
@@ -1670,7 +1670,9 @@ export async function* accountPcSigns(publicKey: string, signal: AbortSignal): A
         const line: unknown = JSON.parse(buffer.slice(0, end));
         buffer = buffer.slice(end + 1);
         if (typeof line !== "object" || line === null) continue;
-        if ("ready" in line && line.ready === true) yield { ready: true };
+        if ("ready" in line && line.ready === true) {
+          yield { ready: true, retained: "retained" in line && Array.isArray(line.retained) ? line.retained.filter((id): id is string => typeof id === "string") : [] };
+        }
         else if ("id" in line && typeof line.id === "string" && "server_id" in line && typeof line.server_id === "string" && "nonce" in line && typeof line.nonce === "string") {
           yield { id: line.id, server_id: line.server_id, nonce: line.nonce };
         }
@@ -1694,7 +1696,7 @@ export async function answerAccountPcSign(id: string, signature: string, signal:
 
 /** `offline`: the relay said no PC answered; `unreachable`: anything else kept its answer away (server/relay-pc.ts VouchedSupport). */
 export type AccountPcState = "ready" | "outdated" | "offline" | "unreachable";
-export const checkAccountPcs = (pcs: readonly AccountPcEntry[]) => machineRequest<{ pcs: { server_id: string; state: AccountPcState }[] }>("/relay/account/check", "POST", { pcs });
+export const checkAccountPcs = (pcs: readonly AccountPcEntry[]) => machineRequest<{ pcs: { server_id: string; state: AccountPcState; retry_after_ms?: number }[] }>("/relay/account/check", "POST", { pcs });
 /** POST /api/machines/relay/account/start: the key this PC would hold for that PC, for the admission to name; ApiError `account_pc_outdated` for an older one. */
 export const startAccountPc = (pc: AccountPcEntry) => machineRequest<{ ticket: string; key: string; label: string }>("/relay/account/start", "POST", { pc });
 /**

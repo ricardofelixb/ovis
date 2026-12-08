@@ -207,8 +207,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *  GET    /api/session                   -> { snapshot: SessionSnapshot }
  *  POST   /api/runtime                   -> 202 { accepted: true }; body { runtime: "herdr" | "herdr-core" | "alt-runtime" }, X-Herdr-Update: 1,
  *         a driving owner only (not watch, not an open install's stranger): saves the choice (runtime-<port>.json) and has
- *         the launcher restart the server on it (server/herdr-core/runtime-choice.ts); 409 runtime_locked (OVIS_RUNTIME,
- *         no launcher, the OS), runtime_unavailable (this PC lacks it, or serves it already; alt-runtime until this Ovis can start it), runtime_switching
+ *         the launcher restart the server on it (server/herdr-core/runtime-choice.ts); 409 runtime_locked (the desktop app,
+ *         OVIS_RUNTIME, no launcher, the OS), runtime_unavailable (this PC lacks it, or serves it already; alt-runtime until this Ovis can start it), runtime_switching
  *  GET    /api/herdr-ui                  -> HerdrUiConfig (this server PC's herdr [ui] copy_on_select and
  *         [keys] prefix bindings, for local and remote panes alike), no-store
  *  GET    /api/access                    -> RemoteAccess (how a phone can reach this server: what
@@ -610,6 +610,7 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *         and one whose keys do not match, so nothing is enumerated; 403 status_unavailable to the open LAN, which
  *         signs in as no device and so owns no record (asked before any subscription is looked at)
  *  GET    /api/usage[?refresh=1]         -> UsageReport (plan limits of the AI subscriptions signed in on this PC)
+ *  POST   /api/usage/peer                -> PeerUsageSyncResponse (connected peer PC exchanges opaque hashed shared-account observations)
  *  GET    /api/usage/login              -> usage provider discovery
  *         `providers` is a comma-separated list of usage provider IDs the client knows. These routes
  *         only report IDs in that list that the server knows. Absent means the set from before Devin.
@@ -639,7 +640,7 @@ export interface ApiError {
 
 export type { PaneFindMatch, PaneFindRequest, PaneFindResponse } from "./find.ts";
 
-export type { UsageProviderId, UsageWindow, UsageResets, UsageCredits, UsageProblem, UsageFailure, UsageRecorder, UsageRecorded, ProviderUsage, UsageReport, MissingCommand, StatuslineState } from "./usage.ts";
+export type { UsageProviderId, UsageWindow, UsageResets, UsageCredits, UsageProblem, UsageFailure, UsageRecorder, UsageRecorded, ProviderUsage, PeerUsageWindow, PeerUsageObservation, PeerUsageOffer, PeerUsageSyncRequest, PeerUsageMatch, PeerUsageSyncResponse, UsageReport, MissingCommand, StatuslineState } from "./usage.ts";
 
 export type { CLIProxyStatus, CLIProxyProvider, CLIProxyLogin, CLIProxyLoginStatus } from "./cliproxy.ts";
 
@@ -713,6 +714,8 @@ export interface RelayStatus {
   readonly sessions: number;
   readonly blocked: null | "serve_only" | "identity_unreadable";
   readonly error: string | null;
+  /** GET /api/relay opt-in to the sidebar's automatic account-PC linking. Absent means manual only. */
+  readonly sidebar_auto_link_account_pcs?: true;
   /** why, as a fixed code, whenever `error` says something (null otherwise); absent from an older server */
   readonly error_code?: RelayErrorCode | null;
   /**
@@ -1380,8 +1383,12 @@ export interface PendingMessage {
 }
 
 export type ClientMessage =
-  /** Subscribe to this connection server's authorized machine document; requires machine-events. */
-  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean }
+  /**
+   * Subscribe to this connection server's authorized machine document; requires machine-events. `notify` (feature
+   * "machine-events-notify"): each roster comes as its revision (machines-changed) for the client to read with GET
+   * /api/machines, never whole; the other documents still come whole. An older server ignores it and sends the roster.
+   */
+  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean; notify?: boolean }
   /** keep_size: the grid is covered (the chat lens), so the attach leaves the shared pty's size as it is */
   | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; /** Output of this stream may come zstd-compressed (shared/terminal-zstd.ts); an older server ignores it. */ compress?: "zstd"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string }
   | { type: "detach"; pane_id: string }
@@ -1564,7 +1571,7 @@ export interface ClientConnectionTrace {
  * table P10, P15, T57). Only then may the server send `device-notice` and `device-notice-replay`, and only then does a
  * client send `notice-seen` and `notice-answer`.
  */
-export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "machine-events" | "terminal-history" | "terminal-modes" | "input-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "fap-events"
+export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "fap-events"
   | ServerBrowserFeature
   | "server-browser-off"
   /** a person may take an agent's tab of that browser: `browser-control` and `browser-input` */
@@ -1614,10 +1621,17 @@ export interface BrowserPaneSteps {
   steps: BrowserStep[];
 }
 
+/** Where a connection's machine events go on once the PC ends them on its socket (machine-events-ended). */
+export type MachineEventsFallback = "sse" | "poll";
+
 export type ServerMessage =
   | { type: "machine-event"; event: MachineEvent }
-  /** the subscription ended because a machine event would overrun this socket's output budget: the page takes them over SSE until its next connection */
-  | { type: "machine-events-ended" }
+  /** the subscription ended because a machine event would overrun this socket's output budget: the page takes them over SSE
+   * until its next connection, or, `use: "poll"`, reads GET /api/machines instead, the one roster read this PC allows a device
+   * the account let in (server/account/dispatch-rights.ts refuses it the stream as local_only). Older PCs name nothing. */
+  | { type: "machine-events-ended"; use?: MachineEventsFallback }
+  /** the roster changed (a subscription that asked for `notify`): `revision` counts this subscription's rosters from 1 */
+  | { type: "machines-changed"; revision: number }
   /** the first frame of a connection, before the snapshot that can wait seconds on herdr: what this server
    * supports and this socket's `connection` id (the snapshot names the same), and the herdr it reads now
    * (`herdr_lifetime` as a snapshot names it; absent when unproven). A page acts on it before the snapshot only

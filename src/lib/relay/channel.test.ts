@@ -356,6 +356,40 @@ it("tells a probe's PC that never came from a relay that turned this device away
   }).toEqual({ nobody: "silent", pcGone: "silent", busyBefore: "refused", policy: "refused", dropped: "unreachable", failed: "unreachable", unassigned: "unreachable" });
 });
 
+it("ends a relay probe within its offline grace once the relay says no PC is connected, and only then", async () => {
+  jest.useFakeTimers();
+  const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example" };
+  // how long, in fake time, the probe ran before it settled, and what it found; null if still waiting at 8 s
+  const timed = async (via: Parameters<typeof probePc>[1], assigned: Record<string, unknown>) => {
+    const socket = new SilentSocket();
+    let found: Awaited<ReturnType<typeof probePc>> | null = null;
+    void probePc(offer, via, () => socket, 8_000).then((probe) => { found = probe; });
+    socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), ...assigned }));
+    for (let ms = 0; ms <= 8_000; ms += 250) {
+      await flush();
+      if (found !== null) return { ms, kind: (found as { kind: string }).kind };
+      jest.advanceTimersByTime(250);
+    }
+    return null;
+  };
+  const relay = offer.relay;
+  expect({
+    skipped: await timed({ relay, offlineGraceMs: 0 }, { pc_online: false }),
+    lastCandidate: await timed({ relay, offlineGraceMs: 2_000 }, { pc_online: false }),
+    pcThere: await timed({ relay, offlineGraceMs: 0 }, { pc_online: true }),
+    oldRelay: await timed({ relay, offlineGraceMs: 0 }, {}),
+    noGraceAsked: await timed({ relay }, { pc_online: false }),
+    direct: await timed({ direct: "ws://192.168.0.9:7319" }, { pc_online: false }),
+  }).toEqual({
+    skipped: { ms: 0, kind: "silent" },
+    lastCandidate: { ms: 2_000, kind: "silent" },
+    pcThere: { ms: 8_000, kind: "silent" },
+    oldRelay: { ms: 8_000, kind: "silent" },
+    noGraceAsked: { ms: 8_000, kind: "silent" },
+    direct: { ms: 8_000, kind: "silent" },
+  });
+});
+
 it("calls the PC offline when the relay assigned the connection but nothing answered within PC_ANSWER_MS", async () => {
   jest.useFakeTimers();
   const socket = new SilentSocket();
@@ -379,6 +413,33 @@ it("calls the PC offline when the relay assigned the connection but nothing answ
   expect(error).toMatchObject({ code: "timeout" });
   expect(failureOf(error, { code: false, paired: true })).toBe("pc-offline");
   expect(socket.closed).toBe(4000);
+});
+
+it("leaves a relay that says the PC is not connected at once when told it may, sending it nothing, and else waits PC_ANSWER_MS", async () => {
+  jest.useFakeTimers();
+  const offer = { v: 1 as const, server_id: "12".repeat(16), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay.example", code: "ABCD-EFGH" };
+  // how long, in fake time, until the open failed, whether anything reached the relay, and how it failed
+  const timed = async (assigned: Record<string, unknown>, leavePcOffline?: () => boolean) => {
+    const socket = new SilentSocket();
+    const created = Promise.withResolvers<void>();
+    let sentAny = false;
+    void socket.sent.promise.then(() => { sentAny = true; });
+    const outcome = settled(openRelayChannel(offer, { store: new MemoryDeviceStore(), socket: () => { created.resolve(); return socket; }, ...(leavePcOffline ? { leavePcOffline } : {}) }));
+    await created.promise;
+    socket.deliver(JSON.stringify({ type: "assigned", connection_id: "ef".repeat(16), ...assigned }));
+    for (let ms = 0; ms <= PC_ANSWER_MS; ms += 500) {
+      await flush();
+      const error = outcome.get()?.error;
+      if (error) return { ms, offline: error instanceof RelayPcOfflineError, sentAny, closed: socket.closed };
+      jest.advanceTimersByTime(500);
+    }
+    return null;
+  };
+  expect(await timed({ pc_online: false }, () => true)).toEqual({ ms: 0, offline: true, sentAny: false, closed: 4000 });
+  // the last relay to try keeps its full wait, as does one that has the PC or an older relay that says nothing
+  expect(await timed({ pc_online: false }, () => false)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+  expect(await timed({ pc_online: true }, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
+  expect(await timed({}, () => true)).toEqual({ ms: PC_ANSWER_MS, offline: true, sentAny: true, closed: 4000 });
 });
 
 it("names the relay's refusal of a new device (4403), on a code and on compared digits alike, and tries no further", async () => {

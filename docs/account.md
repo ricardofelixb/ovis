@@ -26,6 +26,16 @@ they are ([Ovis Mux v1](relay.md#ovis-mux-v1)).
   next snapshot drops it, and each PC of the account closes its sessions (`auth_revoked`).
 - **Local controls still work.** **Revoke** and **Revoke all** on a PC's own device list act on that PC
   only, as they always did.
+- **The desktop app opens a saved relay pairing immediately.** It does not wait for the account.
+  The window rereads the account directory (up to eight seconds) only if the PC refuses the saved
+  key (`auth_failed`, `auth_revoked`, `held`, `not_listed`, or `admission`).
+  If the fresh listing allows this sign-in key to open the confirmed PC and
+  the service no longer holds it in its first 24 hours, the window tries its key once. Only the
+  window sees the resulting tunnel; the pairing stays saved. For `held`, `not_listed`, and
+  `admission`, the saved pairing keeps retrying. Once it reconnects, the window's temporary
+  tunnel closes. A failed read, an older PC without
+  account-key support, or a rejected key leaves the original pairing error visible. An unreachable
+  PC never triggers this fallback.
 
 ## Your devices
 
@@ -175,7 +185,41 @@ service no longer rings when a device signs in.
 The app keeps, per account, a record of the PCs it has opened: by PC relay key, with `since`, `last`
 and `how` (`paired`, `added`, `ssh`, `window` or `none`). It lives in the browser's storage under
 `ovis:seen-pcs:<account>` (the newest 256 PCs) and survives sign-out. The code is
-[`src/lib/account/seenPcs.ts`](../src/lib/account/seenPcs.ts).
+[`src/lib/account/seenPcs.ts`](../src/lib/account/seenPcs.ts). This history is for display: deleting it
+does not make an account key new to a PC.
+
+### What decides how a PC opens
+
+The account service and the PC's roster report membership and trust. The browser's account store
+(`ovis-account`) and pairing store (`ovis-relay`) hold this device's keys and decisions. With those
+unchanged, deleting local storage and session storage does not change which PC a launch opens, which
+key its page tries, or whether a declined sidebar link is requested again.
+
+A tab can forget that it already launched if its navigation storage is cleared. That can change **whether** a later bare `/` visit launches, not which PCs are eligible or how they open. The list address itself needs no stored flag.
+
+| Browser key | Current behavior |
+| --- | --- |
+| `ovis-last-pc` | The account store remembers the last successfully opened PC. This orders eligible candidates; it cannot make an unfinished or introduced-only pairing eligible. The old hint is ignored. |
+| `ovis-launched` | Navigation only: the first bare `/` visit in a tab may launch a PC, by its saved pairing, the account key or a join request alike. Another bare visit in that tab launches none, by any of them: an account PC no longer reopens on a later `/` (0.5.10's #16 (13) rule is replaced), nor when another tab signs in while the list is open; its row still opens it. My PCs uses `/#my-pcs`; reload, Back and Forward load the page their address names, and the list opens no PC, independently of storage. The marker selects no PC or key; an unreadable one launches nothing. (`ovis-front-chosen` is no longer read.) |
+| `ovis-launched-pc`, `ovis-launch-account`, `ovis-launch-tried` | The navigation to the PC and the return to the list carry the current launch's target and exclusions. A single-use account-store ticket claims that trip; a duplicated tab cannot replay the same open or resume. |
+| `ovis-launch-join` | An automatic join request is conveyed only by the one-use offer handoff. The bare join entry keeps a restriction: reloading it is not a press to open by account key. An old entry's restriction is imported, not its consent. |
+| `ovis-add-pc-sheet`, `ovis-typed-join`, `ovis-typed-code`, `ovis-confirmed-pc`, `ovis-pairing-return` | A short-lived, one-use account-store handoff binds the sheet, comparison mode and preceding action to the **exact offer digest** and the sign-in that confirmed it. Only a reference crosses in history state, not in a shareable URL. Old positive marks do not authorize pairing. |
+| `ovis-device-only-pc`, `ovis-confirmed-sign-in` | An interrupted pairing resumes under its confirmed identity only. When the PC admits a pairing, the same transaction saves its confirmation on that pairing row: a consent ID bound to the exact offer digest and the named account/sign-in, or device-only, never tokens. Every new pairing replaces that confirmation; a sheet join without one clears the previous admission’s choice. A missing or changed identity falls back to the device key. An older build's unfinished choice resumes device-only. |
+| `ovis:seen-pcs:*`, `ovis-unseen-retry:*` | A successful authenticated session records the peer key under its account. A refusal checks that fact across sign-outs. At startup, and again for the refusing account before classifying a bare refusal, the shell merges older session history. A session recorded later by an old tab can suppress retry and rejoin; it grants no access. Spending the one delayed retry is an account-store transaction for the sign-in and PC, shared across tabs. |
+| `ovis-new-pc:*` | The account's reported hold is kept in the account store, including through sign-out. Existing holds are imported. Signed in, only a successful directory read releases the hold; an unreadable window stays held. |
+| `ovis:declined-pc:*` | A denial is a decision, not a cache. The account store keeps it by account, asking PC, target and listing. Old denials are imported before linking is enabled; an unreadable decision store disables auto-link but leaves manual Add available. |
+| `ovis-relay-hint:*` | An eligible regional hint goes with the saved pairing, not a prior tab. It cannot replace authenticated relays or redirect a self-hosted pairing. |
+| `ovis-account-pcs`, `ovis-removed-pcs` | Display only: remembered names, removal badges and dismissed offline placeholders. A dismissal does not hide a current account row or delete a pairing. |
+| `ovis-account-pc-retry:*`, `ovis-pc-check-at`, `ovis-pc-check-cursor`, `ovis-pc-check-returned` | Throttle and rotate background checks. A launch checks its candidates; a timestamp, cursor or check result is not an admission. |
+
+This is an opening rule, **not** a promise that all browser data is disposable. The Add-this-PC
+waiting screen (`ovis-add-pc-waiting`), an Add pressed before reauthentication (`ovis:confirm-pc`),
+and the Back destination of an Add sheet (`ovis-add-pc-from`) belong to explicit account-management
+or navigation workflows. Losing one can require another press; none supplies a key for opening a PC.
+Reload guards and old version observations concern shell updates. The remaining keys for appearance,
+row order, notices, pane selection, drafts, queued input, notification settings and usage are UI or
+user data, not inputs to PC admission. Keys migrated from an older namespace follow the destination
+key's rule.
 
 ## Code
 

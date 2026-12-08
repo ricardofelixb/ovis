@@ -1,11 +1,15 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WINDOW_SECRET_HEADER, type Machine, type MachineEvent } from "../shared/machines.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { MUX_SETUP_MS } from "../shared/relay-mux-engine.ts";
 import { exportAccountKey } from "../shared/account-records.ts";
 import { openRelayChannel, WINDOW_SIGN_MS } from "../shared/relay-channel.ts";
+import * as channels from "../shared/relay-channel.ts";
+import { MuxProtocolError } from "../shared/relay-mux.ts";
+import { RelayPcKey } from "./relay-pc.ts";
 import { sign, type RelayDevice } from "../shared/relay-device.ts";
 import { createListedPc } from "./account/listed-pc.test-helpers.ts";
 import { ask } from "./account/pairing.test-helpers.ts";
@@ -55,13 +59,29 @@ test("relay AUTH delegated to the window admits a listed account key as a drivin
 
 const routes = "/api/machines/relay/account";
 const SECRET = "window-secret-of-this-launch";
-type SignLine = { ready: true } | { id: string; server_id: string; nonce: string };
+type SignLine = { ready: true; retained?: string[] } | { id: string; server_id: string; nonce: string };
 
-async function sourceWindow() {
+async function sourceWindow(saved?: { id: string; openChannel?: typeof openRelayChannel; admitted?: true }) {
   const target = await listedTarget();
   const closed = deferred<void>();
+  const stateDir = mkdtempSync(join(tmpdir(), "ovis-window-source-"));
+  if (saved) {
+    const key = await RelayPcKey.create(join(stateDir, "relay-pcs", `${saved.id}.json`), target.offer, () => true);
+    const [device] = await key.list();
+    const device_id = "1234567890abcdef";
+    if (saved.admitted) target.fixture.app.context.services.devices.pairRelayApproved("Saved", device!.public_spki, { path: "code", id: device_id });
+    await key.update(target.serverId, () => ({ ...device!, device_id }));
+    writeFileSync(join(stateDir, "relay-pcs.json"), JSON.stringify([{ id: saved.id, enabled: true, name: "Saved", kind: "relay", relay: target.offer }]));
+    const savedOpen = saved.openChannel;
+    if (savedOpen) {
+      const original = channels.openRelayChannel;
+      const channel = spyOn(channels, "openRelayChannel").mockImplementation((offer, options) =>
+        options.store instanceof RelayPcKey ? savedOpen(offer, options) : original(offer, options));
+      cleanup.push(() => channel.mockRestore());
+    }
+  }
   const source = relayFixture(false, {
-    machines: true, accountService: { url: "off" }, windowSecret: SECRET,
+    stateDir, machines: true, accountService: { url: "off" }, windowSecret: SECRET,
     relayPcSocket: () => {
       const socket = target.dial();
       socket.addEventListener("close", () => closed.resolve());
@@ -78,7 +98,7 @@ async function sourceWindow() {
   const openBody = { pc: { ...target.offer, name: "Account desk" }, public_key: target.device.publicKey };
   const open = (body: unknown = openBody) => request(`${routes}/open`, "POST", body);
   /** the window's sign stream, for its current sign-in key */
-  const signs = async (publicKey: string = target.device.publicKey) => {
+  const signs = async (publicKey: string = target.device.publicKey, retained: string[] = []) => {
     const response = await request(`${routes}/signs?public_key=${publicKey}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/x-ndjson");
@@ -99,7 +119,7 @@ async function sourceWindow() {
         buffer += chunk.value;
       }
     };
-    expect(await next()).toEqual({ ready: true });
+    expect(await next()).toEqual(retained.length ? { ready: true, retained } : { ready: true });
     return { next, reader };
   };
   const challenge = async (stream: { next(): Promise<SignLine> }) => {
@@ -122,6 +142,112 @@ async function sourceWindow() {
   const roster = async (own = true) => (await (await request("/api/machines", "GET", undefined, own)).json() as { machines: Machine[] }).machines.map(row => row.id);
   return { target, source, base, request, openBody, open, signs, challenge, answer, opened, roster, closed };
 }
+
+async function savedRow(source: ReturnType<typeof relayFixture>, id: string, matches: (row: Machine) => boolean) {
+  const found = deferred<Machine>();
+  const stop = source.app.context.services.core.machines!.subscribe(event => {
+    if (event.type !== "machines") return;
+    const row = event.machines.find(row => row.id === id && matches(row));
+    if (row) found.resolve(row);
+  });
+  try { return await bounded(found.promise); }
+  finally { stop(); }
+}
+
+const attemptEnded = (row: Machine) => row.state === "error" || row.retry_in_ms !== undefined;
+
+test.each(["auth_failed", "auth_revoked", "held", "not_listed", "admission", "both keys refused", "timeout"] as const)(
+  "desktop pairing fallback: saved pairing outcome %s controls retry and window key access", async (code) => {
+    const id = crypto.randomUUID();
+    const { source, target, request, signs, open, openBody, challenge, answer, roster } = await sourceWindow({
+      id, ...(code === "auth_failed" || code === "both keys refused" ? {} : { openChannel: async () => { throw new MuxProtocolError(code, code); } }),
+    });
+    const saved = await savedRow(source, id, attemptEnded);
+    if (code === "timeout") {
+      expect(saved.state).toBe("reconnecting");
+      expect(saved.pairing_refused).toBeUndefined();
+      expect((await open({ ...openBody, refused_pairing: id })).status).toBe(409);
+      return;
+    }
+    const retry = code === "held" || code === "not_listed" || code === "admission";
+    expect(saved).toMatchObject({ state: retry ? "reconnecting" : "error", pairing_refused: true });
+    expect(saved.retry_in_ms !== undefined).toBe(retry);
+    expect((await open()).status).toBe(409); // old window
+    if (code === "both keys refused") {
+      target.service.removeDevice("acct_1", target.device.publicKey);
+      expect(await target.fixture.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
+    }
+    const stream = await signs();
+    const opening = open({ ...openBody, refused_pairing: id });
+    expect((await answer(await challenge(stream))).status).toBe(204);
+    const response = await bounded(opening);
+    if (code === "both keys refused") {
+      expect(response.ok).toBe(false);
+      const rows = (await (await request("/api/machines")).json()).machines as Machine[];
+      expect(rows.filter(pc => pc.relay?.server_id === target.serverId)).toMatchObject([{ id, state: "error", error: saved.error }]);
+      return;
+    }
+    expect(response.status).toBe(200);
+    const { machine } = await response.json() as { machine: Machine };
+    expect(machine).toMatchObject({ own_window_drives: true, state: "connected" });
+    expect(await roster()).toContain(machine.id);
+    expect(await roster()).not.toContain(id);
+    expect(await roster(false)).toContain(id);
+    expect(await roster(false)).not.toContain(machine.id);
+    await request(`${routes}/close`, "POST", { server_id: openBody.pc.server_id });
+    expect((await (await request("/api/machines")).json()).machines).toContainEqual(expect.objectContaining({ id, error: saved.error }));
+  },
+);
+
+test("desktop pairing fallback: a failed retry keeps the window PC until the saved pairing reconnects", async () => {
+  const id = crypto.randomUUID();
+  const original = channels.openRelayChannel;
+  const lost = deferred<(error: Error) => void>();
+  const retryStarted = deferred<void>(), failRetry = deferred<void>();
+  let attempt = 0;
+  const { source, signs, challenge, answer, open, openBody, roster } = await sourceWindow({
+    id, admitted: true, openChannel: async (offer, options) => {
+      if (++attempt === 1 && options.onClose) lost.resolve(options.onClose);
+      if (attempt === 2) {
+        retryStarted.resolve();
+        await bounded(failRetry.promise);
+        throw new MuxProtocolError("timeout", "timeout");
+      }
+      return original(offer, options);
+    },
+  });
+  await savedRow(source, id, row => row.state === "connected");
+  (await bounded(lost.promise))(new MuxProtocolError("held", "held"));
+  const refused = await savedRow(source, id, attemptEnded);
+  expect(refused).toMatchObject({ state: "reconnecting", pairing_refused: true });
+  const stream = await signs();
+  const opening = open({ ...openBody, refused_pairing: id });
+  expect((await answer(await challenge(stream))).status).toBe(204);
+  const response = await bounded(opening);
+  expect(response.status).toBe(200);
+  const { machine }: { machine: Machine } = await response.json();
+  expect(machine.state).toBe("connected");
+  expect(machine.pairing_refused).toBeUndefined();
+
+  await bounded(retryStarted.promise);
+  const failed = savedRow(source, id, attemptEnded);
+  failRetry.resolve();
+  expect(await failed).toMatchObject({ state: "reconnecting", pairing_refused: true });
+  expect(await roster()).toContain(machine.id);
+  expect(await roster()).not.toContain(id);
+
+  expect((await savedRow(source, id, row => row.state === "connected")).pairing_refused).toBeUndefined();
+  const rows = await roster();
+  expect(rows).toContain(id);
+  expect(rows).not.toContain(machine.id);
+});
+
+test("desktop pairing fallback: the saved pairing opens without a window, a sign stream or an account read", async () => {
+  const id = crypto.randomUUID();
+  const { source, open, openBody } = await sourceWindow({ id, admitted: true });
+  expect((await savedRow(source, id, row => row.state === "connected")).error).toBeNull();
+  expect((await open({ ...openBody, refused_pairing: id })).status).toBe(409);
+});
 
 /** relayClock timers of `ms` run on a test clock; every other one as it would */
 function heldTimers(...held: number[]) {
@@ -220,6 +346,18 @@ test("only the own window may open and drive a temporary PC; closing the sign st
   const reopened = await bounded(reopening);
   expect(reopened.status).toBe(200);
   expect(await reopened.json()).toMatchObject({ machine: { id: machine.id, state: "connected" } });
+});
+
+test("a reloaded window receives its retained tunnel before grace expires and keeps its tree past expiry", async () => {
+  const { opened, target, signs, roster } = await sourceWindow();
+  const { stream, machine } = await opened();
+  const grace = heldTimers(15_000);
+  await stream.reader.cancel();
+  await bounded(grace.scheduled);
+  grace.clock.advance(14_999);
+  await signs(target.device.publicKey, [target.serverId]);
+  grace.clock.advance(1);
+  expect(await roster()).toContain(machine.id);
 });
 
 test("a paired device and another local program are never told of the window's PCs; the own window is", async () => {

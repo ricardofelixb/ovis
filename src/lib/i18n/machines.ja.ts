@@ -5,8 +5,6 @@
  * Register and fixed terms follow ../i18n.ja.ts; a key another feature also uses goes there.
  */
 export const MACHINES_JA: Record<string, string> = {
-  "1 agent": "エージェント: 1 件",
-  "{n} agents": "エージェント: {n} 件",
   "1 PC off": "オフの PC 1 台",
   "{count} PCs off": "オフの PC {count} 台",
   "{where} refused the SSH connection: the PC may be off, or nothing answers on that port.": "{where} が SSH 接続を拒否しました。PC の電源が切れているか、そのポートで応答するものがない可能性があります。",
@@ -40,8 +38,6 @@ export const MACHINES_JA: Record<string, string> = {
   "Starting without Windows sign-in can break Codex sandbox commands, and desktop-control tools may be unavailable. This choice applies to one start.": "Windows にサインインせず起動すると、Codex のサンドボックスコマンドが失敗したり、デスクトップ操作ツールを利用できなかったりする場合があります。この選択は今回の起動にのみ適用されます。",
   "Expand {name}": "{name} を展開",
   "Collapse {name}": "{name} を折りたたむ",
-  "Disconnected": "切断されました",
-  "Connection error": "接続エラー",
   "PCs and workspaces": "PC とワークスペース",
   "Loading PCs…": "PC を読み込んでいます…",
   "PC name": "PC 名",
@@ -51,6 +47,7 @@ export const MACHINES_JA: Record<string, string> = {
   "over SSH": "SSH 経由",
   "by its address": "アドレス経由",
   "through the relay": "リレー経由",
+  "{state} · updated every {seconds} s": "{state} · {seconds}秒ごとに更新",
   "No saved sessions": "保存されたセッションはありません",
   "Updating the bridge": "ブリッジを更新しています",
   "You can keep using the app; this PC reconnects when it is done.": "アプリはそのまま使用できます。完了するとこの PC は再接続されます。",

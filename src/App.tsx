@@ -1,9 +1,10 @@
+import { PagePcs } from "./components/PagePcs.tsx";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronDown, Eye, Plus, CircleHelp, Ellipsis, FolderOpen, Globe, Link, Menu, MessageSquare, PanelLeft, PanelsTopLeft, Search, SquareTerminal, Target, TextSearch, X } from "lucide-react";
 
 import type { HerdrPane, PaneDirection } from "../shared/protocol.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../shared/opencode-session.ts";
-import { authenticate, createTab, declinePendingKey, movePaneBeside, moveTabToWorkspace, paneSessionKey, shareSeen, swapPaneWith } from "./lib/api.ts";
+import { authenticate, createTab, declinePendingKey, movePaneBeside, moveTabToWorkspace, moveWorkspace, paneSessionKey, shareSeen, swapPaneWith } from "./lib/api.ts";
 import { openGroupItems, useGroupClosedWhenEmpty, useMoreMenu } from "./lib/moreMenu.ts";
 import { layoutActions } from "./lib/layoutActions.ts";
 import { displayPaneTitle, storedBackgroundFolded, storedWorktreeCollapsed, tabPaneTitle } from "./components/Sidebar.tsx";
@@ -74,6 +75,7 @@ import { rosterPanes } from "./lib/dagPane.ts";
 import { adjacentTabPane, adjacentWorkspacePane, numberedTabPane, drawnWorkspaceRows, sidebarWorkspaceSteps, type ViewedPane } from "./lib/adjacentTarget.ts";
 import { lastViewedPane, rememberViewedPane } from "./lib/lastViewedPane.ts";
 import { currentSidebarPins, movedSidebarPins, pinnedWorkspaceIds } from "./lib/sidebarPins.ts";
+import { sortWorkspacesByName } from "./lib/workspaceOrder.ts";
 import { liveGroupKeys, movedAgentGroup } from "./lib/namedAgentGroups.ts";
 import { ReorderContext } from "./lib/machineContext.tsx";
 import { pcLoadOn, shownSidebarLists, useSettings } from "./lib/settings.ts";
@@ -338,12 +340,12 @@ export function App() {
     await Promise.all([readBridgeHealth(), readLocalHealth()]);
   }, []);
   usePairFromAddress({ locked, pairCode, auth, consumePairCode, onPaired, loadHealth });
-  const { snapshotRequests, recovery, reorderCoordinator, load, scheduleRefetch, onRosterStream } = useRosterLoader({ locked, healthFailing: localFreshness === "unknown" || localFreshness === "unavailable", rosterIn, setMachines, setMachineRosterLoaded, setError, setCarrierLost, setLocked, loadHealth, lockedRef, refetchTimer });
+  const { ledger, recovery, reorderCoordinator, load, scheduleRefetch, onRosterStream } = useRosterLoader({ locked, healthFailing: localFreshness === "unknown" || localFreshness === "unavailable", rosterIn, setMachines, setMachineRosterLoaded, setError, setCarrierLost, setLocked, loadHealth, lockedRef, refetchTimer });
 
   const { dropIn, chime, onRoster, onPaneStatus, onPaneExited, onTerminalsLost } = useAlertSignals({ settings, selectionRef, drawerOpenRef, splitRef, splitShownRef, machinesRef, alertsRef, alertsOnRef, pushOnRef, statusRef, turnStartRef, lastTurnRef, alertSoundRef });
 
   // herdr moved a pane under a new ID, from anywhere (the server's pane-moved): followPaneMove below, called at the event
-  useRosterEvents({ onPaneMoved: (machineId, from, to) => followPaneMove(machineId, from, to), machineSessions, locked, onRosterStream, receivePreferencesRef, snapshotRequests, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef: () => takeNotificationTargetRef });
+  useRosterEvents({ onPaneMoved: (machineId, from, to) => followPaneMove(machineId, from, to), machineSessions, locked, onRosterStream, receivePreferencesRef, ledger, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef: () => takeNotificationTargetRef });
 
   const handleServerMessage = useServerMessageHandler(setOutputStopped);
 
@@ -374,7 +376,8 @@ export function App() {
     }} />
     : null;
   const desktopPcMode = desktopDrive || (desktop && locked === false && auth?.role !== "watch" ? "links" : false);
-  const desktopKeyPcs = useDesktopKeyPcs(desktopPcMode, wideScreen ? !sidebarCollapsed : drawerOpen, undefined, machines);
+  const pcSettingsShown = settingsOpen && settingsPage === "environments";
+  const desktopKeyPcs = useDesktopKeyPcs(desktopPcMode, pcSettingsShown || (wideScreen ? !sidebarCollapsed : drawerOpen), undefined, machines);
   const fullOffice = fullHeightOffice(settings);
   // a phone's open drawer: the header's toggle is the New workspace +, and its title the PC and workspace
   const drawerHead = !wideScreen && drawerOpen;
@@ -767,6 +770,12 @@ export function App() {
         else setSidebarCollapsed((collapsed) => !collapsed);
       },
       openSidebarFilter,
+      sortWorkspacesByName: auth?.role === "watch" ? null : (machineId) => {
+        const roster = machinesRef.current.find((machine) => machine.id === machineId);
+        if (roster?.snapshot == null || roster.state !== "connected" || roster.view_only === true) return;
+        sortWorkspacesByName(reorderCoordinator, machineId, roster.snapshot.workspaces, pinnedWorkspaceIds(currentSidebarPins(), machineId), (move) => moveWorkspace(move.workspaceId, move.insertIndex, machineId))
+          .catch((err: unknown) => moveRefused(err));
+      },
       toggleTheme: () => updateSettings({ theme: resolvedTheme === "dark" ? "light" : "dark" }),
       lock: canSignOut ? lock : null,
       enableNotifications: bell.run === enableNotifications ? () => void enableNotifications() : null,
@@ -797,7 +806,7 @@ export function App() {
   // the list readers (sidebar, palette, counts) never list the hidden agent open in the thread view
   const sidebarMachines = useListedMachines(useShownMachines({ machines, selectedMachineRef, selectTargetRef, picks, restored: !linkSelects(initialLink) }));
   const singlePcLogoutWarning = sidebarMachines.length === 1 ? machineLogoutWarning(selectedMachine) : undefined;
-  const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} selectedMachineId={selectedMachineId} logoutWarning={singlePcLogoutWarning} onPick={(machineId, paneId) => { if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
+  const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} listed={machines} selectedMachineId={selectedMachineId} logoutWarning={singlePcLogoutWarning} onPick={(machineId, paneId) => { if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
   // a lost carrier is told beside the PC's own row; with no such row drawn (none read yet, hidden here,
   // or the sidebar shows only Agents or the office) the list says it
   const listError = error ?? (carrierLost !== null && (fullOffice || shownSidebarLists(settings) === "agents" || !sidebarMachines.some((machine) => machine.id === "local")) ? t("Can't reach the PC. Check your connection, then try again.") : null);
@@ -1063,6 +1072,7 @@ export function App() {
   );
 
   return (
+    <PagePcs desktop={desktop ? desktopKeyPcs : undefined} shown={pcSettingsShown || wideScreen || drawerOpen} watching={auth?.role === "watch"}>
     <MachineRosterContext.Provider value={machinesRef}>
     <SidebarActivityProvider value={activity}>
     <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
@@ -1236,7 +1246,7 @@ export function App() {
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
             <ReorderContext.Provider value={reorderCoordinator}><MachineSidebar machines={sidebarMachines} allMachines={machines} watching={auth?.role === "watch"} appLayout={appLayoutOn} drawerOpen={drawerOpen} filterRequest={sidebarFilterRequest} selectedMachineId={screenMachineId ?? selectedMachineId} selectedPaneId={screenMachineId === null ? selectedPaneId : null} screenMachineId={screenMachineId} onScreen={(id) => { setScreenMachineId((open) => open === id ? null : id); setDrawerOpen(false); }} activity={activity} actions={actions} onSelect={selectTarget} closeDrawer={() => setDrawerOpen(false)} onUsageLogin={(paneId) => { selectTarget("local", paneId, "terminal"); void load(); }} onSetup={(machine, update = false) => { setUpdateRemote(update); setMachineDialog(machine); }} onNew={openNewOn}
-              desktopKeyPcs={desktop ? desktopKeyPcs : undefined} carrierLost={carrierLost === null ? null : { at: carrierLost, retry: () => void load() }}
+              carrierLost={carrierLost === null ? null : { at: carrierLost, retry: () => void load() }}
               afterPcs={browserTabs !== null && filePanelAvailable ? <BrowserTabsGroup tabs={browserTabs} selected={browserTab} onSelect={openBrowserTab} /> : undefined}
               footerAfterSettings={<ForkPlaceButtons footer wide={wideScreen} />}
               agentsEnd={<HiddenAgents machines={allMachines} shown={sidebarMachines} watching={auth?.role === "watch"} onSelect={selectTarget} />}
@@ -1563,5 +1573,6 @@ export function App() {
     </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
     </SidebarActivityProvider>
     </MachineRosterContext.Provider>
+    </PagePcs>
   );
 }

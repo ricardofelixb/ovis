@@ -370,6 +370,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HerdrShellPlugin.class);
         if (Build.VERSION.SDK_INT >= 33) registerPlugin(AssistantPlugin.class);
         registerPlugin(OvisAuthPlugin.class);
+        registerPlugin(OvisClipboardPlugin.class);
         registerPlugin(SaveImagePlugin.class);
         registerPlugin(OvisDirectPlugin.class);
         registerPlugin(OvisSshPlugin.class);

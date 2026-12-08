@@ -156,12 +156,10 @@ const OFF_ERROR = "ssh: connect to host a-long-fixture-hostname.tail1234.ts.net 
 async function offRow(page: Page, group: Locator, scenario: Scenario): Promise<void> {
   const setRemote = (patch: Record<string, unknown>) => page.evaluate((fields) => (window as unknown as { machineControlsFixture: { setRemote(patch: unknown): void } }).machineControlsFixture.setRemote(fields), patch);
   await setRemote({ state: "reconnecting", error: OFF_ERROR });
-  // an unreachable PC waits under the folded "1 PC off" row at the end of the list: open it first
-  const offFold = page.locator(".machine-offline-toggle");
-  await offFold.waitFor({ state: "visible" });
-  if (await offFold.getAttribute("aria-expanded") === "false") await offFold.click();
   const row = group.locator(".machine-off");
   await row.waitFor({ state: "visible" });
+  assert.equal(await page.locator(".machine-offline-toggle").count(), 0, `${scenario.name} an SSH refusal is not evidence that any PC is off`);
+  if (scenario.language === "en") assert.equal(await row.locator(".machine-state-word").textContent(), "Could not reach this machine");
   const button = row.locator(".machine-recheck");
   const fit = await row.evaluate((element) => {
     const box = (node: Element | null) => { const rect = node!.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }; };
@@ -265,7 +263,7 @@ async function withScenario(browser: Awaited<ReturnType<typeof chromium.launch>>
     assert.deepEqual(await host.locator(".machine-header").locator(":is(button, [role='button'], [tabindex]):not(.visually-hidden)").evaluateAll((controls) => controls.map((control) => control.classList[0])), ["machine-title", "machine-new"], `${scenario.name} local host's header has no control but its title and its New workspace +`);
     assert.ok((await host.locator(".machine-kind").textContent() ?? "").trim().length > 0, `${scenario.name} local host has a localized kind label`);
     const hostTitle = await openMenu(page, host, scenario);
-    assert.deepEqual(await pcMenuItems(surface(page)), ["new"], `${scenario.name} local host's menu holds New workspace alone`);
+    assert.deepEqual(await pcMenuItems(surface(page)), ["new", "sort-workspaces"], `${scenario.name} local host's menu holds New workspace and Sort workspaces by name`);
     await closeWithEscape(page, hostTitle, scenario);
 
     // a PC herdr manages keeps herdr's limits: its setup, its bridge update and its place here, and the hint says where the rest is

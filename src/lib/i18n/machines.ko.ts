@@ -5,8 +5,6 @@
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const MACHINES_KO: Record<string, string> = {
-  "1 agent": "에이전트 1개",
-  "{n} agents": "에이전트 {n}개",
   "1 PC off": "꺼진 PC 1대",
   "{count} PCs off": "꺼진 PC {count}대",
   "{where} refused the SSH connection: the PC may be off, or nothing answers on that port.": "{where}이(가) SSH 연결을 거부했습니다. PC가 꺼져 있거나 그 포트에서 응답하는 것이 없을 수 있습니다.",
@@ -40,8 +38,6 @@ export const MACHINES_KO: Record<string, string> = {
   "Starting without Windows sign-in can break Codex sandbox commands, and desktop-control tools may be unavailable. This choice applies to one start.": "Windows 로그인 없이 시작하면 Codex 샌드박스 명령이 실패할 수 있고 데스크톱 제어 도구를 사용하지 못할 수 있습니다. 이 선택은 한 번의 시작에만 적용됩니다.",
   "Expand {name}": "{name} 펼치기",
   "Collapse {name}": "{name} 접기",
-  "Disconnected": "연결 끊김",
-  "Connection error": "연결 오류",
   "PCs and workspaces": "PC와 워크스페이스",
   "Loading PCs…": "PC 불러오는 중…",
   "PC name": "PC 이름",
@@ -51,6 +47,7 @@ export const MACHINES_KO: Record<string, string> = {
   "over SSH": "SSH 경유",
   "by its address": "주소로 연결",
   "through the relay": "릴레이 경유",
+  "{state} · updated every {seconds} s": "{state} · {seconds}초마다 갱신",
   "No saved sessions": "저장된 세션이 없습니다",
   "Updating the bridge": "브리지 업데이트 중",
   "You can keep using the app; this PC reconnects when it is done.": "앱은 계속 쓸 수 있습니다. 끝나면 이 PC가 다시 연결됩니다.",

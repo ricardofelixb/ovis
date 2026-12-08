@@ -9,10 +9,14 @@ import { ACCOUNT_PCS_CHANGED_EVENT } from "../lib/account/myPcs.ts";
 import * as Service from "../lib/account/service.ts";
 import * as Store from "../lib/account/store.ts";
 import { SettingsProvider } from "../lib/settings.ts";
-import * as Relay from "../lib/relay.ts";
+import * as Shell from "../lib/relay/shell.tsx";
 import * as UseRelay from "../lib/useRelay.ts";
+import { AccountManageLists } from "./AccountManage.tsx";
+import { DEVICES_REREAD_MS } from "./RegisteredDevices.tsx";
+import { HostedAccountGroup } from "./AccountHead.tsx";
+import { RelayShell } from "./RelayShell.tsx";
+import { keepShellAccount } from "../lib/account/hostedSignIn.ts";
 
-const MY_KEY = "my-key";
 const NOW = Date.now();
 const ago = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOString();
 const device = (id: string, extra: Partial<PairedDevice> = {}): PairedDevice => ({ id, label: id, role: "drive", created_at: "", last_seen_at: "", current: false, ...extra });
@@ -29,39 +33,44 @@ let refuseStale = false;
 let readsFail = false;
 let pcWait: Promise<void> | undefined, accountWait: Promise<void> | undefined;
 let deviceReads = 0;
-/** this sign-in's own confirmed account key, which My devices needs to offer Remove on a newer device */
-let signinKey: { account: string; sign_in_id: string; key: { public_spki: string }; no: number } | undefined;
-const SESSION = { account: "acct", provider: "github", service: "https://account.example", sign_in_id: "s", access_token: "a", refresh_token: "r", expires_at: NOW + 3_600_000 };
-
-await mock.module("../lib/api.ts", () => ({ ...Api, fetchDevices: async () => { deviceReads++; await pcWait; if (readsFail) throw new Error("503 from the PC"); return devices; } }));
-await mock.module("../lib/account/leave.ts", () => ({ ...Leave, removeFromAccount: async (options: { key: string }) => { calls.push(`disconnect ${options.key}`); return { remove: {}, unconfirmed: [], queued: [] }; } }));
-await mock.module("../lib/account/store.ts", () => ({ ...Store, indexedAccountStore: { ...Store.indexedAccountStore, key: async () => ({ public_spki: MY_KEY }), get: async (name: string) => name === "session" ? SESSION : name === "key" ? { public_spki: MY_KEY } : name === "signin_key" ? signinKey : undefined } }));
-class FakeService {
-  async listPcs() { if (readsFail) throw new Error("503 from the service"); return pcs; }
-  async ownSignIn() { return own; }
-  async listUnconfirmedPcs() { return waiting; }
-  async session() { return signedOutHere ? undefined : SESSION; }
-  forSignIn(signIn: { sign_in_id?: string }) { return { registeredDevices: async () => {
-    await accountWait;
-    if (accountUnavailable) throw new Error("503 from the account");
-    return registered === null ? null : { rows: registered, olderRemoval: false };
-  }, deletePc: async (id: string, listing?: string) => {
-    if (deleteFails) throw new Error("502 from the service");
-    if (refuseStale && signIn.sign_in_id !== "fresh") throw new Service.AccountServiceError(403, "reauth_required", "Sign in again first");
-    calls.push(`remove ${id}${listing === undefined ? "" : ` listing ${listing}`}`);
-  } }; }
-}
-let registered: readonly import("../lib/account/registeredDevices.ts").RegisteredDevice[] | null = null;
+const SESSION = { account: "acct", provider: "github", service: "https://account.example", sign_in_id: "s", access_token: "a", refresh_token: "r", expires_at: NOW + 3_600_000 } satisfies Store.AccountSession;
+let registered: import("../lib/account/registeredDevices.ts").RegisteredDevice[] | null = null;
 let signedOutHere = false, accountUnavailable = false;
-await mock.module("../lib/account/service.ts", () => ({ ...Service, AccountService: FakeService, indexedAccountService: new FakeService() }));
 let inShell = false;
-await mock.module("../lib/useRelay.ts", () => ({ ...UseRelay, inRelayShell: () => inShell }));
-await mock.module("../lib/relay.ts", () => ({ ...Relay, loadRelayShell: async () => ({ forgetSavedPc: async (id: string) => { calls.push(`forget pairing ${id}`); } }) }));
-const { AccountManageLists } = await import("./AccountManage.tsx");
-const { DEVICES_REREAD_MS } = await import("./RegisteredDevices.tsx");
-const { HostedAccountGroup } = await import("./AccountHead.tsx");
-const { RelayShell } = await import("./RelayShell.tsx");
-const { keepShellAccount } = await import("../lib/account/hostedSignIn.ts");
+
+function stubAccount(store: Store.AccountStore, myKey: string) {
+  const service = Service.AccountService.prototype;
+  const forSignIn = service.forSignIn;
+  return [
+    spyOn(Api, "fetchDevices").mockImplementation(async () => { deviceReads++; await pcWait; if (readsFail) throw new Error("503 from the PC"); return devices; }),
+    spyOn(Leave, "removeFromAccount").mockImplementation(async ({ account, key }) => {
+      calls.push(`disconnect ${key}`);
+      return { remove: { v: 1, kind: "remove", account, key, issued_at: ago(0), id: "remove", signer: myKey, signature: "test" }, unconfirmed: [], queued: [] };
+    }),
+    spyOn(Store.indexedAccountStore, "key").mockImplementation(() => store.key()),
+    spyOn(Store.indexedAccountStore, "get").mockImplementation((name) => store.get(name)),
+    spyOn(service, "listPcs").mockImplementation(async () => { if (readsFail) throw new Error("503 from the service"); return pcs; }),
+    spyOn(service, "ownSignIn").mockImplementation(async () => own),
+    spyOn(service, "listUnconfirmedPcs").mockImplementation(async () => waiting),
+    spyOn(service, "session").mockImplementation(async () => signedOutHere ? undefined : SESSION),
+    spyOn(service, "registeredDevices").mockImplementation(async () => {
+      await accountWait;
+      if (accountUnavailable) throw new Error("503 from the account");
+      return registered === null ? null : { rows: registered, olderRemoval: false };
+    }),
+    spyOn(service, "forSignIn").mockImplementation(function (this: Service.AccountService, signIn: Store.AccountSession) {
+      const bound = forSignIn.call(this, signIn);
+      bound.deletePc = async (id, listing) => {
+        if (deleteFails) throw new Error("502 from the service");
+        if (refuseStale && signIn.sign_in_id !== "fresh") throw new Service.AccountServiceError(403, "reauth_required", "Sign in again first");
+        calls.push(`remove ${id}${listing === undefined ? "" : ` listing ${listing}`}`);
+      };
+      return bound;
+    }),
+    spyOn(UseRelay, "inRelayShell").mockImplementation(() => inShell),
+    spyOn(Shell, "forgetSavedPc").mockImplementation(async (id) => { calls.push(`forget pairing ${id}`); }),
+  ];
+}
 
 const textOf = (node: Element): string => node.textContent ?? "";
 
@@ -69,8 +78,10 @@ describe("Manage account's devices and PCs", () => {
   const descriptors = new Map<string, PropertyDescriptor | undefined>();
   let page: Page;
   let warn: typeof console.warn;
+  let store: Store.AccountStore, ownKey: Store.AccountKey, MY_KEY: string;
+  let spies: ReturnType<typeof stubAccount> = [];
 
-  beforeEach(() => {
+  beforeEach(async () => {
     warn = console.warn;
     console.warn = () => {};
     calls.length = 0;
@@ -82,7 +93,11 @@ describe("Manage account's devices and PCs", () => {
     signedOutHere = false;
     accountUnavailable = false;
     deviceReads = 0;
-    signinKey = undefined;
+    store = Store.memoryAccountStore();
+    ownKey = await store.key();
+    MY_KEY = ownKey.public_spki;
+    await store.set("session", SESSION);
+    spies = stubAccount(store, MY_KEY);
     waiting = [];
     own = true;
     devices = [
@@ -107,13 +122,18 @@ describe("Manage account's devices and PCs", () => {
   });
 
   afterEach(async () => {
-    await page.close();
-    console.warn = warn;
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
+    try {
+      await page.close();
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      spies = [];
+      console.warn = warn;
+      for (const [key, descriptor] of descriptors) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else Reflect.deleteProperty(globalThis, key);
+      }
+      descriptors.clear();
     }
-    descriptors.clear();
   });
 
   // The account sheet and confirmation are portals into the page body.
@@ -213,7 +233,7 @@ describe("Manage account's devices and PCs", () => {
       keepShellAccount({ signOut: () => {}, leave: async () => ({ left: true, message: null }), deleteAccount: async () => null, signOutEverywhere: async () => null });
       try {
         const me = { key: MY_KEY, no: 1, label: "Desk", os: "linux" as const, lastUse: null, current: true };
-        signinKey = { account: "acct", sign_in_id: "s", key: { public_spki: MY_KEY }, no: 1 };
+        await store.set("signin_key", { account: "acct", sign_in_id: "s", key: ownKey, no: 1 });
         registered = [me, { key: "phone", no: 2, label: "Phone", os: "linux" as const, lastUse: null, current: false }];
         await page.render(<SettingsProvider><AccountManageLists account="acct" pcHere={false} watching={false} /></SettingsProvider>);
         expect(names()).toEqual(["Desk · This device", "Phone"]);
@@ -268,7 +288,7 @@ describe("Manage account's devices and PCs", () => {
     waiting = [{ server_id: "c".repeat(32), label: "Stranger", public_key: null, relay: null, added_at: ago(60 * 24), last_seen_at: null, unconfirmed: true, listing_id: "l1" }] as Service.DirectoryPc[];
     try {
       const root = await mount();
-      expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove", "Stranger · Not added: listed with a sign-in codeRemove"]);
+      expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove", "Stranger · Not added: listed with a sign-in codeRemove"]);
       await act(async () => { one(one(root, "[data-unconfirmed-pc-row]"), "button").click(); });
       expect(textOf(dialog(root))).toContain("Stranger was listed in your account with a sign-in code and never added.");
       await act(async () => { await press(root, "Remove"); });
@@ -286,12 +306,12 @@ describe("Manage account's devices and PCs", () => {
     own = false;
     waiting = [{ server_id: "c".repeat(32), label: "Stranger", public_key: null, relay: null, added_at: ago(5), last_seen_at: null, unconfirmed: true }] as Service.DirectoryPc[];
     const root = await mount();
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove"]);
   });
 
   it("offers Remove on an offline PC whatever its age, never on one heard from lately, and removes it after one confirm", async () => {
     const root = await mount();
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove"]);
     await act(async () => { action(root, "remove-pc").click(); });
     expect(textOf(dialog(root))).toContain("Remove Dead box from your account?");
     await act(async () => { press(root, "Remove"); });
@@ -305,13 +325,13 @@ describe("Manage account's devices and PCs", () => {
       { server_id: "c".repeat(32), label: "Laptop", public_key: null, relay: null, added_at: ago(60), last_seen_at: ago(2) },
     ] as Service.DirectoryPc[];
     const root = await mount();
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk · 0105", "OfflineDesk · 29c6Remove", "OnlineLaptop"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk · 0105", "OffDesk · 29c6Remove", "Seen recentlyLaptop"]);
     await act(async () => { action(root, "remove-pc").click(); });
     expect(textOf(dialog(root))).toContain("Remove Desk · 29c6 from your account?");
     // a list read while the confirm is up, with that PC renamed, does not change the PC the confirm names
     pcs = [pcs[0]!, { ...pcs[1]!, label: "Lab" }, pcs[2]!];
     await act(async () => { window.dispatchEvent(new Event(ACCOUNT_PCS_CHANGED_EVENT)); });
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineLabRemove", "OnlineLaptop"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffLabRemove", "Seen recentlyLaptop"]);
     expect(textOf(dialog(root))).toContain("Remove Desk · 29c6 from your account?");
   });
 
@@ -323,9 +343,12 @@ describe("Manage account's devices and PCs", () => {
     expect(textOf(one(dialog(root), '[role="alert"]'))).toBe("Dead box could not be removed. Try again.");
   });
 
-it("PCR-1: a removal that wants a fresh sign-in closes the confirm, and Sign in again removes that PC with the fresh sign-in", async () => {
+it("PCR-1: a removal that wants a fresh sign-in closes the confirm, shows Sign in again inline on that PC's row, and removes that PC with the fresh sign-in", async () => {
     refuseStale = true;
     const signInsAgain: string[] = [];
+    const scrolled: string[] = [];
+    const savedScroll = page.window.HTMLElement.prototype.scrollIntoView;
+    page.window.HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute("data-pc-removal") ?? ""); };
     keepShellAccount({ signOut() {}, signOutEverywhere: async () => null, leave: async () => ({ left: true, message: null }), deleteAccount: async () => null,
       freshSignIn: async (from) => { signInsAgain.push(from.account); return { ...SESSION, sign_in_id: "fresh" } as Store.AccountSession; } });
     try {
@@ -333,14 +356,18 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, and Sign in 
       await act(async () => { action(root, "remove-pc").click(); });
       await act(async () => { press(root, "Remove"); });
       expect([...root.querySelectorAll('[role="alertdialog"]')]).toHaveLength(0);
-      expect(textOf(one(root, `[data-pc-removal="${"b".repeat(32)}"]`))).toContain("Sign in again to remove it: your sign-in is more than ten minutes old.");
+      const pcRow = one(root, `li[data-pc-id="${"b".repeat(32)}"]`);
+      const prompt = one(pcRow, `[data-pc-removal="${"b".repeat(32)}"]`);
+      expect(textOf(prompt)).toContain("Sign in again to remove it: your sign-in is more than ten minutes old.");
+      expect(scrolled).toContain("b".repeat(32));
       expect(calls).toEqual([]);
-      const again = [...root.querySelectorAll("button")].find((node) => textOf(node) === "Sign in again")!;
+      const again = [...pcRow.querySelectorAll("button")].find((node) => textOf(node) === "Sign in again")!;
       await act(async () => { again.click(); });
       expect(signInsAgain).toEqual(["acct"]);
       expect(calls).toEqual([`remove ${"b".repeat(32)}`]);
       expect(root.querySelectorAll('[data-pc-removal]')).toHaveLength(0);
     } finally {
+      page.window.HTMLElement.prototype.scrollIntoView = savedScroll;
       keepShellAccount(null);
     }
   });
@@ -390,7 +417,7 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, and Sign in 
     const root = await openSheet({ ...hosted(async () => ({ left: true, message: null })), offered: async () => [],
       methods: async () => ({ identities: [{ provider: "google", added_at: ago(60 * 24 * 30) }, { provider: "github", added_at: ago(60), how: "email", deniable_until: until }], history: [] }) } as ReturnType<typeof hosted>);
     await act(async () => {});
-    expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead box"]);
+    expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead box"]);
     expect(root.querySelector('button[data-action="sign-out-everywhere"]')).toBeNull();
     expect(root.querySelector('button[data-action="delete-account"]')).toBeNull();
   });
@@ -485,7 +512,7 @@ it("PCR-1: a removal that wants a fresh sign-in closes the confirm, and Sign in 
       // no PC answers here: the sheet asks none for its devices, and offers this device's own row
       expect(deviceReads).toBe(0);
       expect(rows(root, "account-devices")).toEqual(["This deviceDisconnect"]);
-      expect(rows(root, "account-pcs")).toEqual(["OnlineDesk", "OfflineDead boxRemove"]);
+      expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove"]);
       await act(async () => { action(root, "remove-pc").click(); });
       await act(async () => { press(root, "Remove"); });
       expect(calls).toEqual([`remove ${"b".repeat(32)}`]);

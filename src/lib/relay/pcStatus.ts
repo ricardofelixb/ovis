@@ -4,7 +4,7 @@ import type { PcProbe, RelaySocket } from "../../../shared/relay-channel.ts";
 import type { RelayDevice } from "../../../shared/relay-device.ts";
 import type { RelayOffer } from "../../../shared/relay-offer.ts";
 import { isTailnetCarrier } from "../../../shared/relay-mux.ts";
-import { relayFallback } from "../../../shared/relay-regions.ts";
+import { relayCandidates } from "../../../shared/relay-regions.ts";
 import { keyIdOf } from "./shellState.ts";
 
 export type PcStatus =
@@ -19,7 +19,14 @@ export type PcStatus =
   | { readonly kind: "offline"; readonly reason: "pc" | "refused" | "relay"; readonly at?: number };
 
 /** What a check needs of a PC: a saved pairing, or an account PC's directory row (its verified key and relay). */
-export type ProbeTarget = Pick<RelayDevice, "server_id" | "server_public_key" | "relay" | "direct" | "name">;
+export type ProbeTarget = Pick<RelayDevice, "server_id" | "server_public_key" | "relay" | "relays" | "direct" | "name">;
+
+/** Where a check of `device` goes (its key and every carrier): a check of another route says nothing of this one. */
+export function targetRouteKey(device: ProbeTarget): string {
+  const candidates = relayCandidates([device.relay], device.relays);
+  const direct = device.direct?.join(",") ?? "";
+  return `${device.server_id}\0${device.server_public_key}\0${candidates.join(",")}\0${direct}`;
+}
 
 /** A finished check's result. */
 export type PcFinding = Exclude<PcStatus, { kind: "checking" }>;
@@ -27,6 +34,11 @@ export type PcFinding = Exclude<PcStatus, { kind: "checking" }>;
 /** Every direct carrier together gets this long, as a connection gives them (transport.ts DIRECT_BUDGET_MS). */
 export const DIRECT_PROBE_MS = 1_500;
 export const RELAY_PROBE_MS = 8_000;
+/**
+ * How long the last relay is still given once it says no PC is connected (`pc_online: false`): a PC that lost its
+ * socket when the relay restarted is usually back within it. Any earlier relay that says so is left at once.
+ */
+export const OFFLINE_GRACE_MS = 2_000;
 
 export interface PcCheckSockets {
   readonly relay: (url: string) => RelaySocket;
@@ -52,15 +64,17 @@ export async function checkPc(device: ProbeTarget, sockets: PcCheckSockets, prob
     const found = await probe(offer, { direct }, sockets.direct!, Math.max(0, deadline - Date.now()) / (carriers.length - index));
     if (found.kind === "answered") return { kind: "answered", route: isTailnetCarrier(direct) ? "tailscale" : "lan", rttMs: found.ms };
   }
-  let relay = device.relay;
-  let found: PcProbe = await probe(offer, { relay }, sockets.relay, RELAY_PROBE_MS);
-  const fallback = relayFallback(relay);
-  if (found.kind !== "answered" && fallback !== null) {
-    const first: PcProbe = found;
-    found = await probe(offer, { relay: fallback }, sockets.relay, RELAY_PROBE_MS);
-    if (found.kind === "answered") relay = fallback;
-    else if (first.kind === "silent" && found.kind === "silent") found = first;
+  const candidates = relayCandidates([device.relay], device.relays);
+  let allSilent = candidates.length > 0;
+  let refused = false;
+  for (const [index, relay] of candidates.entries()) {
+    const offlineGraceMs = index === candidates.length - 1 ? OFFLINE_GRACE_MS : 0;
+    const found: PcProbe = await probe(offer, { relay, offlineGraceMs }, sockets.relay, RELAY_PROBE_MS);
+    if (found.kind === "answered") return { kind: "answered", route: "relay", relay, rttMs: found.ms };
+    if (found.kind !== "silent") {
+      allSilent = false;
+      if (found.kind === "refused") refused = true;
+    }
   }
-  return found.kind === "answered" ? { kind: "answered", route: "relay", relay, rttMs: found.ms }
-    : { kind: "offline", reason: found.kind === "silent" ? "pc" : found.kind === "refused" ? "refused" : "relay", at: Date.now() };
+  return { kind: "offline", reason: allSilent ? "pc" : refused ? "refused" : "relay", at: Date.now() };
 }

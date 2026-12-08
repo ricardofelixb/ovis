@@ -10,8 +10,8 @@ import { useWorktreeBranches } from "../../lib/useWorktreeBranches.ts";
 export function FoldedBranches({ snapshot, online, watching }: { snapshot: SessionSnapshot | null; online: boolean; watching: boolean }) {
   const machineId = useMachineId();
   const { worktrees: offered } = useAppLayout();
-  const { listWorktrees } = useMachineApi();
-  const { repositoryWorkspaces, notCheckout } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered, listWorktrees });
+  const { listWorktrees, readWorktreeInventory } = useMachineApi();
+  const { repositoryWorkspaces, notCheckout } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered, listWorktrees, readWorktreeInventory });
   useWorktreeBranches(snapshot, online, true, repositoryWorkspaces, watching, notCheckout);
   return null;
 }

@@ -1,10 +1,16 @@
+import { decodeOffer } from "../../../shared/relay-offer.ts";
+import { prepareHandoff } from "./pairingHandoff.ts";
+import { shellRoute, setShellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, expect, it, jest } from "bun:test";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
 import type { HoldState } from "../../../shared/account-devices-api.ts";
 import { accountDeviceId } from "../../../shared/account-records.ts";
-import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
+import { exportPublicKey, generateKeyPair } from "../../../shared/relay-e2ee.ts";
+import { LOCAL_MACHINE } from "../../../shared/machines.ts";
+import type { TelemetryCountsChange, TelemetryOpenWay, TelemetryStatus } from "../../../shared/telemetry.ts";
+import { createUsageCounters } from "../usageCounters.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE, encodeFrame, FrameType, MuxProtocolError, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
 import { deriveServerId } from "../../../shared/relay-server-proof.ts";
 import { RelayShell, type RelayShellProps } from "../../components/RelayShell.tsx";
@@ -13,11 +19,12 @@ import { isNewAccountPc } from "../account/myPcs.ts";
 import { memoryAccountStore } from "../account/store.ts";
 import { SettingsProvider } from "../settings.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
+import * as accountController from "./accountController.ts";
 import { accountOpenPeer, accountOpenRefusalFrame } from "./accountOpenPeer.fixture.ts";
 import type { ShellDeviceStore } from "./device.ts";
 import { createShellTestPage } from "./shell.test.tsx";
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
-import { noteSession, readSeenPcs } from "../account/seenPcs.ts";
+import { readSeenPcs } from "../account/seenPcs.ts";
 import { mountRelayShell, type RelayShellMount } from "./shell.tsx";
 import { markRemovedPc, removedPcs } from "./shellState.ts";
 import { openRelayTransport, RelayTransport } from "./transport.ts";
@@ -34,8 +41,12 @@ let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
 afterEach(() => { jest.useRealTimers(); setTransport(nativeTransport); browser.dispose(); });
 
-async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, label, phoneSheet = false, admits = false, open }: {
-  release?: boolean; loseRegistrationReply?: boolean; seen?: boolean;
+async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, completed = false, label, phoneSheet = false, admits = false, saved, legacyAdmission = false, countOpen, open }: {
+  legacyAdmission?: boolean; release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
+  /** a pairing with the PC saved on this device: one that finished (its device id), or one that never did */
+  saved?: "finished" | "unfinished";
+  /** what else counts the way each open went (the test's own counter), beside `counted` */
+  countOpen?: (way: TelemetryOpenWay) => void;
   /** the account service takes this device's join of the PC (POST /v1/admissions), so the join asks for the account */
   admits?: boolean;
   newUntil?: string | null; label?: string;
@@ -49,7 +60,20 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
 }) {
   const identity = generateKeyPair();
   const serverId = deriveServerId(identity.publicKey);
-  const entry = { server_id: serverId, label: "Desk", public_key: Buffer.from(identity.publicKey).toString("hex"), relay: RELAY, added_at: new Date().toISOString(), last_seen_at: seen ? new Date().toISOString() : null, new_until: newUntil };
+  const entry = { server_id: serverId, label: "Desk", public_key: Buffer.from(identity.publicKey).toString("hex"), relay: RELAY, added_at: new Date().toISOString(), last_seen_at: seen ? new Date().toISOString() : null, new_until: newUntil, ...(completed ? { completed_at: new Date().toISOString() } : {}) };
+  const pairing = saved === undefined ? undefined : {
+    server_id: serverId, server_public_key: exportPublicKey(identity.publicKey), relay: RELAY, name: "Desk", label: "Phone", public_spki: "fixture",
+    device_id: saved === "finished" ? "paired-row" : null,
+    private_key: (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])).privateKey,
+  };
+  // the rows of the saved pairing this page forgot, as [PC, row]
+  const forgotten: [string, string | null][] = [];
+  // how each PC this page opened was opened (mount.countOpen), in order
+  const counted: string[] = [];
+  const pcStore: ShellDeviceStore = pairing === undefined ? store : {
+    ...store, get: async (id) => (id === serverId ? pairing : undefined), list: async () => [pairing],
+    removeRow: async (id, row) => { forgotten.push([id, row]); return true; },
+  };
   const accountStore = memoryAccountStore();
   const service = new FakeAccountService();
   service.signInAs("github", "acct_1");
@@ -57,6 +81,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   const returned = (await service.fetch(started)).headers.get("location");
   if (returned === null) throw new TypeError("Missing OAuth return");
   const requests: string[] = [];
+  let admissionPosts = 0;
   const registrationKeys: string[] = [];
   const registrationLabels: (string | undefined)[] = [];
   const navigations: string[] = [];
@@ -83,6 +108,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   // the same document, where the page keeps the account's PCs it read
   // the account service's answer for its PCs waits while a test holds it (holdDirectory)
   let directoryHeld: Promise<void> = Promise.resolve();
+  let directoryFails = false;
   const holdDirectory = (): (() => void) => {
     const held = Promise.withResolvers<void>();
     directoryHeld = held.promise;
@@ -96,15 +122,20 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
     listen(type, listener, options);
   }) as typeof window.addEventListener;
   const mountAt = (entryUrl: string) => { loads++; return mountRelayShell({
-    container: Object.create(null), entryUrl, shellVersion: "1.0.0", store, accountStore, ...(label === undefined ? {} : { label }),
+    container: Object.create(null), entryUrl, shellVersion: "1.0.0", store: pcStore, accountStore, countOpen: (way) => { counted.push(way); countOpen?.(way); }, ...(label === undefined ? {} : { label }),
     // these read the account's rows on the front page: a launch that leaves it for the PC (shell.test.tsx) does not run
     ...(new URL(entryUrl).pathname === "/" ? { navigatedSinceEntry: () => true } : {}),
     accountService: SERVICE, accountFetch: async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
       requests.push(path);
       switch (path) {
-        case "/v1/pcs": await directoryHeld; return Response.json({ pcs: [entry] });
-        case "/v1/admissions": if (admits && init?.method === "POST") return Response.json({ id: "adm-1" }); return service.fetch(input, init);
+        case "/v1/pcs": await directoryHeld; return directoryFails ? new Response(null, { status: 503 }) : Response.json({ pcs: [entry] });
+        case "/v1/admissions":
+          if ((init?.method ?? (input instanceof Request ? input.method : undefined)) === "POST") {
+            admissionPosts++;
+            if (admits) return Response.json({ id: "adm-1" });
+          }
+          return service.fetch(input, init);
         case "/v1/devices/challenge": return release
           ? Response.json({ challenge_id: "12".repeat(16), challenge: "register-this-sign-in" })
           : new Response(null, { status: 404 });
@@ -138,6 +169,7 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
     Object.assign(window.location, { href: url.href, pathname: url.pathname, search: url.search, hash: url.hash });
     for (const { load, listener } of fragmentListeners) if (load === loads) listener(new Event("hashchange"));
   };
+  if (legacyAdmission) localStorage.setItem("ovis:seen-pcs:acct_1", JSON.stringify({ v: 1, account: "acct_1", pcs: { [entry.public_key]: { since: 1, last: 1, how: "none" } } }));
   await mountAt(`${APP}/${new URL(returned).hash}`);
   const current = (): RelayShellProps => { if (props === undefined) throw new TypeError("Missing shell props"); return props; };
   // what the account's row lets this device do with the PC: open it by the account's key, or ask to join it
@@ -145,11 +177,12 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
     const { state } = current();
     if (state.kind !== "empty" || state.account?.kind !== "signed-in" || state.account.pcs === null) throw new TypeError("Missing signed-in directory");
     const row = state.account.pcs[0];
-    return row?.accountOpen === true && !isNewAccountPc(row, Date.now()) ? "open" : "join";
+    return row?.accountOpen === true && !isNewAccountPc(row) ? "open" : "join";
   };
   /** The join sheet on screen once this page read the account's PCs: what a press acts on, as on the page the PC's own load put it up on. */
   const sheetRead = (): Promise<void> => settled(() => props?.state.kind === "confirm" && props.state.account === "listed");
-  return { accountStore, serverId, endpoint: entry.public_key, requests, registrationKeys, registrationLabels, navigations, navigated: navigated.promise, appOpened: appOpened.promise, current, action, apps: () => apps, settled, sheetRead, land, holdDirectory, reload: () => mountAt(`${APP}/`), openPage: () => mountAt(`${APP}/s/${serverId}/`), follow: (path: string) => mountAt(`${APP}${path}`) };
+  const pending = async () => (await accountStore.get("pairing_handoffs"))?.[shellRoute().handoff ?? ""];
+  return { pending, accountStore, serverId, forgotten, counted, endpoint: entry.public_key, requests, admissionPosts: () => admissionPosts, registrationKeys, registrationLabels, navigations, navigated: navigated.promise, appOpened: appOpened.promise, current, action, apps: () => apps, settled, sheetRead, land, holdDirectory, failDirectoryRead: () => { directoryFails = true; }, reload: () => mountAt(`${APP}/`), openPage: () => mountAt(`${APP}/s/${serverId}/`), follow: (path: string) => mountAt(`${APP}${path}`) };
 }
 
 class Admitted extends RelayTransport {
@@ -157,6 +190,43 @@ class Admitted extends RelayTransport {
 }
 
 const inADay = (): string => new Date(Date.now() + 23 * 60 * 60_000).toISOString();
+
+it.each([
+  { reason: "fresh and confirmed", seen: true, stale: false, opens: true },
+  { reason: "unconfirmed", seen: false, stale: false, opens: false },
+  { reason: "stale after a failed read", seen: true, stale: true, opens: false },
+])("own-page account key: automatic open when the row is $reason (opens: $opens)", async ({ seen, stale, opens }) => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ seen, open: async (offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    return new Admitted(offer);
+  } });
+  const create = accountController.createAccountController;
+  // Let the real controller finish a second read before the shell uses its first one. Its wire failure must retain the
+  // previously confirmed row and registered key, so a missing row or key cannot make this case pass.
+  const controller = stale ? jest.spyOn(accountController, "createAccountController").mockImplementation((...args) => {
+    const account = create(...args);
+    const load = account.load;
+    account.load = async (...loadArgs) => {
+      const result = await load(...loadArgs);
+      run.failDirectoryRead();
+      await account.reread();
+      const view = account.state;
+      expect(view?.kind === "signed-in" && view.error !== null && view.pcs?.some((row) => row.server_id === run.serverId)).toBe(true);
+      expect(account.openKey).not.toBeNull();
+      return result;
+    };
+    return account;
+  }) : undefined;
+  try {
+    await run.openPage();
+    expect({ attempts, apps: run.apps(), joins: run.navigations.length }).toEqual(
+      opens ? { attempts: [true], apps: 1, joins: 0 } : { attempts: [], apps: 0, joins: 1 },
+    );
+  } finally {
+    controller?.mockRestore();
+  }
+}, 5_000);
 
 it.each([
   ["a newly added account PC", inADay],
@@ -200,7 +270,25 @@ async function newPcSheet(run: Awaited<ReturnType<typeof accountPc>>): Promise<s
   return path;
 }
 
-it("a press on a new PC's sheet opens it by the account key when the PC lets this device in; a reload asks for the press again", async () => {
+it("completed new-PC press: after sign-in, its own page opens by key before the first heartbeat, with no join", async () => {
+  const attempts: ("account" | "join")[] = [];
+  const run = await accountPc({
+    newUntil: inADay(), completed: true, seen: false, admits: true,
+    open: async (offer, options) => {
+      if (options?.accountOpensAll === true) { attempts.push("account"); return new Admitted(offer); }
+      attempts.push("join");
+      throw new RangeError("No join should be requested");
+    },
+  });
+  expect(run.registrationKeys).toHaveLength(1);
+  await newPcSheet(run);
+  expect({ attempts, admissionPosts: run.admissionPosts() }).toEqual({ attempts: [], admissionPosts: 0 });
+  run.current().onPair();
+  await run.settled(() => run.apps() === 1 || run.current().state.kind === "failed");
+  expect({ attempts, apps: run.apps(), admissionPosts: run.admissionPosts() }).toEqual({ attempts: ["account"], apps: 1, admissionPosts: 0 });
+}, 5_000);
+
+it("own-page account key: a press opens a new PC, but a reload asks for the press again", async () => {
   const attempts: boolean[] = [];
   const run = await accountPc({ newUntil: inADay(), open: async (offer, options) => { attempts.push(options?.accountOpensAll === true); return new Admitted(offer); } });
   const sheet = await newPcSheet(run);
@@ -208,14 +296,14 @@ it("a press on a new PC's sheet opens it by the account key when the PC lets thi
   run.current().onPair();
   await run.appOpened;
   expect({ attempts, apps: run.apps(), navigations: run.navigations }).toEqual({ attempts: [true], apps: 1, navigations: [sheet] });
-  expect(browser.sessionStore.has("ovis-confirmed-pc")).toBe(false);
+  expect(((await run.pending())?.confirmed === true)).toBe(false);
   // nothing was saved for it here: a reload of its page puts the sheet up again, and opens nothing by itself
   await run.openPage();
   expect({ attempts, apps: run.apps(), navigations: run.navigations.length }).toEqual({ attempts: [true], apps: 1, navigations: 2 });
   await run.follow(run.navigations[1]!);
   await run.sheetRead();
   expect({ attempts, apps: run.apps(), screen: run.current().state.kind }).toEqual({ attempts: [true], apps: 1, screen: "confirm" });
-});
+}, 5_000);
 
 it("a launch's join card for a new PC asks the PC by a join and never by the account key", async () => {
   const attempts: boolean[] = [];
@@ -225,13 +313,79 @@ it("a launch's join card for a new PC asks the PC by a join and never by the acc
     asked.resolve();
     throw new RangeError("Stop at the join");
   } });
-  // the card's mark, as the launch leaves for the PC (shell.tsx showFront): its page asks by itself, on a reload too
-  browser.sessionStore.set("ovis-launch-join", run.serverId);
+  // The request itself is the one-use handoff; the history field only keeps account open off.
+  setShellRoute({ join: run.serverId });
   await run.openPage();
-  await run.follow(run.navigations[0]!);
+  const path = run.navigations[0]!, offer = decodeOffer(new URL(path, APP).href);
+  if (!offer) throw new Error("Missing join offer");
+  const ticket = await prepareHandoff(run.accountStore, offer, { sheet: { mode: "join", server_id: run.serverId, alone: true }, confirmed: true });
+  setShellRoute({ handoff: ticket });
+  const copy = structuredClone(window.history.state);
+  await run.follow(path);
   await asked.promise;
+  window.history.replaceState(copy, "");
+  await run.follow(path);
+  expect(run.current().state.kind).toBe("confirm");
   expect({ attempts, apps: run.apps() }).toEqual({ attempts: [false], apps: 0 });
 });
+
+it("clearing every cache leaves an imported join restriction waiting for a press", async () => {
+  const attempts: string[] = [];
+  const run = await accountPc({ open: async (offer) => { attempts.push(offer.server_id); throw new RangeError("Unexpected open"); } });
+  sessionStorage.setItem("ovis-launch-join", run.serverId);
+  for (const clear of [false, true]) {
+    if (clear) { localStorage.clear(); sessionStorage.clear(); }
+    await run.openPage();
+    await run.follow(run.navigations.at(-1)!);
+    await run.sheetRead();
+    expect(run.current().state.kind).toBe("confirm");
+    expect(attempts).toEqual([]);
+  }
+}, 5000);
+
+it.each(["legacy", "signed out"] as const)("keeps a prior admission as a restriction on refusal (%s)", async (source) => {
+  const run = await accountPc({ legacyAdmission: source === "legacy", open: async () => { throw new MuxProtocolError("auth_failed", ""); } });
+  if (source === "legacy") localStorage.clear();
+  else {
+    const session = await run.accountStore.get("session"), key = await run.accountStore.get("signin_key");
+    await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
+    await run.accountStore.clear();
+    await run.accountStore.set("session", session); await run.accountStore.set("signin_key", key);
+  }
+  await run.openPage();
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
+  expect(run.navigations).toEqual([]);
+}, 5000);
+
+it("shows removed when an older tab records admission after the new page starts opening", async () => {
+  const waiting = Promise.withResolvers<void>(), refuse = Promise.withResolvers<void>();
+  const run = await accountPc({ open: async () => { waiting.resolve(); await refuse.promise; throw new MuxProtocolError("auth_failed", ""); } });
+  const opening = run.openPage();
+  await waiting.promise;
+  // The old tab records its completed session while the new tab is waiting for the PC's reply.
+  localStorage.setItem("ovis:seen-pcs:acct_1", JSON.stringify({ v: 1, account: "acct_1", pcs: { [run.endpoint]: { since: 1, last: 2, how: "paired" } } }));
+  refuse.resolve(); await opening;
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
+  expect(run.navigations).toEqual([]);
+  localStorage.clear();
+  await run.openPage();
+  expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
+}, 5000);
+
+it("records an admission for the account that opened the channel, not a later sign-in", async () => {
+  const recorded = Promise.withResolvers<void>();
+  const run = await accountPc({ open: async (offer, options) => {
+    expect(options?.accountOpensAll).toBe(true);
+    const session = await run.accountStore.get("session");
+    if (!session) throw new Error("Missing sign-in");
+    await run.accountStore.set("session", { ...session, account: "another", sign_in_id: "another-sign-in" });
+    return new Admitted(offer);
+  } });
+  const update = run.accountStore.update.bind(run.accountStore);
+  run.accountStore.update = async (name, change) => { await update(name, change); if (name === "admitted_pcs") recorded.resolve(); };
+  await run.openPage(); await recorded.promise;
+  expect(await run.accountStore.get("admitted_pcs")).toEqual({ acct_1: [run.endpoint] });
+}, 5000);
 
 const refusals = [
   ["not_listed, twice", () => refused("not_listed"), 2],
@@ -252,7 +406,7 @@ it.each(refusals)("a new PC that refuses the pressed account sign-in (%s) gets t
   run.current().onPair();
   await run.settled(() => attempts.length === tries + 1);
   // no link taken on the way: on a phone, one would pop the sheet's entry and end the press on the front page
-  expect({ attempts, navigations: run.navigations, apps: run.apps(), removed: removedPcs()[run.serverId], confirmed: browser.sessionStore.has("ovis-confirmed-pc") }).toEqual({
+  expect({ attempts, navigations: run.navigations, apps: run.apps(), removed: removedPcs()[run.serverId], confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
     attempts: [...Array(tries).fill(true), false], navigations: [sheet], apps: 0, removed: undefined, confirmed: false,
   });
 });
@@ -275,7 +429,7 @@ it("a device its new PC removed gets only the join a press sent before, once: th
   jest.useFakeTimers();
   run.current().onPair();
   await run.settled(() => { const { state } = run.current(); return state.kind === "failed" && state.failure === "pair-declined"; });
-  expect(browser.sessionStore.has("ovis-confirmed-pc")).toBe(false);
+  expect(((await run.pending())?.confirmed === true)).toBe(false);
   // past every hold and retry this page keeps: the account way is not tried again, nor the join
   jest.advanceTimersByTime(30 * 60_000);
   for (let turn = 0; turn < 500; turn++) await Promise.resolve();
@@ -322,36 +476,113 @@ it("a new PC that holds the pressed account sign-in shows its hold, then opens w
   expect({ attempts, apps: run.apps(), navigations: run.navigations.length }).toEqual({ attempts: [true, true], apps: 1, navigations: 1 });
 });
 
-it("a PC past its 24 hours that answers its page's account sign-in with auth_failed, after it let this device in before, says this device was removed, as before", async () => {
-  let attempts = 0;
-  const run = await accountPc({ open: async () => { attempts++; throw new MuxProtocolError("auth_failed", ""); } });
-  // this device held a session with that PC under this account (its own record of its PCs)
-  await noteSession("acct_1", run.endpoint, "none");
+it("clearing every cache does not turn a previously admitted PC's refusal into a first-time retry", async () => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ open: async (offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    if (attempts.length === 1) return new Admitted(offer);
+    throw new MuxProtocolError("auth_failed", "");
+  } });
   await run.openPage();
-  expect({ attempts, state: run.current().state, navigations: run.navigations, removed: removedPcs()[run.serverId] }).toEqual({
-    attempts: 1, state: expect.objectContaining({ kind: "failed", failure: "revoked", server_id: run.serverId }), navigations: [], removed: "removed",
-  });
-});
+  await run.appOpened;
+  for (const clear of [false, true]) {
+    if (clear) { localStorage.clear(); sessionStorage.clear(); }
+    await run.openPage();
+    expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked", server_id: run.serverId });
+    expect(removedPcs()[run.serverId]).toBe("removed");
+  }
+  expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true, true, true], navigations: [] });
+}, 5000);
 
-it("a PC past its 24 hours that answers its page's account sign-in with auth_failed, and never let this device in, leads to the join: nothing says this device was removed", async () => {
-  // a key the PC has no row for: one the account service does not count as the account's yet (a sign-in without two-step)
+it("D5: a PC past its 24 hours that answers its page's account sign-in with auth_failed, and never let this device in, is tried once more after its next read of the account, saying so, then leads to the join: nothing says this device was removed", async () => {
+  // a key the account service confirmed as this device's (its number, 7) that the PC has not read yet: the PC reads the
+  // account's list at most once a minute for such sign-ins (server/account/mailbox.ts), and tells no wait (#5327)
   const attempts: boolean[] = [];
   const run = await accountPc({ open: async (_offer, options) => {
     attempts.push(options?.accountOpensAll === true);
     if (options?.accountOpensAll === true) throw new MuxProtocolError("auth_failed", "");
     throw new RangeError("Stop at the join");
   } });
+  jest.useFakeTimers();
   await run.openPage();
-  expect({ attempts, navigations: run.navigations, removed: removedPcs()[run.serverId], confirmed: browser.sessionStore.has("ovis-confirmed-pc") }).toEqual({
-    attempts: [true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)], removed: undefined, confirmed: false,
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  const waiting = run.current().state;
+  expect({ attempts, navigations: run.navigations, waitsFor: waiting.kind === "connecting" ? (waiting.unseenRetryAt ?? 0) - Date.now() : null }).toEqual({ attempts: [true], navigations: [], waitsFor: 65_000 });
+  // the wait says why and counts down
+  const shown = renderToStaticMarkup(createElement(SettingsProvider, null, createElement(RelayShell, run.current())));
+  expect(shown).toContain("Desk may not have seen your sign-in yet. Trying again in 65 s.");
+  // nothing more before the PC can have read the account
+  jest.advanceTimersByTime(65_000 - 1);
+  for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  expect(attempts).toEqual([true]);
+  jest.advanceTimersByTime(1);
+  await run.settled(() => run.navigations.length > 0);
+  jest.useRealTimers();
+  // refused again: the join, as before, and no third try by the account key
+  expect({ attempts, navigations: run.navigations, removed: removedPcs()[run.serverId], confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
+    attempts: [true, true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)], removed: undefined, confirmed: false,
   });
   // the join sheet waits for the press, which sends the join alone
   run.land(run.navigations[0]!);
   await run.sheetRead();
-  expect(attempts).toEqual([true]);
+  expect(attempts).toEqual([true, true]);
   run.current().onPair();
-  await run.settled(() => attempts.length === 2);
-  expect(attempts).toEqual([true, false]);
+  await run.settled(() => attempts.length === 3);
+  expect(attempts).toEqual([true, true, false]);
+});
+
+it("D5: the PC that lets the key in on the one more try opens, with no join", async () => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ open: async (offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    // the PC read the account's list between the two tries
+    if (attempts.length === 1) throw new MuxProtocolError("auth_failed", "");
+    return new Admitted(offer);
+  } });
+  jest.useFakeTimers();
+  await run.openPage();
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  jest.advanceTimersByTime(65_000);
+  await run.appOpened;
+  jest.useRealTimers();
+  expect({ attempts, apps: run.apps(), navigations: run.navigations }).toEqual({ attempts: [true, true], apps: 1, navigations: [] });
+});
+
+it("D5: clearing every cache does not restore a retry spent for this sign-in and PC", async () => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ open: async (_offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    if (options?.accountOpensAll === true) throw new MuxProtocolError("auth_failed", "");
+    throw new RangeError("Stop at the join");
+  } });
+  jest.useFakeTimers();
+  await run.openPage();
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  jest.advanceTimersByTime(65_000);
+  await run.settled(() => run.navigations.length === 1);
+  jest.useRealTimers();
+  // the PC's page again, in the same tab: refused at once, and the join follows with no wait
+  localStorage.clear();
+  sessionStorage.clear();
+  await run.openPage();
+  expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true, true, true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`), expect.stringContaining(`/s/${run.serverId}/#offer=`)] });
+}, 5000);
+
+it("D5: Cancel during the wait ends it: no second try comes after the minute", async () => {
+  const attempts: boolean[] = [];
+  const run = await accountPc({ open: async (_offer, options) => {
+    attempts.push(options?.accountOpensAll === true);
+    throw new MuxProtocolError("auth_failed", "");
+  } });
+  jest.useFakeTimers();
+  await run.openPage();
+  await run.settled(() => { const { state } = run.current(); return state.kind === "connecting" && state.unseenRetryAt !== undefined; });
+  run.current().onCancel();
+  jest.advanceTimersByTime(10 * 65_000);
+  for (let turn = 0; turn < 200; turn++) await Promise.resolve();
+  jest.useRealTimers();
+  // Cancel goes back to the front page, and the PC is not asked again
+  expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true], navigations: ["/"] });
 });
 
 it("Ask again on the line that says this device was removed asks that PC to let it join, at once: it does not open the PC by the account key again", async () => {
@@ -361,13 +592,13 @@ it("Ask again on the line that says this device was removed asks that PC to let 
     if (options?.accountOpensAll === true) throw new MuxProtocolError("auth_failed", "");
     throw new RangeError("Stop at the join");
   } });
-  await noteSession("acct_1", run.endpoint, "none");
+  await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
   await run.openPage();
   expect(run.current().state).toEqual(expect.objectContaining({ kind: "failed", failure: "revoked" }));
-  run.current().onAskAgain?.();
+  await run.current().onAskAgain?.();
   // the PC's join, on its own page, asked at once as a launch asks it (#16): no second press
   expect(run.navigations).toEqual([expect.stringContaining(`/s/${run.serverId}/#offer=`)]);
-  expect(browser.sessionStore.get("ovis-launch-join")).toBe(run.serverId);
+  expect(shellRoute().join).toBe(run.serverId);
   run.land(run.navigations[0]!);
   await run.settled(() => attempts.length === 2);
   expect(attempts).toEqual([true, false]);
@@ -431,7 +662,7 @@ it("a PC past its 24 hours whose account sign-in was refused at its load keeps a
     throw new RangeError("Stop at the join");
   } });
   await run.openPage();
-  expect({ attempts, navigations: run.navigations, confirmed: browser.sessionStore.has("ovis-confirmed-pc") }).toEqual({
+  expect({ attempts, navigations: run.navigations, confirmed: ((await run.pending())?.confirmed === true) }).toEqual({
     attempts: [true], navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)], confirmed: false,
   });
   run.land(run.navigations[0]!);
@@ -483,7 +714,8 @@ it("writes a session the PC let this device into in the device's own record of i
   // a PC that refused the sign-in leaves no row
   const refused = await accountPc({ open: async () => { throw new MuxProtocolError("auth_failed", ""); } });
   await refused.openPage();
-  await refused.settled(() => refused.navigations.length > 0 || refused.current().state.kind === "failed");
+  // the refusal settles as the join, a failure, or the wait for the PC to read this device's sign-in (D5)
+  await refused.settled(() => { const { state } = refused.current(); return refused.navigations.length > 0 || state.kind === "failed" || (state.kind === "connecting" && state.unseenRetryAt !== undefined); });
   expect(Object.keys(readSeenPcs("acct_1").pcs)).toEqual([endpoint]);
 });
 
@@ -494,33 +726,210 @@ it("T34: a sign-in on the hosted page registers its key under this device's name
 
 it("C3: a reload of the join card a launch put up, not pressed yet, asks again and opens nothing by the account's key", async () => {
   const run = await accountPc({ open: () => { throw new TypeError("nothing may open before the press"); } });
-  browser.sessionStore.set("ovis-launch-join", run.serverId);
+  setShellRoute({ join: run.serverId });
   await run.openPage();
   expect({ apps: run.apps(), navigations: run.navigations }).toEqual({ apps: 0, navigations: [expect.stringContaining(`/s/${run.serverId}/#offer=`)] });
-  expect(browser.sessionStore.get("ovis-launch-join")).toBe(run.serverId);
+  expect(shellRoute().join).toBe(run.serverId);
   // back on the front page (Back, Forward or a reload into the card keep it), only a press on that PC's link ends it
   await run.reload();
-  expect(browser.sessionStore.get("ovis-launch-join")).toBe(run.serverId);
+  expect(shellRoute().join).toBe(run.serverId);
   const click = new Event("click");
   Object.defineProperty(click, "target", { value: { closest: () => ({ getAttribute: () => `/s/${run.serverId}/` }) } });
   browser.page.dispatchEvent(click);
-  expect(browser.sessionStore.has("ovis-launch-join")).toBe(false);
+  expect((shellRoute().join !== undefined)).toBe(false);
 });
 
 it("a PC just added to the account that no device is in yet opens on its own page as a new PC, typing the number it shows", async () => {
   const run = await accountPc({ release: false, seen: false, open: () => { throw new TypeError("nothing opens before the number"); } });
   await run.openPage();
   expect(run.navigations).toEqual([expect.stringContaining(`/s/${run.serverId}/#offer=`)]);
-  expect(JSON.parse(browser.sessionStore.get("ovis-add-pc-sheet") ?? "null")).toMatchObject({ mode: "new", server_id: run.serverId, alone: true });
-  expect(browser.sessionStore.get("ovis-typed-join")).toBe(run.serverId);
+  expect((await run.pending())?.sheet).toMatchObject({ mode: "new", server_id: run.serverId, alone: true });
+  expect(((await run.pending())?.typed ? (await run.pending())?.sheet?.server_id : undefined)).toBe(run.serverId);
 });
 
 it("a just-added PC that does not take the account's way in falls back to the new-PC pairing, typing its number", async () => {
   const run = await accountPc({ seen: false, open: async () => { throw new AccountOpenUnsupportedError(); } });
   await run.openPage();
   expect(run.navigations).toEqual([expect.stringContaining(`/s/${run.serverId}/#offer=`)]);
-  expect(JSON.parse(browser.sessionStore.get("ovis-add-pc-sheet") ?? "null")).toMatchObject({ mode: "new", server_id: run.serverId, alone: true });
-  expect(browser.sessionStore.get("ovis-typed-join")).toBe(run.serverId);
+  expect((await run.pending())?.sheet).toMatchObject({ mode: "new", server_id: run.serverId, alone: true });
+  expect(((await run.pending())?.typed ? (await run.pending())?.sheet?.server_id : undefined)).toBe(run.serverId);
+});
+
+/**
+ * A PC's own page with a pairing saved here: each way it tried, in order (`account key`, or the saved pairing's own row),
+ * once the page opened the app, put up a join or said why it failed (`failed`). `refuse` turns a way down by the error a PC would answer with.
+ */
+async function waysTried(saved: "finished" | "unfinished", { refuse, newUntil = null }: { refuse?: (accountKey: boolean) => Error | null; newUntil?: string | null } = {}) {
+  const ways: (string | null | undefined)[] = [];
+  const run = await accountPc({ saved, newUntil, open: async (offer, options) => {
+    const accountKey = options?.accountOpensAll === true;
+    ways.push(accountKey ? "account key" : (await options?.store?.get(offer.server_id))?.device_id);
+    const refusal = refuse?.(accountKey) ?? null;
+    if (refusal !== null) throw refusal;
+    return new Admitted(offer);
+  } });
+  await run.openPage();
+  await run.settled(() => run.apps() > 0 || run.navigations.length > 0 || run.current().state.kind === "failed");
+  return { ways, apps: run.apps(), navigations: run.navigations, failed: run.current().state.kind === "failed" };
+}
+
+// change 8: the account key first for a PC of the account; a pairing here that never finished no longer holds it back
+it("change 8: a pairing here that never finished no longer keeps the account key from opening the PC on its page", async () => {
+  expect(await waysTried("unfinished")).toEqual({ ways: ["account key"], apps: 1, navigations: [], failed: false });
+});
+
+it("change 8: an old PC that does not take the account's way goes on with the pairing here that never finished, one try each", async () => {
+  expect(await waysTried("unfinished", { refuse: (accountKey) => (accountKey ? new AccountOpenUnsupportedError() : null) }))
+    .toEqual({ ways: ["account key", null], apps: 1, navigations: [], failed: false });
+});
+
+it.each([
+  ["does not list this device's account key", "auth_failed"],
+  ["says the account key was taken back", "auth_revoked"],
+] as const)("change 8: a PC that %s goes on with the pairing here that never finished, with no wait, removal or join", async (_case, code) => {
+  expect(await waysTried("unfinished", { refuse: (accountKey) => (accountKey ? new MuxProtocolError(code, "") : null) }))
+    .toEqual({ ways: ["account key", null], apps: 1, navigations: [], failed: false });
+});
+
+it.each(["timeout", "resource_exhausted"] as const)("change 8: a session the account key could not finish (%s) is no refusal: the pairing here that never finished does not take over", async (code) => {
+  const ways: (string | null | undefined)[] = [];
+  const run = await accountPc({ saved: "unfinished", open: async (offer, options) => {
+    const accountKey = options?.accountOpensAll === true;
+    ways.push(accountKey ? "account key" : (await options?.store?.get(offer.server_id))?.device_id);
+    throw accountKey ? new MuxProtocolError(code, "") : new RangeError("the pairing must not be tried");
+  } });
+  await run.openPage();
+  await run.settled(() => run.apps() > 0 || run.navigations.length > 0 || run.current().state.kind === "failed" || ways.length > 1);
+  expect(ways.filter((way) => way !== "account key")).toEqual([]);
+});
+
+it("change 8: a PC inside its 24 hours in the account goes on with the pairing here that never finished, never the account key", async () => {
+  expect(await waysTried("unfinished", { newUntil: inADay() })).toEqual({ ways: [null], apps: 1, navigations: [], failed: false });
+});
+
+// #16, C3 pin 1: a PC's own page opens by a finished pairing at once; it never waits on the account to pick a way
+it("change 8: a PC's own page opens by its finished pairing here at once, without the account's read", async () => {
+  expect(await waysTried("finished")).toEqual({ ways: ["paired-row"], apps: 1, navigations: [], failed: false });
+});
+
+it.each([
+  ["no longer knows (an old saved pairing)", "auth_failed"],
+  ["took back", "auth_revoked"],
+  ["holds", "held"],
+  ["does not list", "not_listed"],
+  ["has not admitted", "admission"],
+] as const)("change 8: a finished pairing here that its PC %s tries the account key once before the page says why", async (_case, code) => {
+  expect(await waysTried("finished", { refuse: (accountKey) => (accountKey ? null : new MuxProtocolError(code, "")) }))
+    .toEqual({ ways: ["paired-row", "account key"], apps: 1, navigations: [], failed: false });
+});
+
+it("change 8: a finished pairing turned down whose PC turns the account key down too shows the pairing's own refusal, after one try of each", async () => {
+  expect(await waysTried("finished", { refuse: (accountKey) => (accountKey ? new AccountOpenUnsupportedError() : new MuxProtocolError("auth_revoked", "")) }))
+    .toEqual({ ways: ["paired-row", "account key"], apps: 0, navigations: [], failed: true });
+});
+
+/** Runs every pending microtask chain this page started (a forget is a store write the open does not wait for). */
+const drained = async (): Promise<void> => { for (let turn = 0; turn < 500; turn++) await Promise.resolve(); };
+
+it.each([
+  ["took back", "auth_revoked", true],
+  ["holds", "held", false],
+] as const)("change 8: a finished pairing its PC %s, then opened by the account key, is forgotten only when that refusal ended it", async (_case, code, forgets) => {
+  const ways: (string | null | undefined)[] = [];
+  const run = await accountPc({ saved: "finished", open: async (offer, options) => {
+    const accountKey = options?.accountOpensAll === true;
+    ways.push(accountKey ? "account key" : (await options?.store?.get(offer.server_id))?.device_id);
+    if (accountKey) return new Admitted(offer);
+    throw new MuxProtocolError(code, "");
+  } });
+  await run.openPage();
+  await run.appOpened;
+  await drained();
+  // the PC let this device in by the account key: it is not marked removed, whatever its pairing met
+  expect({ ways, forgotten: run.forgotten, removed: removedPcs()[run.serverId] })
+    .toEqual({ ways: ["paired-row", "account key"], forgotten: forgets ? [[run.serverId, "paired-row"]] : [], removed: undefined });
+});
+
+it("change 8: a session the account key opened in place of a pairing that never finished, ended by the PC, never goes back to that pairing", async () => {
+  let fatal: ((error: Error) => void) | undefined;
+  const ways: string[] = [];
+  const run = await accountPc({ saved: "unfinished", open: async (offer, options) => {
+    const accountKey = options?.accountOpensAll === true;
+    ways.push(accountKey ? "account key" : "pairing");
+    if (accountKey) fatal = options?.onFatal;
+    return new Admitted(offer);
+  } });
+  await run.openPage();
+  await run.appOpened;
+  if (fatal === undefined) throw new TypeError("the open session was given no way to end");
+  fatal(new MuxProtocolError("auth_revoked", ""));
+  await run.settled(() => run.current().state.kind === "failed" || run.apps() > 1);
+  await drained();
+  expect({ ways, apps: run.apps() }).toEqual({ ways: ["account key"], apps: 1 });
+});
+
+it("change 8: a session the account key opened after a pairing was turned down, ended by the PC, says its own end, never that pairing's refusal again", async () => {
+  let fatal: ((error: Error) => void) | undefined;
+  const run = await accountPc({ saved: "finished", open: async (offer, options) => {
+    if (options?.accountOpensAll !== true) throw new MuxProtocolError("auth_failed", "");
+    fatal = options.onFatal;
+    return new Admitted(offer);
+  } });
+  await run.openPage();
+  await run.appOpened;
+  if (fatal === undefined) throw new TypeError("the open session was given no way to end");
+  // a session lost, not a refusal: nothing about it says this device was removed
+  fatal(new MuxProtocolError("timeout", ""));
+  await run.settled(() => run.current().state.kind === "failed" || run.apps() > 1);
+  await drained();
+  expect(removedPcs()[run.serverId]).toBeUndefined();
+});
+
+it("change 8: a finished pairing turned down by a PC inside its 24 hours in the account never tries the account key", async () => {
+  expect(await waysTried("finished", { newUntil: inADay(), refuse: (accountKey) => (accountKey ? null : new MuxProtocolError("auth_revoked", "")) }))
+    .toEqual({ ways: ["paired-row"], apps: 0, navigations: [], failed: true });
+});
+
+// PR 16: how the PC this page opened was opened, counted once its app starts on that PC
+it.each([
+  ["a finished pairing here, at once", "finished", (_accountKey: boolean): Error | null => null, ["saved_pairing"]],
+  ["a pairing that never finished, by the account key", "unfinished", (_accountKey: boolean): Error | null => null, ["account_key"]],
+  ["a pairing that never finished, after an old PC turned the key down", "unfinished", (accountKey: boolean): Error | null => (accountKey ? new AccountOpenUnsupportedError() : null), ["saved_fallback"]],
+  ["the account key, after its PC turned a finished pairing down", "finished", (accountKey: boolean): Error | null => (accountKey ? null : new MuxProtocolError("auth_failed", "")), ["account_key"]],
+] as const)("PR 16: a PC opened by %s is counted once, by that way", async (_case, saved, refuse, ways) => {
+  const run = await accountPc({ saved, open: async (offer, options) => {
+    const refusal = refuse(options?.accountOpensAll === true);
+    if (refusal !== null) throw refusal;
+    return new Admitted(offer);
+  } });
+  await run.openPage();
+  await run.appOpened;
+  expect(run.counted).toEqual([...ways]);
+});
+
+// PR 16: the counter only counts. The PC's page opens the PC whatever the counter knows: its server's word on counting
+// is still out for the whole open, and the same open goes on with counting on or off; only what is sent afterwards differs
+it.each([["on", true], ["off", false]] as const)("PR 16: an open goes the same way with counting %s, never waiting on the counter", async (_mode, enabled) => {
+  const sent: TelemetryCountsChange[] = [];
+  let asked = 0;
+  const counters = createUsageCounters({
+    on: true, status: () => { asked++; return new Promise<TelemetryStatus | null>(() => {}); },
+    send: (batch) => { sent.push(batch); return Promise.resolve(null); },
+    narrow: () => false, now: () => Date.now(), setTimer: () => () => {},
+  });
+  const ways: (string | null | undefined)[] = [];
+  const run = await accountPc({ saved: "finished", countOpen: (way) => counters.countOpenWay(way, LOCAL_MACHINE), open: async (offer, options) => {
+    ways.push(options?.accountOpensAll === true ? "account key" : (await options?.store?.get(offer.server_id))?.device_id);
+    return new Admitted(offer);
+  } });
+  await run.openPage();
+  await run.appOpened;
+  // opened, with the counter's word still out: nothing asked of the PC by it, nothing sent
+  expect({ ways, apps: run.apps(), counted: run.counted, asked, sent }).toEqual({ ways: ["paired-row"], apps: 1, counted: ["saved_pairing"], asked: 0, sent: [] });
+  const status = { enabled, blocked_by_env: false, notice_seen: true, counts_generation: 1, next: null } as unknown as TelemetryStatus;
+  counters.heard(status);
+  counters.flush(false);
+  expect(sent.map((batch) => batch.add)).toEqual(enabled ? [{ open_by_saved_pairing: 1 }] : []);
 });
 
 it("P18: an account service without the release only receives the challenge probe and still offers Join", async () => {

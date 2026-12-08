@@ -28,6 +28,11 @@ export type Density = "compact" | "comfortable";
 export type PhoneTabs = "row" | "header";
 export type SidebarRows = "one" | "two";
 export type AgentOrder = "waiting" | "workspace" | "activity";
+/**
+ * The Agents list's sort, kept on this device as By state is (agentGroups): Agents order's own value (`order`) or
+ * Name, and whether Name or Activity runs the other way (Z to A, the oldest change first)
+ */
+export interface AgentSort { by: "order" | "name"; reverse: boolean }
 export { AGENT_GROUP_SORTS, type AgentGroupSort } from "../../shared/attention.ts";
 export type AgentMarks = "color" | "mono";
 export type UsageCount = "used" | "left";
@@ -126,6 +131,7 @@ export interface Settings extends ForkSettings {
   agentOrder: AgentOrder;
   agentGroups: boolean;
   agentGroupSort: AgentGroupSort;
+  agentSort: AgentSort;
   agentMarks: AgentMarks;
   agentLocks: boolean;
   /** Settings -> Experimental -> OpenCode: subagent ends from their session: the server ends an OpenCode subagent where its parent session's record does (server/opencode-subagents.ts); off, by its own rows */
@@ -291,7 +297,7 @@ type TelemetrySourceSettings = Omit<Settings, keyof ForkSettings |
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort" | "agentBrowserTools" | "agentBrowser"
   | "agentHarnessTool" | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "memoryNotes" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
-  | "expandThinking" | "foldWork" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "terminalImages" | "terminalAttachButton"
+  | "expandThinking" | "foldWork" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "agentSort" | "terminalImages" | "terminalAttachButton"
   | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "chatKeyRow" | "terminalDoubleTapPaste" | "keyBarHaptics" | "terminalSecretField" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs" | "workingStyle">;
 
 function differsFromDefault(value: unknown, defaultValue: unknown): boolean {
@@ -397,7 +403,7 @@ export const SETTING_SCOPE = {
   sidebarListSwitch: "device",
   sidebarLists: "device",
   pcLoad: "device",
-  agentGroups: "device", agentGroupSort: "device",
+  agentGroups: "device", agentGroupSort: "device", agentSort: "device",
   keepScreenOn: "device", alertsOn: "device", alertInput: "device", alertDone: "device", alertSound: "device",
   paletteLight: "device", paletteDark: "device", statusIndicators: "device", workingStyle: "device",
   voiceInput: "device", voiceLanguage: "device", voiceEngine: "device", voicePolishChat: "device", voicePolishTerminal: "device",
@@ -442,6 +448,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agentOrder: "waiting",
   agentGroups: false,
   agentGroupSort: "wait",
+  agentSort: { by: "order", reverse: false },
   agentMarks: "color",
   agentLocks: false,
   opencodeParentEnds: false,
@@ -635,6 +642,11 @@ export function chatLaneWidth(paneWidth: number, rootFontPx: number = ROOT_FONT_
   return Math.min(Math.max(CHAT_LANE_MIN, CHAT_LANE_MAX_REM * root), chatLaneFollow(paneWidth));
 }
 
+function sanitizeAgentSort(raw: unknown): AgentSort {
+  const record = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  return { by: record["by"] === "name" ? "name" : "order", reverse: record["reverse"] === true };
+}
+
 export function sanitizeSettings(raw: unknown): Settings {
   const record = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
   const { theme, darkTheme, lightTheme } = sanitizeAppearance(record);
@@ -669,6 +681,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     agentOrder: record["agentOrder"] === "waiting" || record["agentOrder"] === "workspace" || record["agentOrder"] === "activity" ? record["agentOrder"] : DEFAULT_SETTINGS.agentOrder,
     agentGroups: typeof record["agentGroups"] === "boolean" ? record["agentGroups"] : DEFAULT_SETTINGS.agentGroups,
     agentGroupSort: AGENT_GROUP_SORTS.includes(record["agentGroupSort"] as AgentGroupSort) ? record["agentGroupSort"] as AgentGroupSort : DEFAULT_SETTINGS.agentGroupSort,
+    agentSort: sanitizeAgentSort(record["agentSort"]),
     agentMarks: record["agentMarks"] === "color" || record["agentMarks"] === "mono" ? record["agentMarks"] : DEFAULT_SETTINGS.agentMarks,
     agentLocks: typeof record["agentLocks"] === "boolean" ? record["agentLocks"] : DEFAULT_SETTINGS.agentLocks,
     opencodeParentEnds: typeof record["opencodeParentEnds"] === "boolean" ? record["opencodeParentEnds"] : DEFAULT_SETTINGS.opencodeParentEnds,
@@ -798,6 +811,8 @@ export const PC_LOAD_STORAGE_KEY = "ovis:pc-load";
 /** Settings → Appearance → Group agents by state and Within a state, kept in keys of their own for the same reason: an old tab's save drops a field it does not know. */
 export const AGENT_GROUPS_STORAGE_KEY = "ovis:agent-groups";
 export const AGENT_GROUP_SORT_STORAGE_KEY = "ovis:agent-group-sort";
+/** the Agents list header's sort (AgentSort), in a key of its own for the same reason */
+export const AGENT_SORT_STORAGE_KEY = "ovis:agent-sort";
 export const PHONE_TABS_STORAGE_KEY = "ovis:phone-tabs";
 export const WORKING_STYLE_STORAGE_KEY = "ovis:working-style";
 /** Settings → Voice input → Speech recognition, in a key of its own: an older tab's whole-record save would put it back on Auto. */
@@ -956,6 +971,7 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["pcLoad", PC_LOAD_STORAGE_KEY],
   ["agentGroups", AGENT_GROUPS_STORAGE_KEY],
   ["agentGroupSort", AGENT_GROUP_SORT_STORAGE_KEY],
+  ["agentSort", AGENT_SORT_STORAGE_KEY],
   ["fileFontSize", FILE_FONT_SIZE_STORAGE_KEY],
   ["composerArtifacts", COMPOSER_ARTIFACTS_STORAGE_KEY],
   ["expandThinking", EXPAND_THINKING_STORAGE_KEY],
@@ -1013,8 +1029,9 @@ export function loadSettings(): Settings {
     return read();
   };
   const voiceLanguage = readStorageJson(VOICE_LANGUAGE_STORAGE_KEY);
-  const { agentGroups, agentGroupSort, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists } = sanitizeSettings({
+  const { agentGroups, agentGroupSort, agentSort, phoneTabs, workingStyle, keyBarCustomStyle, voiceEngine, sidebarLists } = sanitizeSettings({
     agentGroups: readStorageJson(AGENT_GROUPS_STORAGE_KEY),
+    agentSort: readStorageJson(AGENT_SORT_STORAGE_KEY),
     sidebarLists: readStorageJson(SIDEBAR_LISTS_STORAGE_KEY),
     agentGroupSort: readStorageJson(AGENT_GROUP_SORT_STORAGE_KEY),
     phoneTabs: readStorageJson(PHONE_TABS_STORAGE_KEY),
@@ -1037,6 +1054,7 @@ export function loadSettings(): Settings {
     voiceLanguage: isDictationLanguage(voiceLanguage) ? voiceLanguage : merged.voiceLanguage,
     agentGroups: device(AGENT_GROUPS_STORAGE_KEY, merged.agentGroups, () => agentGroups),
     agentGroupSort: device(AGENT_GROUP_SORT_STORAGE_KEY, merged.agentGroupSort, () => agentGroupSort),
+    agentSort,
     sidebarLists,
     ...device(FILE_FONT_SIZE_STORAGE_KEY, { fileFontSize: merged.fileFontSize, fileFontBase: merged.fileFontBase }, readFileFont),
     composerArtifacts: readBool(COMPOSER_ARTIFACTS_STORAGE_KEY, merged.composerArtifacts),

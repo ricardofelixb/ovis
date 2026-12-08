@@ -487,3 +487,692 @@ it("lets a check asked for while that PC's check is under way settle with that o
   expect([checked.length, sweep.status.get(id)?.kind]).toEqual([1, "answered"]);
   sweep.stop();
 });
+
+it("sweeps immediately on visibilitychange back to visible once CHECK_GAP_MS has passed, unless deferred", async () => {
+  jest.useFakeTimers();
+  const listeners = new Set<() => void>();
+  const page = {
+    visibilityState: "visible",
+    addEventListener: (name: string, fn: () => void) => { if (name === "visibilitychange") listeners.add(fn); },
+    removeEventListener: (name: string, fn: () => void) => { if (name === "visibilitychange") listeners.delete(fn); },
+  };
+  Object.defineProperty(globalThis, "document", { configurable: true, value: page });
+  try {
+    const { store } = await savedPcs(1);
+    const { pending, checked, arrived, probe } = heldProbe();
+    let defer = false;
+    const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, deferOnVisible: () => defer });
+    const first = sweep.check();
+    await arrived(1);
+    pending[0]!.resolve({ kind: "answered", route: "relay", rttMs: 20 });
+    await first;
+    page.visibilityState = "hidden";
+    jest.advanceTimersByTime(90_000);
+    for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+    expect(checked).toHaveLength(1);
+    defer = true;
+    page.visibilityState = "visible";
+    for (const fn of listeners) fn();
+    for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+    expect(checked).toHaveLength(1);
+    defer = false;
+    for (const fn of listeners) fn();
+    await arrived(2);
+    pending[1]!.resolve({ kind: "offline", reason: "pc" });
+    expect(checked).toHaveLength(2);
+    sweep.stop();
+    expect(listeners.size).toBe(0);
+  } finally { Reflect.deleteProperty(globalThis, "document"); }
+});
+
+it("sweeps verified unpaired account targets, merges Ovis directory relay hints onto saved pairings, and hands back empty sweeps", async () => {
+  jest.useFakeTimers();
+  const { devices, store } = await savedPcs(1);
+  const pair = generateKeyPair();
+  const accountPc: ProbeTarget = { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay: "wss://relay-ap.ovis.sh", name: "Account PC" };
+  const forged: ProbeTarget = { server_id: "f".repeat(32), server_public_key: exportPublicKey(generateKeyPair().publicKey), relay: "wss://relay-ap.ovis.sh", name: "Forged" };
+  let extras: ProbeTarget[] = [];
+  const seenTargets: ProbeTarget[] = [];
+  const emptyStore: RelayDeviceStore = { ...store, list: async () => [] };
+  const probe = async (target: ProbeTarget): Promise<Found> => { seenTargets.push(target); return { kind: "answered", route: "relay", relay: target.relay, rttMs: 12 }; };
+
+  const emptySweep = createPcSweep(emptyStore, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras });
+  await emptySweep.check();
+  expect(seenTargets).toEqual([]);
+  extras = [accountPc, forged];
+  await emptySweep.check();
+  expect(seenTargets.map((target) => target.server_id)).toEqual([accountPc.server_id]);
+  emptySweep.stop();
+
+  seenTargets.length = 0;
+  localStorage.removeItem("ovis-pc-check-at");
+  localStorage.removeItem("ovis-pc-check-returned");
+  const savedDirectoryHint: ProbeTarget = { server_id: devices[0]!.server_id, server_public_key: devices[0]!.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Desk" };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => [savedDirectoryHint, accountPc] });
+  await sweep.check();
+  expect(seenTargets).toHaveLength(2);
+  expect(seenTargets[0]!.server_id).toBe(devices[0]!.server_id);
+  expect(seenTargets[0]!.relays).toEqual(["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]);
+  expect(seenTargets[1]!.server_id).toBe(accountPc.server_id);
+  sweep.stop();
+});
+
+it("never lets an ineligible or unauthenticated directory hint suppress fallback or override an authenticated relay list", async () => {
+  const { devices } = await savedPcs(2);
+  const regionalSaved: RelayDevice = { ...devices[0]!, relay: "wss://relay-ap.ovis.sh" };
+  const authedGlobal: RelayDevice = { ...devices[1]!, relay: "wss://relay.ovis.sh", relays: ["wss://relay.ovis.sh"] };
+  const store: RelayDeviceStore = {
+    list: async () => [regionalSaved, authedGlobal],
+    get: async (id) => [regionalSaved, authedGlobal].find((d) => d.server_id === id),
+    remove: async () => {},
+    update: async () => { throw new Error("sweep cannot change pairings"); },
+  };
+  const seenTargets: ProbeTarget[] = [];
+  const probe = async (target: ProbeTarget): Promise<Found> => { seenTargets.push(target); return { kind: "offline", reason: "pc" }; };
+  const extras: ProbeTarget[] = [
+    { server_id: regionalSaved.server_id, server_public_key: regionalSaved.server_public_key, relay: "wss://self-hosted.example", name: "SelfHostedDir" },
+    { server_id: authedGlobal.server_id, server_public_key: authedGlobal.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "RegionalDir" },
+  ];
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras });
+  await sweep.check();
+  expect(seenTargets).toHaveLength(2);
+  expect(seenTargets[0]!.relays).toBeUndefined();
+  expect(seenTargets[1]!.relays).toEqual(["wss://relay.ovis.sh"]);
+  sweep.stop();
+});
+
+it("drops queued directory probes and ignores late answers when the account signs out or switches", async () => {
+  const { store } = await savedPcs(0);
+  const directoryTargets: ProbeTarget[] = Array.from({ length: 8 }, (_, index) => {
+    const pair = generateKeyPair();
+    return { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay: "wss://relay-ap.ovis.sh", name: `PC ${index}` };
+  });
+  let owner: string | null = "acct-a";
+  let extras: ProbeTarget[] = [...directoryTargets];
+  const { pending, checked, arrived, probe } = heldProbe();
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => owner });
+  const swept = sweep.check();
+  await arrived(2);
+  // sign out while first 2 checks are pending: remaining 6 queued checks must never start, and late answers must be discarded
+  owner = null;
+  extras = [];
+  pending[0]!.resolve({ kind: "answered", route: "relay", rttMs: 10 });
+  pending[1]!.resolve({ kind: "offline", reason: "pc" });
+  await swept;
+  expect(checked).toHaveLength(2);
+  expect(sweep.status.size).toBe(0);
+  sweep.stop();
+});
+
+it("drops queued directory checkOne probes and ignores late answers after sign-out", async () => {
+  const { store } = await savedPcs(0);
+  const targets: ProbeTarget[] = Array.from({ length: 3 }, (_, index) => {
+    const pair = generateKeyPair();
+    return { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay: "wss://relay-ap.ovis.sh", name: `Launch ${index}` };
+  });
+  let owner: string | null = "acct-a";
+  let listed = new Set(targets.map((target) => target.server_id));
+  const { pending, checked, arrived, probe } = heldProbe();
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraOwner: () => owner });
+  const runs = targets.map((target) => sweep.checkOne(target.server_id, "back", target, { owner, stillListed: () => listed.has(target.server_id) }));
+  await arrived(2);
+  owner = null;
+  listed = new Set();
+  pending[0]!.resolve({ kind: "answered", route: "relay", rttMs: 12 });
+  pending[1]!.resolve({ kind: "offline", reason: "pc" });
+  await Promise.all(runs);
+  // third queued directory probe never started and none of the three entered status cache
+  expect(checked).toEqual([targets[0]!.server_id, targets[1]!.server_id]);
+  expect(sweep.status.size).toBe(0);
+  sweep.stop();
+});
+
+it("probes a verified joined directory PC when its local pairing is unfinished with matching key, but excludes identity mismatches", async () => {
+  const { devices } = await savedPcs(2);
+  const unfinishedMatch: RelayDevice = { ...devices[0]!, device_id: null };
+  const wrongKey = generateKeyPair();
+  const unfinishedMismatch: RelayDevice = { ...devices[1]!, device_id: null, server_public_key: exportPublicKey(wrongKey.publicKey) };
+  const store: RelayDeviceStore = {
+    list: async () => [unfinishedMatch, unfinishedMismatch],
+    get: async (id) => [unfinishedMatch, unfinishedMismatch].find((d) => d.server_id === id),
+    remove: async () => {},
+    update: async () => { throw new Error("sweep cannot change pairings"); },
+  };
+  const extras: ProbeTarget[] = [
+    { server_id: unfinishedMatch.server_id, server_public_key: unfinishedMatch.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Unfinished Match" },
+    { server_id: unfinishedMismatch.server_id, server_public_key: devices[1]!.server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Unfinished Mismatch" },
+  ];
+  const probed: string[] = [];
+  const probe = async (target: ProbeTarget): Promise<Found> => { probed.push(target.server_id); return { kind: "answered", route: "relay", relay: target.relay, rttMs: 9 }; };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+  await sweep.check();
+  expect(probed).toEqual([unfinishedMatch.server_id]);
+  expect(sweep.status.get(unfinishedMatch.server_id)?.kind).toBe("answered");
+  expect(sweep.status.has(unfinishedMismatch.server_id)).toBe(false);
+  sweep.stop();
+});
+
+it("discards a stale directory relay probe when the row's relay changes in flight and probes the replacement relay", async () => {
+  const { store } = await savedPcs(0);
+  const pair = generateKeyPair();
+  const server_id = deriveServerId(pair.publicKey);
+  const server_public_key = exportPublicKey(pair.publicKey);
+  const globalTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay.ovis.sh", name: "Moved Box" };
+  const seoulTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Moved Box" };
+  let extras: ProbeTarget[] = [globalTarget];
+  const probedRelays: string[] = [];
+  const pending: ReturnType<typeof Promise.withResolvers<Found>>[] = [];
+  const probe = async (target: ProbeTarget): Promise<Found> => {
+    probedRelays.push(target.relay);
+    const p = Promise.withResolvers<Found>();
+    pending.push(p);
+    return p.promise;
+  };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+  const swept = sweep.check();
+  for (let turn = 0; turn < 20 && pending.length < 1; turn += 1) await Promise.resolve();
+  expect(probedRelays).toEqual(["wss://relay.ovis.sh"]);
+
+  // Directory moves this PC from global to Seoul while the global probe is in flight
+  extras = [seoulTarget];
+  pending[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+  await swept;
+
+  // Global's offline answer must NOT be published; instead a replacement probe on Seoul starts automatically
+  for (let turn = 0; turn < 20 && pending.length < 2; turn += 1) await Promise.resolve();
+  expect(probedRelays).toEqual(["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]);
+  expect(sweep.status.get(server_id)?.kind).toBe("checking");
+  pending[1]!.resolve({ kind: "answered", route: "relay", relay: "wss://relay-ap.ovis.sh", rttMs: 11 });
+  for (let turn = 0; turn < 20 && sweep.status.get(server_id)?.kind !== "answered"; turn += 1) await Promise.resolve();
+  expect(sweep.status.get(server_id)).toEqual({ kind: "answered", route: "relay", relay: "wss://relay-ap.ovis.sh", rttMs: 11 });
+  sweep.stop();
+});
+
+it("never restores a completed answer from an older directory relay when the replacement relay probe is refused", async () => {
+  const { store } = await savedPcs(0);
+  const pair = generateKeyPair();
+  const server_id = deriveServerId(pair.publicKey);
+  const server_public_key = exportPublicKey(pair.publicKey);
+  const globalTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay.ovis.sh", name: "Moved Box" };
+  const seoulTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Moved Box" };
+  let extras: ProbeTarget[] = [globalTarget];
+  const probe = async (target: ProbeTarget): Promise<Found> =>
+    target.relay === "wss://relay.ovis.sh"
+      ? { kind: "answered", route: "relay", relay: target.relay, rttMs: 10 }
+      : { kind: "offline", reason: "refused", at: Date.now() };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+  await sweep.check();
+  expect(sweep.status.get(server_id)?.kind).toBe("answered");
+
+  // Directory moves the PC from global to Seoul; Seoul refuses the probe: global's old answer must NOT survive
+  extras = [seoulTarget];
+  await sweep.checkOne(server_id);
+  expect(sweep.status.has(server_id)).toBe(false);
+  sweep.stop();
+});
+
+it("keeps checkOne waiting across replacement relay probes even when joining a background sweep entry", async () => {
+  const { store } = await savedPcs(0);
+  const pair = generateKeyPair();
+  const server_id = deriveServerId(pair.publicKey);
+  const server_public_key = exportPublicKey(pair.publicKey);
+  const globalTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay.ovis.sh", name: "Moved Box" };
+  const seoulTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Moved Box" };
+  let extras: ProbeTarget[] = [globalTarget];
+  const probedRelays: string[] = [];
+  const pending: ReturnType<typeof Promise.withResolvers<Found>>[] = [];
+  const probe = async (target: ProbeTarget): Promise<Found> => {
+    probedRelays.push(target.relay);
+    const p = Promise.withResolvers<Found>();
+    pending.push(p);
+    return p.promise;
+  };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+  const swept = sweep.check();
+  for (let turn = 0; turn < 20 && pending.length < 1; turn += 1) await Promise.resolve();
+
+  // Launch calls checkOne while background sweep is probing global; checkOne joins that background entry
+  let checkOneDone = false;
+  const waited = sweep.checkOne(server_id, "back", globalTarget, {
+    owner: "acct-a",
+    stillListed: () => extras.some((t) => t.server_id === server_id && t.relay === globalTarget.relay),
+    replacement: () => extras.find((t) => t.server_id === server_id),
+  }).then(() => { checkOneDone = true; });
+
+  // Directory moves the PC to Seoul while the shared probe is in flight
+  extras = [seoulTarget];
+  pending[0]!.resolve({ kind: "answered", route: "relay", relay: "wss://relay.ovis.sh", rttMs: 12 });
+  await swept;
+  for (let turn = 0; turn < 20 && pending.length < 2; turn += 1) await Promise.resolve();
+
+  // Background sweep ticket settled, but checkOne MUST STILL wait until Seoul's replacement probe finishes!
+  expect(probedRelays).toEqual(["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]);
+  expect(checkOneDone).toBe(false);
+  expect(sweep.status.get(server_id)?.kind).toBe("checking");
+
+  pending[1]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+  await waited;
+  expect(checkOneDone).toBe(true);
+  expect(sweep.status.get(server_id)).toMatchObject({ kind: "offline", reason: "pc" });
+  sweep.stop();
+});
+
+it("immediately prunes completed statuses when a directory relay moves during cooldown or a saved pairing gains a new relay hint", async () => {
+  const { store, devices } = await savedPcs(1);
+  const saved = devices[0]!;
+  const dirPair = generateKeyPair();
+  const dirId = deriveServerId(dirPair.publicKey);
+  const dirKey = exportPublicKey(dirPair.publicKey);
+  const dirGlobal: ProbeTarget = { server_id: dirId, server_public_key: dirKey, relay: "wss://relay.ovis.sh", name: "Dir Box" };
+  const dirSeoul: ProbeTarget = { server_id: dirId, server_public_key: dirKey, relay: "wss://relay-ap.ovis.sh", name: "Dir Box" };
+  let extras: ProbeTarget[] = [dirGlobal];
+  let nextSavedResult: Found = { kind: "offline", reason: "pc", at: Date.now() };
+  const probe = async (target: ProbeTarget): Promise<Found> =>
+    target.server_id === saved.server_id ? nextSavedResult : { kind: "offline", reason: "pc", at: Date.now() };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+  await sweep.check();
+  expect(sweep.status.get(dirId)).toMatchObject({ kind: "offline", reason: "pc" });
+  expect(sweep.status.get(saved.server_id)).toMatchObject({ kind: "offline", reason: "pc" });
+
+  // During the cooldown (no new sweep starts):
+  // 1. Directory PC moves relays -> old offline result disappears immediately from sweep.status
+  // 2. Saved pairing gains a regional relay hint -> old global-only offline result disappears immediately
+  extras = [
+    dirSeoul,
+    { server_id: saved.server_id, server_public_key: saved.server_public_key, relay: "wss://relay-ap.ovis.sh", name: saved.name },
+  ];
+  await sweep.checkIfDue();
+  expect(sweep.status.has(dirId)).toBe(false);
+  expect(sweep.status.has(saved.server_id)).toBe(false);
+
+  // 3. When the saved pairing's hinted check gets a refusal, the old global-only offline result must NOT be restored
+  nextSavedResult = { kind: "offline", reason: "refused", at: Date.now() };
+  await sweep.checkOne(saved.server_id);
+  expect(sweep.status.has(saved.server_id)).toBe(false);
+  sweep.stop();
+});
+
+it("keeps a launch checkOne waiting when a competing sweep supersedes its running probe with a same-owner replacement relay", async () => {
+  const { store } = await savedPcs(0);
+  const pair = generateKeyPair();
+  const server_id = deriveServerId(pair.publicKey);
+  const server_public_key = exportPublicKey(pair.publicKey);
+  const globalTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay.ovis.sh", name: "Moved Box" };
+  const seoulTarget: ProbeTarget = { server_id, server_public_key, relay: "wss://relay-ap.ovis.sh", name: "Moved Box" };
+  let extras: ProbeTarget[] = [globalTarget];
+  const probedRelays: string[] = [];
+  const pending: ReturnType<typeof Promise.withResolvers<Found>>[] = [];
+  const probe = async (target: ProbeTarget): Promise<Found> => {
+    probedRelays.push(target.relay);
+    const p = Promise.withResolvers<Found>();
+    pending.push(p);
+    return p.promise;
+  };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+
+  // 1. Launch starts checkOne on global
+  let launchDone = false;
+  const launchWait = sweep.checkOne(server_id, "back", globalTarget, {
+    owner: "acct-a",
+    stillListed: () => extras.some((t) => t.server_id === server_id && t.relay === globalTarget.relay),
+    replacement: () => extras.find((t) => t.server_id === server_id),
+  }).then(() => { launchDone = true; });
+  for (let turn = 0; turn < 20 && pending.length < 1; turn += 1) await Promise.resolve();
+  expect(probedRelays).toEqual(["wss://relay.ovis.sh"]);
+
+  // 2. Directory moves the PC to Seoul and a competing background sweep enqueues the Seoul replacement BEFORE global finishes
+  extras = [seoulTarget];
+  const competingSweep = sweep.check();
+  for (let turn = 0; turn < 20 && pending.length < 2; turn += 1) await Promise.resolve();
+  expect(probedRelays).toEqual(["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]);
+
+  // 3. Old global probe finishes (latest !== next mismatch branch): launch MUST STILL wait for Seoul's replacement!
+  pending[0]!.resolve({ kind: "answered", route: "relay", relay: "wss://relay.ovis.sh", rttMs: 9 });
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  expect(launchDone).toBe(false);
+  expect(sweep.status.get(server_id)?.kind).toBe("checking");
+
+  // 4. Once Seoul finishes offline, launch wakes up and sees the replacement's offline status
+  pending[1]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+  await Promise.all([launchWait, competingSweep]);
+  expect(launchDone).toBe(true);
+  expect(sweep.status.get(server_id)).toMatchObject({ kind: "offline", reason: "pc" });
+  sweep.stop();
+});
+
+it("reads extraTargets only once per sweep.status prune pass across multiple completed origins", async () => {
+  const { store } = await savedPcs(0);
+  const targets = Array.from({ length: 6 }, (_, i) => {
+    const pair = generateKeyPair();
+    return { server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay: "wss://relay-ap.ovis.sh", name: `Box ${i}` };
+  });
+  let targetReads = 0;
+  const sweep = createPcSweep(
+    store,
+    { active: () => true, redraw() {} },
+    {
+      probe: async (target) => ({ kind: "answered", route: "relay", relay: target.relay, rttMs: 5 }),
+      extraTargets: () => { targetReads += 1; return targets; },
+      extraOwner: () => "acct-a",
+    },
+  );
+  await sweep.check();
+  targetReads = 0;
+  expect(sweep.status.size).toBe(6);
+  expect(targetReads).toBe(1);
+  sweep.stop();
+});
+
+it("chains a saved-pairing replacement probe when a new regional directory hint arrives while a negative probe is in flight", async () => {
+  const { store, devices } = await savedPcs(1);
+  const saved = devices[0]!;
+  let extras: ProbeTarget[] = [];
+  const seenRelays: (readonly string[] | undefined)[] = [];
+  const pending: ReturnType<typeof Promise.withResolvers<Found>>[] = [];
+  const probe = async (target: ProbeTarget): Promise<Found> => {
+    seenRelays.push(target.relays);
+    const p = Promise.withResolvers<Found>();
+    pending.push(p);
+    return p.promise;
+  };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+
+  // 1. checkOne starts probing saved pairing on global relay alone (no directory hint yet)
+  let checkDone = false;
+  const checking = sweep.checkOne(saved.server_id, "front", saved).then(() => { checkDone = true; });
+  for (let turn = 0; turn < 20 && pending.length < 1; turn += 1) await Promise.resolve();
+  expect(seenRelays).toEqual([undefined]);
+
+  // 2. Directory loads a Seoul relay hint while the global-only probe is running
+  extras = [{ server_id: saved.server_id, server_public_key: saved.server_public_key, relay: "wss://relay-ap.ovis.sh", name: saved.name }];
+
+  // 3. Global-only probe finishes offline: sweep MUST enqueue a replacement probe with Seoul and keep checkOne waiting
+  pending[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+  for (let turn = 0; turn < 20 && pending.length < 2; turn += 1) await Promise.resolve();
+  expect(seenRelays).toEqual([undefined, ["wss://relay.ovis.sh", "wss://relay-ap.ovis.sh"]]);
+  expect(checkDone).toBe(false);
+  expect(sweep.status.get(saved.server_id)?.kind).toBe("checking");
+
+  // 4. Replacement probe answers on Seoul: checkOne resolves with answered status!
+  pending[1]!.resolve({ kind: "answered", route: "relay", relay: "wss://relay-ap.ovis.sh", rttMs: 14 });
+  await checking;
+  expect(checkDone).toBe(true);
+  expect(sweep.status.get(saved.server_id)).toEqual({ kind: "answered", route: "relay", relay: "wss://relay-ap.ovis.sh", rttMs: 14 });
+  sweep.stop();
+});
+
+it("retains a conclusive saved-pairing offline/pc result when a regional hint is withdrawn mid-flight, and clears saved status on forget", async () => {
+  const { store, devices } = await savedPcs(1);
+  const saved = devices[0]!;
+  let extras: ProbeTarget[] = [{ server_id: saved.server_id, server_public_key: saved.server_public_key, relay: "wss://relay-ap.ovis.sh", name: saved.name }];
+  const pending: ReturnType<typeof Promise.withResolvers<Found>>[] = [];
+  const probe = async (): Promise<Found> => {
+    const p = Promise.withResolvers<Found>();
+    pending.push(p);
+    return p.promise;
+  };
+  const sweep = createPcSweep(store, { active: () => true, redraw() {} }, { probe, extraTargets: () => extras, extraOwner: () => "acct-a" });
+
+  // 1. Saved probe starts covering [global, seoul]; Seoul hint is withdrawn while the probe runs
+  const checking = sweep.checkOne(saved.server_id, "front", saved);
+  for (let turn = 0; turn < 20 && pending.length < 1; turn += 1) await Promise.resolve();
+  extras = [];
+
+  // 2. Probe finishes offline/pc (every relay including global was silent): conclusive offline result MUST survive pruning!
+  pending[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+  await checking;
+  expect(sweep.status.get(saved.server_id)).toMatchObject({ kind: "offline", reason: "pc" });
+
+  // 3. Forgetting the saved pairing immediately clears the old saved status so a directory row won't inherit it
+  sweep.forget(saved.server_id);
+  expect(sweep.status.has(saved.server_id)).toBe(false);
+  sweep.stop();
+});
+
+it.each(["sweep list", "single pairing read"])("does not replace a newer Check again result after the old %s resolves", async (source) => {
+  const signing = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const pair = generateKeyPair();
+  const old: RelayDevice = {
+    server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey),
+    relay: "wss://old.example", device_id: "old", private_key: signing.privateKey, public_spki: "fixture", label: "Test",
+  };
+  const next = { ...old, relay: "wss://new.example", device_id: "new" };
+  const requested = Promise.withResolvers<void>();
+  const oldRead = Promise.withResolvers<RelayDevice>();
+  const store: RelayDeviceStore = {
+    get: () => { requested.resolve(); return oldRead.promise; },
+    list: () => { requested.resolve(); return oldRead.promise.then((device) => [device]); },
+    remove: async () => {},
+    update: async () => { throw new Error("probe cannot replace a pairing"); },
+  };
+  const sweep = createPcSweep(store, { active: () => true, redraw: () => {} }, {
+    probe: async (device) => device.relay === next.relay
+      ? { kind: "answered", route: "relay", relay: device.relay, rttMs: 1 }
+      : { kind: "offline", reason: "pc" },
+  });
+  const pending = source === "sweep list" ? sweep.check() : sweep.checkOne(old.server_id);
+  await requested.promise;
+  await sweep.checkOne(next.server_id, "front", next);
+  expect(sweep.status.get(next.server_id)?.kind).toBe("answered");
+  oldRead.resolve(old);
+  await pending;
+  expect(sweep.status.get(next.server_id)?.kind).toBe("answered");
+});
+
+it("probes a Check again's new route when an older sweep's list read lands first", async () => {
+  const signing = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const pair = generateKeyPair();
+  const old: RelayDevice = {
+    server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey),
+    relay: "wss://old.example", device_id: "old", private_key: signing.privateKey, public_spki: "fixture", label: "Test",
+  };
+  const next = { ...old, relay: "wss://new.example", device_id: "new" };
+  const listAsked = Promise.withResolvers<void>(), listed = Promise.withResolvers<RelayDevice[]>();
+  const getAsked = Promise.withResolvers<void>(), got = Promise.withResolvers<RelayDevice>();
+  const store: RelayDeviceStore = {
+    list: () => { listAsked.resolve(); return listed.promise; },
+    get: () => { getAsked.resolve(); return got.promise; },
+    remove: async () => {},
+    update: async () => { throw new Error("probe cannot replace a pairing"); },
+  };
+  const probed: string[] = [];
+  const sweep = createPcSweep(store, { active: () => true, redraw: () => {} }, {
+    probe: async (device) => {
+      probed.push(device.relay);
+      return device.relay === next.relay ? { kind: "answered", route: "relay", relay: device.relay, rttMs: 1 } : { kind: "offline", reason: "pc" };
+    },
+  });
+  // the sweep reads the old pairing; the PC is paired again on a new relay and Check again reads that one
+  const sweeping = sweep.check();
+  await listAsked.promise;
+  const again = sweep.checkOne(old.server_id);
+  await getAsked.promise;
+  listed.resolve([old]);
+  got.resolve(next);
+  await Promise.all([sweeping, again]);
+  expect(probed).toContain(next.relay);
+  expect(sweep.status.get(old.server_id)?.kind).toBe("answered");
+});
+
+it("lets a launch whose queued check a newer ask replaced end with that ask's check", async () => {
+  const target = (relay: string, pair = generateKeyPair()): ProbeTarget =>
+    ({ server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay });
+  const pair = generateKeyPair();
+  const oldRoute = target("wss://old.example", pair), newRoute = target("wss://new.example", pair);
+  const busy = [target("wss://busy.example"), target("wss://busy.example")];
+  const workersFree = Promise.withResolvers<void>();
+  const getAsked = Promise.withResolvers<void>(), got = Promise.withResolvers<RelayDevice | undefined>();
+  const store: RelayDeviceStore = {
+    list: async () => [],
+    get: () => { getAsked.resolve(); return got.promise; },
+    remove: async () => {},
+    update: async () => { throw new Error("probe cannot replace a pairing"); },
+  };
+  let moved = false;
+  const sweep = createPcSweep(store, { active: () => true, redraw: () => {} }, {
+    extraOwner: () => "account", extraTargets: () => [moved ? newRoute : oldRoute],
+    probe: async (device) => {
+      if (device.relay === "wss://busy.example") { await workersFree.promise; return { kind: "offline", reason: "pc" }; }
+      return device.relay === newRoute.relay ? { kind: "answered", route: "relay", relay: device.relay, rttMs: 1 } : { kind: "offline", reason: "pc" };
+    },
+  });
+  // both workers are busy, so the launch's check of the old route waits in the queue
+  const others = busy.map((pc) => sweep.checkOne(pc.server_id, "back", pc, { owner: "account" }));
+  const launch = sweep.checkOne(oldRoute.server_id, "back", oldRoute, { owner: "account", stillListed: () => !moved });
+  // the PC moves: a Check again by its id drops the stale queued check and reads the pairing; meanwhile the account's
+  // new route is asked for
+  moved = true;
+  const again = sweep.checkOne(oldRoute.server_id);
+  await getAsked.promise;
+  const replacement = sweep.checkOne(newRoute.server_id, "back", newRoute, { owner: "account" });
+  const seen = launch.then(() => sweep.status.get(oldRoute.server_id)?.kind);
+  got.resolve(undefined);
+  workersFree.resolve();
+  await Promise.all([...others, launch, again, replacement]);
+  expect(await seen).toBe("answered");
+});
+
+it("probes a Check again's new pairing though an older sweep's check of the old one queued a relay-hint follow-up meanwhile", async () => {
+  const signing = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const pair = generateKeyPair();
+  const old: RelayDevice = {
+    server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey),
+    relay: "wss://relay.ovis.sh", device_id: "old", private_key: signing.privateKey, public_spki: "fixture", label: "Test",
+  };
+  const next = { ...old, relay: "wss://self.example", device_id: "new" };
+  const listAsked = Promise.withResolvers<void>(), listed = Promise.withResolvers<RelayDevice[]>();
+  const getAsked = Promise.withResolvers<void>(), got = Promise.withResolvers<RelayDevice>();
+  const store: RelayDeviceStore = {
+    list: () => { listAsked.resolve(); return listed.promise; },
+    get: () => { getAsked.resolve(); return got.promise; },
+    remove: async () => {},
+    update: async () => { throw new Error("probe cannot replace a pairing"); },
+  };
+  let extras: ProbeTarget[] = [];
+  const probed: string[] = [];
+  // the old pairing's checks wait for the test; the new pairing's relay answers
+  const held: ReturnType<typeof Promise.withResolvers<Found>>[] = [];
+  const heldArrived = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const sweep = createPcSweep(store, { active: () => true, redraw: () => {} }, {
+    extraTargets: () => extras, extraOwner: () => "account",
+    probe: async (device) => {
+      probed.push(device.relay);
+      if (device.relay === next.relay) return { kind: "answered", route: "relay", relay: device.relay, rttMs: 1 };
+      const answer = Promise.withResolvers<Found>();
+      heldArrived[held.length]?.resolve();
+      held.push(answer);
+      return answer.promise;
+    },
+  });
+  const sweeping = sweep.check();
+  await listAsked.promise;
+  const again = sweep.checkOne(old.server_id);
+  await getAsked.promise;
+  listed.resolve([old]);
+  await heldArrived[0]!.promise;
+  // a regional hint arrives while the old pairing's check runs: its follow-up checks that same old pairing again
+  extras = [{ server_id: old.server_id, server_public_key: old.server_public_key, relay: "wss://relay-ap.ovis.sh" }];
+  held[0]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+  await heldArrived[1]!.promise;
+  got.resolve(next);
+  held[1]!.resolve({ kind: "offline", reason: "pc", at: Date.now() });
+  await Promise.all([sweeping, again]);
+  expect(probed).toContain(next.relay);
+  expect(sweep.status.get(old.server_id)?.kind).toBe("answered");
+});
+
+it("lets a launch follow its PC's replacements across a second Check again that displaced the first one's", async () => {
+  const target = (relay: string, pair = generateKeyPair()): ProbeTarget =>
+    ({ server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay });
+  const pair = generateKeyPair();
+  const [a, b, c] = ["wss://a.example", "wss://b.example", "wss://c.example"].map((relay) => target(relay, pair)) as [ProbeTarget, ProbeTarget, ProbeTarget];
+  const busy = [target("wss://busy.example"), target("wss://busy.example")];
+  const workersFree = Promise.withResolvers<void>();
+  const gets = [Promise.withResolvers<RelayDevice | undefined>(), Promise.withResolvers<RelayDevice | undefined>()];
+  const getsAsked = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let reads = 0;
+  const store: RelayDeviceStore = {
+    list: async () => [],
+    get: () => { const read = reads++; getsAsked[read]!.resolve(); return gets[read]!.promise; },
+    remove: async () => {},
+    update: async () => { throw new Error("probe cannot replace a pairing"); },
+  };
+  let route = a;
+  const sweep = createPcSweep(store, { active: () => true, redraw: () => {} }, {
+    extraOwner: () => "account", extraTargets: () => [route],
+    probe: async (device) => {
+      if (device.relay === "wss://busy.example") { await workersFree.promise; return { kind: "offline", reason: "pc" }; }
+      return device.relay === c.relay ? { kind: "answered", route: "relay", relay: device.relay, rttMs: 1 } : { kind: "offline", reason: "pc" };
+    },
+  });
+  // both workers are busy, so every check of the PC waits in the queue
+  const others = busy.map((pc) => sweep.checkOne(pc.server_id, "back", pc, { owner: "account" }));
+  const launch = sweep.checkOne(a.server_id, "back", a, { owner: "account", stillListed: () => route === a });
+  // it moves to b: Check again X drops the launch's check and reads the pairing, and b's check is queued meanwhile
+  route = b;
+  const first = sweep.checkOne(a.server_id);
+  await getsAsked[0]!.promise;
+  const toB = sweep.checkOne(b.server_id, "back", b, { owner: "account", stillListed: () => route === b });
+  // it moves to c: Check again Y drops b's check and reads the pairing
+  route = c;
+  const second = sweep.checkOne(a.server_id);
+  await getsAsked[1]!.promise;
+  const seen = launch.then(() => sweep.status.get(a.server_id)?.kind);
+  gets[0]!.resolve(undefined);
+  gets[1]!.resolve(undefined);
+  workersFree.resolve();
+  await Promise.all([...others, launch, first, toB, second]);
+  expect(await seen).toBe("answered");
+});
+
+it("lets a launch follow its PC's newest check when a Check again gives up its own stale route", async () => {
+  const target = (relay: string, pair = generateKeyPair()): ProbeTarget =>
+    ({ server_id: deriveServerId(pair.publicKey), server_public_key: exportPublicKey(pair.publicKey), relay });
+  const pair = generateKeyPair();
+  const [a, b, c, d] = ["wss://a.example", "wss://b.example", "wss://c.example", "wss://d.example"].map((relay) => target(relay, pair)) as [ProbeTarget, ProbeTarget, ProbeTarget, ProbeTarget];
+  const busy = [target("wss://busy.example"), target("wss://busy.example")];
+  const workersFree = Promise.withResolvers<void>();
+  const dAnswer = Promise.withResolvers<Found>();
+  const listAsked = Promise.withResolvers<void>(), listed = Promise.withResolvers<RelayDevice[]>();
+  const gets = [Promise.withResolvers<RelayDevice | undefined>(), Promise.withResolvers<RelayDevice | undefined>()];
+  const getsAsked = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let reads = 0;
+  const store: RelayDeviceStore = {
+    list: () => { listAsked.resolve(); return listed.promise; },
+    get: () => { const read = reads++; getsAsked[read]!.resolve(); return gets[read]!.promise; },
+    remove: async () => {},
+    update: async () => { throw new Error("probe cannot replace a pairing"); },
+  };
+  let route = a;
+  const sweep = createPcSweep(store, { active: () => true, redraw: () => {} }, {
+    extraOwner: () => "account", extraTargets: () => [route],
+    probe: async (device) => {
+      if (device.relay === "wss://busy.example") { await workersFree.promise; return { kind: "offline", reason: "pc" }; }
+      // the PC's current route answers once the test says so
+      return device.relay === d.relay ? dAnswer.promise : { kind: "offline", reason: "pc" };
+    },
+  });
+  const others = busy.map((pc) => sweep.checkOne(pc.server_id, "back", pc, { owner: "account" }));
+  const launch = sweep.checkOne(a.server_id, "back", a, { owner: "account", stillListed: () => route === a });
+  // moved to b: Check again X drops the launch's check and reads the pairing; b's check is queued meanwhile
+  route = b;
+  const first = sweep.checkOne(a.server_id);
+  await getsAsked[0]!.promise;
+  const toB = sweep.checkOne(b.server_id, "back", b, { owner: "account", stillListed: () => route === b });
+  // a sweep starts reading the pairings; moved to c: Check again Y drops b's check and reads the pairing for c
+  const sweeping = sweep.check();
+  await listAsked.promise;
+  route = c;
+  const second = sweep.checkOne(a.server_id);
+  await getsAsked[1]!.promise;
+  const seen = launch.then(() => sweep.status.get(a.server_id)?.kind);
+  // X gives way to b's check; moved to d, the sweep queues d's check; Y's c is no longer the account's route
+  gets[0]!.resolve(undefined);
+  route = d;
+  listed.resolve([]);
+  gets[1]!.resolve(undefined);
+  workersFree.resolve();
+  dAnswer.resolve({ kind: "answered", route: "relay", relay: d.relay, rttMs: 1 });
+  await Promise.all([...others, launch, first, toB, second, sweeping]);
+  expect(await seen).toBe("answered");
+});

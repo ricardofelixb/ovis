@@ -640,17 +640,22 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
 
   it("asks a TUI PC which unmarked rows are repositories, and a core PC not at all", async () => {
     const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: string | URL | Request) => {
-      requested.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-      return Response.json({ error: "not_found" }, { status: 404 });
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      requested.push(url);
+      const notCheckout = { status: 404, code: "not_git_worktree", message: "not a git worktree" };
+      return url.startsWith("/api/worktree/inventory?")
+        ? Response.json({ entries: new URL(url, "http://pc").searchParams.getAll("workspace_id").map((id) => ({ workspace_id: id, error: notCheckout })) })
+        : Response.json({ error: "not_found" }, { status: 404 });
     }, { preconnect: globalThis.fetch.preconnect }));
+    const asked = () => requested.filter((url) => /^\/api\/worktree\/(list|inventory)\?/.test(url));
     try {
       await draw(roster([workspace("a"), workspace("b")]), TUI, true);
-      expect(requested.filter((url) => url.includes("/api/worktree/list?")).sort()).toEqual(["/api/worktree/list?workspace_id=a", "/api/worktree/list?workspace_id=b"]);
+      expect(asked()).toEqual(["/api/worktree/inventory?workspace_id=a&workspace_id=b"]);
       await page.render(null);
 
       requested = [];
       await draw(roster([workspace("a"), workspace("b")]), APP_CORE, true);
-      expect(requested.filter((url) => url.includes("/api/worktree/list?"))).toEqual([]);
+      expect(asked()).toEqual([]);
     } finally {
       fetch.mockRestore();
     }
@@ -719,5 +724,31 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
       jest.useRealTimers();
       fetch.mockRestore();
     }
+  });
+
+  it("offers Sort workspaces by name in a PC's menu, the head of its workspaces, where Ovis arranges them and the device drives", async () => {
+    const activity = { seqs: () => new Map<string, number>(), status: () => undefined };
+    const sorted: string[] = [];
+    const pcMenu = async (offer: LayoutOffer, given: { watching?: boolean; sort?: AppActions["sortWorkspacesByName"]; workspaces?: number } = {}): Promise<(string | null)[]> => {
+      const shown = roster([workspace("a"), workspace("b")].slice(0, given.workspaces ?? 2));
+      const pc = (id: string, name: string) => ({ id, kind: id === "local" ? "local" : "ssh", name, enabled: true, state: "connected", snapshot: shown, error: null, action_required: null, remote_ovis: null }) as unknown as Machine;
+      const sorting = new Proxy({ sortWorkspacesByName: given.sort === undefined ? (machineId: string) => { sorted.push(machineId); } : given.sort }, { get: (own, key) => key in own ? own[key as keyof typeof own] : () => {} }) as unknown as AppActions;
+      await page.render(null);
+      await page.render(createElement(SettingsProvider, null, createElement(ReorderContext.Provider, { value: new ReorderCoordinator() },
+        createElement(MachineSidebar, {
+          machines: [pc("local", "Desk"), pc("far", "Far")], selectedMachineId: "local", selectedPaneId: null, activity, actions: sorting, watching: given.watching,
+          appLayout: () => offer, onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+        }))));
+      await act(async () => { page.one<HTMLButtonElement>('[aria-label="PC Far"] .machine-menu-reader').click(); });
+      return menuButtons().map((item) => item.getAttribute("data-item"));
+    };
+    expect(await pcMenu(TUI)).toContain("sort-workspaces");
+    await pressMenu("sort-workspaces");
+    expect(sorted).toEqual(["far"]);
+    expect(await pcMenu(OVIS_CORE)).toContain("sort-workspaces");
+    expect(await pcMenu(APP_CORE)).not.toContain("sort-workspaces");
+    expect(await pcMenu(TUI, { watching: true })).not.toContain("sort-workspaces");
+    expect(await pcMenu(TUI, { sort: null })).not.toContain("sort-workspaces");
+    expect(await pcMenu(TUI, { workspaces: 1 })).not.toContain("sort-workspaces");
   });
 });

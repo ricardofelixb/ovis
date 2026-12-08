@@ -64,14 +64,18 @@ on those mutations covers every possible read point without interleaving an invi
 through every delivery and timer. The 80-action circuit breaker throws, never counts a cut-off
 subtree as verified. A reported witness is deterministic, not necessarily shortest.
 
-This is not a proof about arbitrary clocks, both spellings of rest in the same execution,
+This is not a proof about the lifecycle subscription starting after a snapshot was read (the explorer starts it
+first; `server/collector.test.ts` covers that re-read), arbitrary clocks, both spellings of rest in the same execution,
 arbitrary sleep lengths, split registration/ACK, unbounded delays/faults, a failed snapshot,
 focus, move, exit, tracking, restarting herdr, connection loss on the lifecycle channel, or
 the downstream push policy. No assumption that a pending event arrives before replay settle.
 
 ## Measured runs
 
-Fork runs used Bun 1.4.5, one process per run, with the collector forwarding the destination workspace ID on pane moves. Moves are outside the explored schedules.
+The merged collector was checked with Bun 1.4.5, one process per run. It forwards the destination
+workspace ID on pane moves, which are outside the explored schedules. The lifecycle subscription's
+first-start reconcile also leaves these schedules unchanged: the explorer starts that subscription
+before its first snapshot is answered.
 Bounds below are **initial panes / max status changes / max open-or-close / max status
 loss-or-refusal / max backstop fires**. Rest is `idle` except `backstop` (`done`).
 Executions count distinct terminal schedules, not distinct internal states; the excluded
@@ -81,15 +85,15 @@ elapsed search time and exclude the slot wait and process startup.
 
 | Run | Bound | Executions | Excluded | Depth | Seconds | Verdict |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| tiny | 1/1/0/0/0 | 9 | 0 | 6 | 0.008 | holds |
-| growth | 1/2/1/1/0 | 5,071,366 | 0 | 20 | 413.025 | holds |
-| shrink | 2/2/1/1/0 | 2,205,698 | 0 | 20 | 188.890 | holds |
-| backstop | 1/3/0/1/1 | 188,717 | 0 | 16 | 14.268 | holds |
-| repeated-loss | 2/2/0/2/0 | 23,062 | 0 | 16 | 2.082 | holds |
-| broken-col-1 | 1/1/0/0/0 | 1 | 0 | 5 | 0.004 | COL-1: swallowed event |
-| broken-col-2 | 1/2/0/0/0 | 14 | 0 | 8 | 0.009 | COL-2: replay of revision 1 after event 2 |
+| tiny | 1/1/0/0/0 | 9 | 0 | 6 | 0.009 | holds |
+| growth | 1/2/1/1/0 | 5,071,366 | 0 | 20 | 371.217 | holds |
+| shrink | 2/2/1/1/0 | 2,205,698 | 0 | 20 | 163.649 | holds |
+| backstop | 1/3/0/1/1 | 188,717 | 0 | 16 | 12.952 | holds |
+| repeated-loss | 2/2/0/2/0 | 23,062 | 0 | 16 | 1.792 | holds |
+| broken-col-1 | 1/1/0/0/0 | 1 | 0 | 5 | 0.003 | COL-1: swallowed event |
+| broken-col-2 | 1/2/0/0/0 | 14 | 0 | 8 | 0.004 | COL-2: replay of revision 1 after event 2 |
 | broken-col-3 | 2/1/0/0/0 | 1 | 0 | 1 | 0.002 | COL-3: multi-pane set never subscribed |
-| broken-col-4 | 1/1/0/0/0 | 6 | 0 | 5 | 0.005 | COL-4: gap finish only baselined |
+| broken-col-4 | 1/1/0/0/0 | 6 | 0 | 5 | 0.003 | COL-4: gap finish only baselined |
 | broken-col-5 | 1/1/0/1/0 | 1 | 0 | 7 | 0.003 | COL-5: no post-loss resync |
 
 ## Recheck or diagnose a break

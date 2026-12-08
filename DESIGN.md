@@ -1049,8 +1049,16 @@ Component-level implementation details live in `src/components/` and Git history
 
 - Search lives in the command palette; the roster keeps only a label filter that narrows the lists in place by
   the rows' words and holds no state, approved by the maintainer in #1043 against a palette-only design.
+- Cmd/Ctrl-click and Shift-click pick Agents list rows (`.agent-item.is-picked`, the accent tint) to close together, as
+  Finder and the Codex app's thread list pick (#5545). The pick draws no bar of its own: a right-click on a picked row
+  puts Close N agents first in that row's own menu, and a row outside the pick keeps its menu.
 - Longest wait, the default order within a state, puts the oldest `state_change_seq` first, as herdr's agent
   view does (#2015).
+- The Agents list's head ends in a sort button (`.agent-sort-toggle`) that opens Settings → Agents order's choices
+  plus Name and a direction for Name and Activity, as the Codex and Claude apps sort their thread lists (#5544). A
+  choice applies at once, though the pointer and focus that chose it hold the list's rows in place otherwise. A
+  workspace order by name is written to herdr once (Sort workspaces by name), never kept as a view of its own, so
+  herdr's own sidebar shows the same order.
 - Panes a launcher tags `role=background` stand under a folded Background agents heading at the list's end,
   as the Codex app keeps background and subagent work in a box at the bottom of its sidebar (#1369); an
   untagged pane stays where it is, and Background workspaces apart does the same for workspaces (#770).
@@ -1062,9 +1070,45 @@ Component-level implementation details live in `src/components/` and Git history
   Ready and Background, and Korean 작업 중 and 준비됨 (owner, 2026-12-04, over 실행, 대기 and 쉬는 중).
 - On a phone, Add PC's sidebar lists every PC of the account, so a phone is never sent to a list of PCs to pick
   from (owner, 2026-12-03, as the Codex app and T3 Code keep every project in the sidebar).
+- A reachable account PC not linked to this PC shows **On** in its status and one **Add to this PC** button
+  beneath its name. **On** requires an answer or live session; a directory heartbeat alone says **Seen recently**.
+  Lists, the sidebar tree, and the PC failure page use **Off** for the same finding. A held, unpaired PC says **New PC**
+  before a successful check can label it On; Add is not offered while held. Pairing and route details are separate.
+  A list on a page that holds no session to a PC words only what its check found; it does not inherit another page’s failed open.
+  Only rows whose word is **Off** go under **n PCs off**. A failed PC stays visible with its reason and Check again.
+  A PC away for a reason other than being off (unreachable, refused, or unresponsive) has a failed dot,
+  not the muted off dot; the quiet relay row keeps the actionable reason in its tooltip and accessible status.
+  On a server-managed relay PC that is off, unreachable, refused or unresponsive, **Check again** asks the server to retry its connection.
+  A session that is only trying again never hides a check that found no PC: such a tree reads **Off** with its reason and
+  **Check again** on every page that checks it, and the hosted page checks a PC at once when its tree's live session drops.
+  The tree stays open meanwhile, so a PC that only restarted comes back on it by itself; a PC no tree is open for goes to
+  its link row. (Disconnected stays the word of a session that ended, unless a check found no PC.)
+  A press keeps the row's failure until the new open answers, so it never flashes **On** from the check alone.
+  A disconnected session says **Disconnected**, not Off: losing a session does not establish that the PC is off. My PCs distinguishes
+  same-named PCs by their short relay IDs only when the IDs are known and different.
+  One button word re-checks a PC that is off or could not be reached, on every surface: **Check again** (the PC's own failure page
+  too; **Try again** stays for actions that are not a PC's reach). Settings → PCs & devices words a PC's state as every list does,
+  its runtime and version on a muted line of its own under it. The header's PC switch lists every PC the sidebar does, its link
+  rows included (a pick opens that PC's page), with the same word, Check again and the same relay-ID tails for same-named PCs.
 - Each visible PC after the first, and the folded **n PCs off** row, opens with a `--border` hairline that takes
   no space of its own, so a PC's row reads as the head of its workspaces: a folded PC still meets the next with no
   gap, and an open PC's workspaces end with a `--space-2` gap (issue 2617, #5345).
+- Another PC the hosted app opens as a tree that sends no roster in time is closed like one that did not open: its
+  tries wait 10, 20 and 30 seconds, then it goes back to its link row, which says why in one muted line (the failure's
+  own title, its copy in the tooltip) beside **Check again**, in place of the green dot its check alone would draw.
+  Only Check again offers it as a tree again: it answers its checks, so a newer check says nothing new.
+  A roster whose PC's own entry is not connected (herdr down or stuck on that PC) is no roster: it waits the same, also
+  when a good roster turns so. The desktop app's tunnels follow the same rule, with one 10 second wait. While its tries
+  go on, its tree keeps saying **Could not reach this machine** with **Check again**, which opens it anew at once; a folded
+  tree, whose session rests, says what the page's check found of its PC (On, Off), and **Disconnected** only with none.
+- An account PC this device may not open by the account key (pcOpenability: no account key on this sign-in, a read of
+  the account that failed, one not yet approved for this device, one that never checked in with the account, a PC new
+  in the account) says why in the same muted line, ahead of any session failure, with no green dot and no Check again
+  while it answers its checks. A pairing saved here is no reason: the account key opens the account's PCs first, and a
+  finished pairing opens only a PC that does not take the account's way (an older Ovis).
+- A connected other PC whose roster is read every few seconds rather than pushed (its PC ended or refused the event
+  stream to this device) draws its dot as a `--hairline` ring of `--status-done`, with "On · updated every 5 s"
+  (the poll interval) as its tooltip; a PC on the live stream draws no dot, as before.
 
 ### The list switch atop the sidebar
 

@@ -2,12 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
+import { join, posix, relative } from "node:path";
 import { demoLaunchCounts, demoLaunches, directContextCounts, directContexts } from "./direct-contexts.ts";
 import { fixedSleepCounts, fixedSleeps, markedWaitCounts, markedWaits, turnWaitCounts, turnWaitFiles, turnWaits } from "./fixed-sleeps.ts";
+import { pcRowOffenders, pcSurfaces } from "./pc-row-convention.ts";
 import { fail, files, importClosure, lineOf, read, repo, stripComments } from "./source-scan.ts";
 
-const SOURCES = [...files("{src,server,shared,scripts,site,telemetry,integrations}/**/*.{ts,tsx,mjs,js}"), "vite.config.ts"];
+const SOURCES = [...files("{src,server,shared,scripts,site,telemetry,integrations,tui}/**/*.{ts,tsx,mjs,js}"), "vite.config.ts"];
 
 // A declaration never runs on into the next `import`: one that no semicolon ends would otherwise take the import
 // after it for its own `from`, and that import's specifier would go unread.
@@ -21,6 +22,78 @@ const specifiersIn = (code: string): { specifier: string; line: number }[] =>
 
 const specifiers = (file: string): { specifier: string; at: string }[] =>
   specifiersIn(stripComments(read(file))).map(({ specifier, line }) => ({ specifier, at: `${file}:${line}: ${specifier}` }));
+
+it("PC lists render pcRow and browser modules do not inspect account admission flags", () => {
+  fail(pcRowOffenders(), "Render pcRow's word, dot and open result in components; do not word Machine.state or interpret PcStatus. Use pcOpenability instead of inspecting MyPc.accountOpen directly.");
+}, 30_000);
+
+it("checks the PC surfaces in every directory the PC row rule names", () => {
+  // a glob that matches nothing makes the rule above pass on any code
+  expect(pcSurfaces()).toEqual(expect.arrayContaining(["src/components/ShellPcs.tsx", "src/lib/relay/shell.tsx", "src/lib/account/desktopPcs.ts"]));
+});
+
+it("reports direct and computed MyPc.accountOpen reads but not a chosen Attempt key or row write", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ovis-pc-row-"));
+  const file = join(dir, "PcRowFixture.tsx");
+  const imported = (path: string): string => JSON.stringify(join(repo, path).replaceAll("\\", "/"));
+  try {
+    writeFileSync(file, [
+      `import type { MyPc } from ${imported("src/lib/account/myPcs.ts")};`,
+      `import type { Attempt } from ${imported("src/lib/relay/shellState.ts")};`,
+      "export const bypass = (pc: MyPc) => pc.accountOpen === true;",
+      "export const chosenKey = (attempt: Attempt) => attempt.accountOpen;",
+      'const key: "accountOpen" = "accountOpen";',
+      "export const computed = (pc: MyPc) => pc[key];",
+      "export const computedChosenKey = (attempt: Attempt) => attempt[key];",
+      "export const row = { accountOpen: true };",
+    ].join("\n"));
+    expect(pcRowOffenders([file])).toEqual([`${file}:3: pc.accountOpen`, `${file}:6: pc[key]`]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it("rejects a component wording a picked machine state while allowing an unrelated state", () => {
+  const dir = mkdtempSync(join(repo, ".pc-word-"));
+  const file = "src/components/Screen.tsx";
+  const parent = join(dir, "src/components");
+  try {
+    mkdirSync(parent, { recursive: true });
+    const machines = relative(parent, join(repo, "shared/machines.ts")).replaceAll("\\", "/");
+    writeFileSync(join(dir, file), `import type { Machine } from "./${machines}";
+export const text = (pc: Pick<Machine, "state">) => pc.state === "connected" ? "Online" : "Offline";
+export const other = (job: {state: string}) => job.state;`);
+    expect(pcRowOffenders([file], dir)).toEqual([`${file}:2: pc.state`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 30_000);
+
+const stateWordFixtures: [string, string, string][] = [
+  ["session adapter", "const word = pcSession(m).state;", "pcSession(m).state"],
+  ["machine-state table", "type Words = Record<State, string>;", "State"],
+  ["const-key lookup", 'const k = "state"; const word = m[k];', "m[k]"],
+  ["generic getter", 'const word = get(m, "state");', 'get(m, "state")'],
+  ["translated comparison", 'const word = m.state === "connected" ? t("Online") : t("Offline");', "m.state"],
+  ["indirect comparison", 'const up = m.state === "connected"; const word = up ? "Online" : "Offline";', "m.state"],
+  ["rendered comparison", 'const badge = m.state === "connected" ? <b>On</b> : <i>Off</i>;', "m.state"],
+];
+it.each(stateWordFixtures)("rejects a %s wording fixture even in a behaviour reader", (_, body, read) => {
+  const dir = mkdtempSync(join(repo, ".pc-rule-"));
+  const file = "src/components/MachineSidebar.tsx";
+  const parent = join(dir, "src/components");
+  try {
+    mkdirSync(parent, { recursive: true });
+    const from = (name: string) => relative(parent, join(repo, name)).replaceAll("\\", "/");
+    const preamble = [
+      `import type { Machine, MachineState as State } from "${from("shared/machines.ts")}";`,
+      `import { machineOnline, pcSession } from "${from("src/lib/relay/pcSession.ts")}";`,
+      "declare const m: Machine, t: (s: string) => string;",
+      "const get = <T, K extends keyof T>(obj: T, k: K) => obj[k];",
+      "const enabled = machineOnline(m);",
+    ];
+    writeFileSync(join(dir, file), [...preamble, body].join("\n"));
+    expect(pcRowOffenders([file], dir)).toEqual([`${file}:${preamble.length + 1}: ${read}`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 30_000);
 
 describe("imports", () => {
   it("name relative modules with their extension and never use the @shared alias, nor a root path in browser code", () => {
@@ -242,7 +315,7 @@ function killsByName(file: string, text: string): string[] {
 }
 
 describe("killing by name", () => {
-  const KILL_FILES = files("{server,src,shared,scripts,site,telemetry,integrations,app}/**/*.{ts,tsx,mjs,js,sh}")
+  const KILL_FILES = files("{server,src,shared,scripts,site,telemetry,integrations,tui,app}/**/*.{ts,tsx,mjs,js,sh}")
     .filter((file) => file !== "scripts/conventions.test.ts");
 
   it("names only what the run made", () => {
@@ -495,6 +568,7 @@ describe("demo transport", () => {
     "/api/devices/pair/cancel": "called by the plugin's terminal `link --code` only (scripts/plugin-link.ts); no screen of the app asks for it",
     "/api/auth": "the demo is never locked (/api/health says authenticated), so neither the token form nor sign-out runs",
     "/api/bridge": "a remote PC's bridge endpoint, asked by another server, never by the browser",
+    "/api/usage/peer": "a server-to-server route connected PCs use to share newer usage snapshots (server/usage-peer.ts), never asked by the browser",
     "/api/runtime": "switching the runtime: the demo's health carries no herdr_runtime, so Settings offers no Switch",
     "/api/event": "OpenCode v2's own service's event stream, read by this server (opencode-service.ts), never by the browser",
     "/api/info": "OpenCode v2's own service's identity, checked by this server (opencode-service.ts), never by the browser",
@@ -557,6 +631,8 @@ describe("names from before Ovis", () => {
     "server/pty/host.test.ts": "tests that the PTY host keeps the token from the command under either name",
     "server/remote-host.ts": "a remote bundle published before the rename reads the old name",
     "install.sh": "reads the old settings of an earlier install",
+    "scripts/plugin-tui.ts": "withholds the old token name from ovis tui too, as a shell set up for an earlier install may export it",
+    "scripts/plugin-tui.test.ts": "tests that ovis tui gets the old token name no more than the new one",
     "scripts/install-herdr-core.test.ts": "tests that install.sh replaces an earlier install's runtime under its old name",
     "scripts/install-ovis-command.test.ts": "tests that the ovis command reads an earlier install's state dir setting under its old name",
     "install.ps1": "reads the old settings of an earlier install",

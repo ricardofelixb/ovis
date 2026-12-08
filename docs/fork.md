@@ -1,6 +1,36 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `21eb170d6c57e904a22fa9a92aeb0bcf807147d7`. The starting-file inventory and older verification entries below describe earlier syncs.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `fe84904ce4c897a82fe617ab1820800b866f1aea`. The starting-file inventory and older verification entries below describe earlier syncs.
+
+## Upstream sync to fe84904ce
+
+| Conflicts | Resolution |
+| --- | --- |
+| `.claude/skills/verify-status-collector/README.md` | Keep the fork's pane-move note and upstream's first-start coverage limit. Rerun all five explorer schedules and all five mutations on the merged collector. |
+| `.claude/skills/verify-status-collector/pins.json` | Keep the fork's pane-move parser pin and regenerate the collector pin for the combined code. |
+
+`fe84904ce` closes the startup gap without replacing the fork's move payload for friend alerts.
+`2953bef6d` adds pending-input timeout diagnostics. No fork feature or lockfile changed.
+
+## Upstream sync to c0df041be
+
+| Conflicts | Resolution |
+| --- | --- |
+| `server/core/connections.test.ts`, `server/machine-events.contract.test.ts` | Keep device-scoped open and Omarchy theme tests alongside upstream's roster notice and fallback tests. |
+| `server/dispatch.ts`, `server/index.ts` | Keep pane view routing and fork services beside upstream's peer usage sync. |
+| `server/machine-events.ts` | Filter refused pairing rows before the fork's hidden-page throttle; preserve forced refresh on sidebar token changes. |
+| `server/machines.ts` | Keep the fork's source bundle identity and use upstream's window PC grace period. |
+| `src/App.tsx`, `src/components/MachineSidebar.tsx` | Use upstream's page-wide PC list, state words, retry and polling indicator. Keep Computer, office and footer hooks and the phone drawer's New workspace action. |
+| `src/components/AgentSidebar.tsx` | Keep helper folds, fork faces and speech marks with upstream's sorting and batch close. Name sort reads the visible titles after the fork's fold rule. The full-height office keeps its headerless layout. |
+| `src/components/Composer.tsx` | Keep the context ring and voice controls beside upstream's usage reset text. |
+| `src/components/PaneTerminal.tsx`, `src/lib/useTerminalMount.ts` | Pass the fork's OpenCode and zoe drags through alongside upstream's native clipboard and touch selection. |
+| `src/components/Sidebar.tsx` | Keep the fork's tree folds and use upstream's worktree inventory for both the workspace tree and the fork's folded-PC branch hints. |
+| `src/lib/settings.ts`, `src/lib/settings.legacy-fixture.ts` | Keep fork device-setting fallback and add upstream's agent sort setting. |
+| `src/lib/useMachineRoster.ts` | Retain the hidden-agent lens after page PC naming and merging. Use upstream's roster feed and ordering, deferring the fork's hidden-tab refetch until the page is shown. |
+
+`e079d9db9` replaces the fork's stale roster recovery with upstream's ledger, which replays intervening status updates on the first usable read. `379f39621` replaces the fork's local PC state labels with upstream's shared vocabulary. `6be4d8f7d` removes the count from each PC header; the fork's Agents switch count is separate and stays. `78b3ca94d` brings live Pi, OmP and OmO chat through upstream's extensions; the fork's former Pi live token path was already removed. Pi voice and the conversation page's transcript deltas stay. Upstream did not change the lockfile; Bun verified it with a frozen install.
+
+The restored TUI loads fork settings and translations through shared client modules. `scripts/ci-server-reach.sh` keeps server-side jobs on changes to those files; `scripts/ci-server-reach.test.ts` checks the import graph and covers the fork paths.
 
 ## Upstream sync to 21eb170d6
 

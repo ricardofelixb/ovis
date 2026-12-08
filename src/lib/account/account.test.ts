@@ -5,7 +5,7 @@ import { DEVICE_CODE_TTL_S, FakeAccountService, WEB_REDIRECT } from "../../../sh
 import { startDeviceSignIn, startLinkPageSignIn } from "./deviceSignIn.ts";
 import type { RelayDevice } from "../relay/device.ts";
 import { myPcs, OFFLINE_AFTER_MS } from "./myPcs.ts";
-import { accountProvidersOf, AccountService, AccountServiceError, AccountServiceUnreachableError, accountServiceOf, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "./service.ts";
+import { accountNow, accountProvidersOf, AccountService, AccountServiceError, AccountServiceUnreachableError, accountServiceOf, pcAccountServiceOf, shellAccountServiceOf, SignedOutError } from "./service.ts";
 import { beginSignIn, finishOwnSignIn, finishSignIn, SignInError, signInReturn } from "./signin.ts";
 import { memoryAccountStore, memoryLock, type AccountStore } from "./store.ts";
 import { desktopProviders } from "./desktop.ts";
@@ -578,7 +578,7 @@ describe("My PCs", () => {
 
   it("marks a listed PC this device is not paired with as needing approval, and keeps a paired PC the account does not list", () => {
     const rows = myPcs([{ server_id: PC_B, label: "nuc", added_at: recent, last_seen_at: recent, new_until: null, admitted_at: null, public_key: null, relay: null }], [paired(PC_A, "p620")], { now });
-    expect(rows.map(({ name, state, listed }) => [name, state, listed])).toEqual([["p620", "paired", false], ["nuc", "needs-approval", true]]);
+    expect(rows.map(({ name, paired, offline, outdated, listed }) => [name, paired, offline, outdated, listed])).toEqual([["p620", true, false, false, false], ["nuc", false, false, false, true]]);
   });
 
   it("calls a PC offline once it stops coming by the service, and never one it has not seen", () => {
@@ -586,7 +586,7 @@ describe("My PCs", () => {
       { server_id: PC_A, label: "p620", added_at: recent, last_seen_at: stale, new_until: null, admitted_at: null, public_key: null, relay: null },
       { server_id: PC_B, label: "nuc", added_at: recent, last_seen_at: null, new_until: null, admitted_at: null, public_key: null, relay: null },
     ], [paired(PC_A, "p620"), paired(PC_B, "nuc")], { now });
-    expect(rows.map(({ name, state }) => [name, state])).toEqual([["nuc", "paired"], ["p620", "offline"]]);
+    expect(rows.map(({ name, paired, offline }) => [name, paired, offline])).toEqual([["nuc", true, false], ["p620", true, true]]);
   });
 
   it("offers to compare digits with a listed PC only when its key is the one its id comes from", async () => {
@@ -600,6 +600,23 @@ describe("My PCs", () => {
     expect(listed(real)?.join?.relay).toBe("wss://relay.example");
     // a directory that hands out another key for this id gets no way in
     expect(listed(other)?.join).toBeUndefined();
+  });
+
+  // change 8: the account key opens a PC first, a pairing saved here or not; the pairing stays its fallback
+  it("gives a PC paired here the account's route for the account key, only when its key is the one its id comes from, and never a join card", async () => {
+    const { deriveServerId } = await import("../../../shared/relay-server-proof.ts");
+    const { generateKeyPair } = await import("../../../shared/relay-e2ee.ts");
+    const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const real = generateKeyPair().publicKey;
+    const id = deriveServerId(real);
+    const row = (key: Uint8Array, registered: boolean) => myPcs([{ server_id: id, label: "nuc", added_at: recent, last_seen_at: recent, new_until: null, admitted_at: null, public_key: hex(key), relay: "wss://relay.example" }], [paired(id, "p620")], { now, registered })[0];
+    const opened = row(real, true);
+    expect({ paired: opened?.paired, name: opened?.name, relay: opened?.accountRoute?.relay, accountOpen: opened?.accountOpen, join: opened?.join })
+      .toEqual({ paired: true, name: "p620", relay: "wss://relay.example", accountOpen: true, join: undefined });
+    // a sign-in with no key registered: the route, but nothing the account key opens
+    expect(row(real, false)?.accountOpen).toBeUndefined();
+    // a directory that hands out another key for this id gets no account route
+    expect(row(generateKeyPair().publicKey, true)?.accountRoute).toBeUndefined();
   });
 
   // docs/account.md, "Adding a PC over SSH": a listing or an admission alone never shows as added
@@ -620,7 +637,7 @@ describe("My PCs", () => {
 
   it("says a PC needs an update when its Ovis has no accounts", () => {
     const rows = myPcs([], [paired(PC_A, "p620")], { now, outdated: new Set([PC_A]) });
-    expect(rows[0]?.state).toBe("needs-update");
+    expect(rows[0]?.outdated).toBe(true);
   });
 
   it("names a paired PC by its own name, never the directory's label, even when it has none", () => {
@@ -628,5 +645,75 @@ describe("My PCs", () => {
     expect(rows[0]?.name).toBe("p620");
     const { name: _unnamed, ...nameless } = paired(PC_A, "p620");
     expect(myPcs([{ server_id: PC_A, label: "renamed by anyone", added_at: recent, last_seen_at: recent, new_until: null, admitted_at: null, public_key: null, relay: null }], [nameless], { now })[0]?.name).toBe(PC_A.slice(0, 8));
+  });
+});
+
+describe("the account service's clock", () => {
+  /**
+   * The fake service, whose PC lists say the service's time (`now`, in seconds) as `serviceAt` gives it, or none, as a
+   * service from before account#102 answers.
+   */
+  async function listedWith(serviceAt: (() => number) | null): Promise<AccountService> {
+    const service = serviceWithSignIn();
+    const { store } = await signIn(service);
+    const fetch = async (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
+      const answer = await service.fetch(input, init);
+      if (new URL(String(input instanceof Request ? input.url : input)).pathname !== "/v1/pcs") return answer;
+      const { now: _fakeNow, ...listed } = await answer.json() as { now?: number };
+      return Response.json(serviceAt === null ? listed : { ...listed, now: Math.floor(serviceAt() / 1000) }, { status: answer.status });
+    };
+    return new AccountService({ store, fetch });
+  }
+
+  it("judges a PC off by the service's clock once its list says it: a device clock 20 minutes fast calls no PC off that pulled a minute ago", async () => {
+    const client = await listedWith(() => Date.now() - 20 * 60_000);
+    await client.listPcs();
+    try {
+      const pulled = new Date(Date.now() - 21 * 60_000).toISOString();
+      const row = { server_id: PC_A, label: "nuc", added_at: pulled, last_seen_at: pulled, new_until: null, admitted_at: null, public_key: null, relay: null };
+      expect(myPcs([row], [], { now: Date.now() })[0]?.offline).toBe(true);
+      expect(myPcs([row], [], { now: accountNow() })[0]?.offline).toBe(false);
+    } finally {
+      // the offset is the page's: a list from a service that tells no time puts this device's clock back for what follows
+      await (await listedWith(null)).listPcs();
+    }
+  });
+
+  it("goes back to this device's clock when a list from a service that tells no time comes", async () => {
+    await (await listedWith(() => Date.now() - 20 * 60_000)).listPcs();
+    await (await listedWith(null)).listPcs();
+    const before = Date.now();
+    const now = accountNow();
+    expect(now >= before && now <= Date.now()).toBe(true);
+  });
+
+  it("keeps the clock of the newest list asked when an earlier one answers last", async () => {
+    const service = serviceWithSignIn();
+    const { store } = await signIn(service);
+    const asked = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    let first = true;
+    const fetch = async (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
+      const answer = await service.fetch(input, init);
+      if (new URL(String(input instanceof Request ? input.url : input)).pathname !== "/v1/pcs") return answer;
+      const body = await answer.json() as object;
+      if (!first) return Response.json({ ...body, now: Math.floor(Date.now() / 1000) });
+      // the earlier list says a time 20 minutes back, and answers only after the newer one did
+      first = false;
+      asked.resolve();
+      await held.promise;
+      return Response.json({ ...body, now: Math.floor((Date.now() - 20 * 60_000) / 1000) });
+    };
+    const client = new AccountService({ store, fetch, lock: memoryLock() });
+    try {
+      const earlier = client.listPcs();
+      await asked.promise;
+      await client.listPcs();
+      held.resolve();
+      await earlier;
+      expect(accountNow()).toBeGreaterThan(Date.now() - 60_000);
+    } finally {
+      await (await listedWith(null)).listPcs();
+    }
   });
 });
