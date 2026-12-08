@@ -27,6 +27,7 @@ describe("a pull request's reach into the server-side jobs", () => {
     ["the client build's config", ["vite.config.ts"]],
     ["the client's account and relay code, which the ovis command shares", ["src/lib/account/store.ts"], ["src/lib/relay/new.ts"], ["src/lib/nativeApp.ts"], ["src/lib/shellMode.ts"]],
     ["the client code that code loads", ["src/lib/i18n/language.ts"], ["src/lib/i18n.ko.ts"], ["src/lib/settings.ts"], ["src/lib/themes.generated.ts"]],
+    ["the fork settings and translations the terminal client loads", ["src/fork/settings/settings.ts"], ["src/lib/omarchyTheme.ts"], ["src/fork/i18n/i18n.ja.ts"], ["src/fork/github/githubI18n.ts"], ["src/fork/notes/notesI18n.ts"]],
     ["the docs", ["docs/development.md"]],
     ["a folder the list does not name", ["plugins/new/index.ts"]],
     ["a folder's own name, which is no path inside it", ["src"]],
