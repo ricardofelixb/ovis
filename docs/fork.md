@@ -307,7 +307,8 @@ are left out: Ovis does not know a pane's shell jobs. Credit: THIRD_PARTY_NOTICE
 current provider has a pet: OpenAI and Codex get the bot, Anthropic and Claude Bridge the crab,
 and Gemini and the Antigravity bridge the arch. `src/fork/office/piPets.tsx` shares the species across
 copies of a pane's pet. It uses the PC's existing detached conversation watch to reread Pi's provider on
-a model change, without attaching or opening the terminal. It stays within the socket's watch budget and
+a model change, without attaching or opening the terminal. The client and server share the watch limit in
+`shared/conversation-watch.ts`. It stays within this budget and
 does not watch when the setting or the office is off. Non-Pi agents keep their own species.
 While Speak replies reads an agent's reply, its pet shows a pixel speech bubble over its head and
 its desk label says Speaking. A speaking desk, and a speaking sub-agent's seat, paint above their

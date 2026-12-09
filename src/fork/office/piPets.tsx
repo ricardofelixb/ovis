@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { paneStorageId, type Machine } from "../../../shared/machines.ts";
-import { DETACHED_CONVERSATION_WATCHES } from "../../../shared/protocol.ts";
+import { DETACHED_CONVERSATION_WATCHES } from "../../../shared/conversation-watch.ts";
 import { fetchPaneConversation } from "../../lib/api.ts";
 import { useMachineId } from "../../lib/machineContext.tsx";
 import { useMachineSessions } from "../../lib/machineSessionContext.tsx";
