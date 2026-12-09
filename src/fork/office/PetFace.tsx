@@ -3,7 +3,8 @@ import { AgentMark } from "../../components/AgentMark.tsx";
 import { agentGroup } from "../../lib/agentRoster.ts";
 import { useSettings } from "../../lib/settings.ts";
 import type { KnownStatus } from "../../lib/status.ts";
-import { moodOf, Pet, speciesOf } from "./Pet.tsx";
+import { moodOf, Pet } from "./Pet.tsx";
+import { useOfficeSpecies } from "./piPets.tsx";
 import "./office.css";
 
 /** With Pixel office chosen, an agent's harness pet stands for it everywhere. */
@@ -15,13 +16,15 @@ export const useOfficeFaces = (): boolean => useSettings().settings.agentsView =
  * Its species names the harness; it moves as at its desk in every mood, resting too, each
  * loop held still off screen (loop.ts), and an offline row dims it.
  */
-export function PetFace({ agent, status }: { agent: string; status?: KnownStatus | AgentStatus }) {
+type PetFaceProps = { agent: string; status?: KnownStatus | AgentStatus; paneId?: string | null; machineId?: string };
+export function PetFace({ agent, status, paneId, machineId }: PetFaceProps) {
+  const species = useOfficeSpecies(agent, paneId, machineId);
   return <span className="agent-pet">
-    <Pet species={speciesOf(agent)} mood={moodOf(agentGroup(status))} />
+    <Pet species={species} mood={moodOf(agentGroup(status))} />
   </span>;
 }
 
 /** What stands for a running agent: its pet in the office mode, else its harness mark. */
-export function AgentFace({ agent, size, status }: { agent: string; size: number; status?: KnownStatus | AgentStatus }) {
-  return useOfficeFaces() ? <PetFace agent={agent} status={status} /> : <AgentMark agent={agent} size={size} />;
+export function AgentFace({ size, ...face }: PetFaceProps & { size: number }) {
+  return useOfficeFaces() ? <PetFace {...face} /> : <AgentMark agent={face.agent} size={size} />;
 }

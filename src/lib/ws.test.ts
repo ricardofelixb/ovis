@@ -1603,6 +1603,24 @@ it("asks again for a visible chat's conversation pushes when its pane is attache
   client.close();
 });
 
+it("watches a conversation without attaching only when the bridge offers detached watches", () => {
+  const client = new HerdrSocket("ws://test/ws"); client.connect();
+  const socket = FakeSocket.last; socket.open();
+  const watches = () => socket.sent.filter((frame) => frame.type === "conversation-watch");
+  socket.receive(snapshot(["conversation-watch"]));
+  expect(client.watchDetachedConversation("w1:p1", true)).toBe(false);
+  expect(watches()).toEqual([]);
+  socket.receive(snapshot(["conversation-watch", "conversation-watch-detached"]));
+  expect(client.watchDetachedConversation("w1:p1", true)).toBe(true);
+  expect(client.watchDetachedConversation("w1:p1", false)).toBe(true);
+  expect(watches()).toEqual([
+    { type: "conversation-watch", pane_id: "w1:p1", detached: true, enabled: true },
+    { type: "conversation-watch", pane_id: "w1:p1", detached: true, enabled: false },
+  ]);
+  expect(socket.sent.some((frame) => frame.type === "attach")).toBe(false);
+  client.close();
+});
+
 it("sends no conversation-watch to a bridge without the feature, and reports no pushes so the chat polls", () => {
   const client = new HerdrSocket("ws://test/ws"); client.connect();
   let socket = FakeSocket.last; socket.open();

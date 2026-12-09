@@ -56,6 +56,7 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
         <Segmented label={t("Agents section|fork")} value={settings.agentsView} onChange={(agentsView) => update({ agentsView })}
           options={AGENTS_VIEWS.map((view) => ({ value: view, label: t(view === "default" ? "Default|fork" : "Pixel office") }))} />
       </SettingsRow>
+      {office && toggle("piPetsFollowModel", t("Pi pets follow the model"), Smile, t("Show the pet for Pi's current model provider. Keep the sheep when the provider is unknown."))}
       {office && toggle("officeFullHeight", t("Full height"), PanelLeft, t("Fill the sidebar with the Pixel office."))}
       {office && !settings.officeFullHeight && toggle("officeThisWorkspace", t("Only this workspace"), Building2, t("The office shows only the selected workspace's agents. Off, choose a workspace or all workspaces from the office sign."))}
       {toggle("foldSubAgents", t("Fold sub-agents"), ListTree, t("Sub-agents fold under the agent that started them in the tabs and sidebar, and show only their title."))}

@@ -130,6 +130,18 @@ describe("fork settings compatibility", () => {
     expect(sanitizeSettings({ replyAnimation: "invalid" }).replyAnimation).toBe("paragraph");
   });
 
+  it("keeps Pi provider pets off by default and preserves the choice after an old tab saves", () => {
+    expect(loadSettings().piPetsFollowModel).toBe(false);
+    expect(saveSettings({ ...DEFAULT_SETTINGS, piPetsFollowModel: true })).toBe(true);
+    for (const key of ["ovis:settings", "ovis:fork-settings"]) {
+      expect(JSON.parse(records.get(key) ?? "{}")).not.toHaveProperty("piPetsFollowModel");
+      records.set(key, "{}");
+    }
+    expect(loadSettings().piPetsFollowModel).toBe(true);
+    expect(saveSettings(DEFAULT_SETTINGS)).toBe(true);
+    expect(loadSettings().piPetsFollowModel).toBe(false);
+  });
+
   it("starts every agent silent and keeps the agents chosen to speak their replies, once each", () => {
     expect(loadSettings().speakingAgents).toEqual([]);
     records.set("ovis:fork-settings", JSON.stringify({ speakingAgents: ["pc:a", "pc:a", 3, "", "pc:b"] }));

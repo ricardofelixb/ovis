@@ -18,7 +18,8 @@ import { useOfficeHeaderSlot } from "./headerSlot.tsx";
 import { useSpeaking } from "../voice/speech.ts";
 import { OfficeDesk, type Intern } from "./Desk.tsx";
 import { deskPlan, dropSpot, seatAt, seatDesks, since, type DeskPlan, type Seat as DeskSeat } from "./layout.ts";
-import { moodOf, speciesOf } from "./Pet.tsx";
+import { moodOf } from "./Pet.tsx";
+import { officeSpecies, usePiPets } from "./piPets.tsx";
 import { OfficeBoard, OfficeRoom, type BoardPlace } from "./Room.tsx";
 import { lastViewedPane } from "../../lib/lastViewedPane.ts";
 import type { PressActions } from "./press.ts";
@@ -402,14 +403,16 @@ function Seat({ row, interns, plan, at, title, groupOf, now, selectedPane, onSel
   const listening = talk?.listening === keyOf(row), heard = talk?.heard?.key === keyOf(row) ? talk.heard.text : null;
   const statusWords: Record<AgentGroup, string> = { blocked: t("Needs you"), working: t("Working|office"), done: t("Done"), idle: t("Ready") };
   const words = [name, online ? statusWords[group] : t("Offline"), branch, internsWord(interns.length, t), listening ? t("Listening") : speaking ? t("Speaking") : speaks ? t("Speaks replies") : null].filter(Boolean);
+  const piPets = usePiPets();
+  const species = ({ machine, entry }: AgentRow) => officeSpecies(piPets, entry.canonicalAgent ?? entry.pane.agent, machine.id, entry.pane.pane_id);
   const pets: Intern[] = interns.map((intern) => ({
-    key: keyOf(intern), species: speciesOf(intern.entry.canonicalAgent ?? intern.entry.pane.agent), mood: moodOf(groupOf(intern)),
+    key: keyOf(intern), species: species(intern), mood: moodOf(groupOf(intern)),
     label: `${title(intern)} · ${online ? statusWords[groupOf(intern)] : t("Offline")}`, selected: intern.machine.id === selectedPane.machineId && intern.entry.pane.pane_id === selectedPane.paneId,
     onSelect: talk === null ? () => onSelect(intern.machine.id, intern.entry.pane.pane_id) : () => talk.tap(aim(intern)),
     listening: talk?.listening === keyOf(intern), heard: talk?.heard?.key === keyOf(intern) ? talk.heard.text : null,
     onMenu: (anchor, point) => onMenu(intern, anchor, point),
   }));
-  return <OfficeDesk plan={plan} at={at} species={speciesOf(entry.canonicalAgent ?? entry.pane.agent)} mood={moodOf(spoke ? "idle" : group)} done={online && group === "done" && !spoke}
+  return <OfficeDesk plan={plan} at={at} species={species(row)} mood={moodOf(spoke ? "idle" : group)} done={online && group === "done" && !spoke}
     plate={selected ? "selected" : online && group === "blocked" ? "blocked" : "plain"} name={ago === null ? name : `${name} · ${ago}`} branch={branch} speaks={speaks} speaking={speaking} listening={listening} heard={heard}
     interns={pets} online={online} selected={selected} label={words.join(" · ")} tooltip={words.join("\n")}
     data={{ machine: machine.id, pane: entry.pane.pane_id, state: online ? group : undefined }} onSelect={talk === null ? () => onSelect(machine.id, entry.pane.pane_id) : () => talk.tap(aim(row))}

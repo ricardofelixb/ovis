@@ -182,6 +182,7 @@ import { goalStatusWord, sessionMenuLines, sizeWords, useSessionStats, workedWor
 import { LazyFilesHost, LazySurface } from "./components/LazySurface.tsx";
 import { FileViewer, FilesDialog, RepoDiffViewer, SettingsDialog, SetupGuide } from "./components/lazySurfaces.ts";
 import { AgentAvatar } from "./fork/office/AgentAvatar.tsx";
+import { PiPetModelsProvider } from "./fork/office/piPets.tsx";
 import { paneStatus } from "./lib/status.ts";
 
 const KEY_FOCUS_MS = 1000;
@@ -1075,7 +1076,7 @@ export function App() {
     <PagePcs desktop={desktop ? desktopKeyPcs : undefined} shown={pcSettingsShown || wideScreen || drawerOpen} watching={auth?.role === "watch"}>
     <MachineRosterContext.Provider value={machinesRef}>
     <SidebarActivityProvider value={activity}>
-    <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
+    <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><PiPetModelsProvider machines={allMachines}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
       ...(sidebarWidth === null ? {} : { "--sidebar-user-w": `${sidebarWidth}px` }),
       ...(filePanelWidth === null ? {} : { "--file-panel-user-w": `${filePanelWidth}px` }),
     } as CSSProperties}>
@@ -1570,7 +1571,7 @@ export function App() {
       <CommandPalette key={selectedMachineId} machines={sidebarMachines} onSelect={selectTarget} open={paletteOpen} initialQuery={paletteQuery} onClose={() => setPaletteOpen(false)} snapshot={snapshot} online={selectedMachine?.state === "connected"} selectedPaneId={selectedPaneId}
         view={terminalPeek !== null ? "terminal" : view} actions={actions} watching={viewOnly(selectedMachineId)} agentCalls={shownHealth?.herdr?.runtime === "herdr-core"} />
       <MarkdownLinkMenu />
-    </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
+    </div></AppLayoutContext.Provider></MachineContext.Provider></PiPetModelsProvider></MachineSessionsProvider>
     </SidebarActivityProvider>
     </MachineRosterContext.Provider>
     </PagePcs>
