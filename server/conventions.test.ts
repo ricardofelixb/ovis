@@ -211,7 +211,6 @@ describe("herdr socket", () => {
   };
   const NET_CONNECT_ALLOWED: Record<string, string> = {
     "server/fork/pi-voice.ts": "the pane's Pi live bridge socket, not herdr's",
-    "server/line-call.ts": "one request to a private tool broker's socket, never herdr's",
     "server/ssh-askpass.ts": "the SSH askpass helper's own private socket, not herdr's",
     "server/approvals/relay.ts": "an agent's approval hook reaching the approval hub's own socket or pipe, not herdr's",
     "server/approvals/extension.ts": "the generated pi, omp and omo extension reaching the approval hub's own socket or pipe for live stream deltas, not herdr's",

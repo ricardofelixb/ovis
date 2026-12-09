@@ -1,6 +1,10 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `080b2f83301980d0939a79e0abbc9d25c82f55d2`. The starting-file inventory and older verification entries below describe earlier syncs.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `3c3588551c3da589a1b5590ba1bc79f80507aaf4`. The starting-file inventory and older verification entries below describe earlier syncs.
+
+## Upstream sync to 3c3588551
+
+`server/conventions.test.ts` keeps the exception for the fork's private Pi live voice socket and drops the exception for the retired tool broker socket. `29e191bad` removes leftover FAP and ACP code without replacing any fork feature. The Bun lockfile did not change upstream and still includes the fork's Notes dependencies.
 
 ## Upstream sync to 080b2f833
 
