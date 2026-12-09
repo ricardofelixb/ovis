@@ -9,22 +9,29 @@ import { Globe, Laptop, Smartphone, Tablet, X } from "lucide-react";
 
 import "./RelayOrbitDialog.css";
 
+import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
 import type { PairedDevice } from "../../shared/access.ts";
 import type { Machine } from "../../shared/machines.ts";
 import type { RelayStatus } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
+import { useMachineRow } from "./PagePcs.tsx";
 import {
-  AGENT_FOLLOW,
   buildOrbitModel,
+  drawnRoutes,
+  type OrbitRouteKind,
   INLINE_ORBIT_NODES,
   isDirectOrbitRoute,
+  isSshOrbitRoute,
   layoutOrbit,
   orbitEdge,
+  orbitLine,
+  orbitRelayLeg,
   orbitSize,
   PULL_REACH,
   rubberBand,
   stepSpring,
   truncateOrbitLabel,
+  truncateTailedLabel,
   ZERO_VECTOR,
   type OrbitModel,
   type OrbitNode,
@@ -37,8 +44,7 @@ import { nativeModalOver, useFocusTrap } from "../lib/useFocusTrap.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { SLOW_MS } from "./ConnectionLine.tsx";
-import { OrbitLegend, type DeviceListStore, type OrbitTarget } from "./RelayOrbitMap.tsx";
-import { Toggle } from "./SettingsControls.tsx";
+import { OrbitLegend, orbitNothing, orbitSummary, useOrbitLinks, type DeviceListStore, type OrbitTarget } from "./RelayOrbitMap.tsx";
 import { StatusDot, type StatusDotState } from "./StatusDot.tsx";
 
 const CLICK_SLOP = 4;
@@ -48,8 +54,8 @@ const NODE_REACH = 22;
 const NO_DEVICES: readonly PairedDevice[] = [];
 const NO_NODES: readonly OrbitNode[] = [];
 
-function addOffset(point: OrbitPoint, offset: OrbitPoint | undefined, share = 1): OrbitPoint {
-  return offset === undefined ? point : { x: point.x + offset.x * share, y: point.y + offset.y * share };
+function addOffset(point: OrbitPoint, offset: OrbitPoint | undefined): OrbitPoint {
+  return offset === undefined ? point : { x: point.x + offset.x, y: point.y + offset.y };
 }
 
 function NodeGlyph({ kind, size = 14 }: { readonly kind: OrbitNodeKind; readonly size?: number }) {
@@ -66,9 +72,10 @@ function NodeGlyph({ kind, size = 14 }: { readonly kind: OrbitNodeKind; readonly
   }
 }
 
-function OrbitStatusGlyph({ state, x, y }: { readonly state: StatusDotState; readonly x: number; readonly y: number }) {
+function OrbitStatusGlyph({ state, label, x, y }: { readonly state: StatusDotState; readonly label: string; readonly x: number; readonly y: number }) {
   return (
     <g className="relay-orbit-status" data-state={state} transform={`translate(${x} ${y})`} aria-hidden="true">
+      <title>{label}</title>
       <circle r={6} className="relay-orbit-status-halo" />
       {state === "checking" ? (
         <path d="M0 -3.5a3.5 3.5 0 1 1 -3.5 3.5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
@@ -230,75 +237,148 @@ function usePullableNodes(svgRef: RefObject<SVGSVGElement | null>, reduced: bool
   return { offsets, press, move, release, consumeDragClick };
 }
 
-function edgeToneClass(node: OrbitNode): string {
-  if (node.offline) return "is-offline";
-  if (node.status === "checking") return "is-checking";
-  if (node.status === "needs-you" || node.status === "failed") return "is-offline";
-  if (!node.connected) return "is-unknown";
-  if (node.route === "relay") return node.rttMs !== null && node.rttMs > SLOW_MS ? "is-slow" : "is-relay";
-  if (isDirectOrbitRoute(node.route)) return "is-direct";
+function edgeToneClass(node: OrbitNode, route: OrbitRouteKind): string {
+  if (node.hostRoutes === undefined) {
+    if (node.offline) return "is-offline";
+    if (node.status === "checking") return "is-checking";
+    if (node.status === "needs-you" || node.status === "failed") return "is-offline";
+  }
+  if (route === "relay") return (node.hostRoutes === undefined || node.kind !== "pc") && node.rttMs !== null && node.rttMs > SLOW_MS ? "is-slow" : "is-relay";
+  if (isSshOrbitRoute(route)) return "is-ssh";
+  if (isDirectOrbitRoute(route)) return "is-direct";
   return "is-unknown";
 }
 
 function ringToneClass(node: OrbitNode, selected: boolean): string {
   if (selected) return "is-selected";
   if (node.offline) return "is-offline";
-  if (node.status === "needs-you" || node.status === "failed" || node.blocked > 0 || (node.rttMs !== null && node.rttMs > SLOW_MS)) return "is-attention";
+  if (node.status === "needs-you" || node.status === "failed" || (node.rttMs !== null && node.rttMs > SLOW_MS)) return "is-attention";
   if (node.status === "checking") return "is-checking";
   if (!node.connected) return "is-unknown";
   if (node.route === "relay") return "is-relay";
+  if (isSshOrbitRoute(node.route)) return "is-ssh";
   if (isDirectOrbitRoute(node.route)) return "is-direct";
   return "is-unknown";
+}
+
+/**
+ * Transport-specific packet flow on active edges: fast direct pulse for Tailscale/LAN,
+ * synchronized 2-hop baton pass through the relay hub, and bidirectional terminal stream inside SSH tunnels.
+ * Rendered only when motion is allowed and the page is visible.
+ */
+function OrbitFlow({
+  kind,
+  path,
+  reversePath,
+  slow = false,
+}: {
+  readonly kind: "direct" | "lan" | "relay-trunk" | "relay-leg" | "ssh";
+  readonly path: string;
+  readonly reversePath?: string;
+  readonly slow?: boolean;
+}) {
+  if (kind === "relay-trunk") {
+    const dur = slow ? "3.6s" : "2.2s";
+    return (
+      <circle r={2.5} className={`relay-orbit-flow ${slow ? "is-slow" : "is-relay"}`} data-orbit-flow="relay-trunk" aria-hidden="true">
+        <animateMotion dur={dur} repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.48;1" calcMode="linear" path={path} />
+        <animate attributeName="opacity" dur={dur} repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.06;0.46;0.50;1" />
+      </circle>
+    );
+  }
+  if (kind === "relay-leg") {
+    const dur = slow ? "3.6s" : "2.2s";
+    return (
+      <circle r={2.3} className={`relay-orbit-flow ${slow ? "is-slow" : "is-relay"}`} data-orbit-flow="relay-leg" aria-hidden="true">
+        <animateMotion dur={dur} repeatCount="indefinite" keyPoints="0;0;1" keyTimes="0;0.50;1" calcMode="linear" path={path} />
+        <animate attributeName="opacity" dur={dur} repeatCount="indefinite" values="0;0;1;1;0" keyTimes="0;0.48;0.53;0.94;1" />
+      </circle>
+    );
+  }
+  if (kind === "ssh") {
+    return (
+      <g className="relay-orbit-flow is-ssh" data-orbit-flow="ssh" aria-hidden="true">
+        <rect x={-3} y={-1.5} width={6} height={3} rx={1.5}>
+          <animateMotion dur="2.1s" repeatCount="indefinite" rotate="auto" path={path} />
+        </rect>
+        {reversePath !== undefined && (
+          <rect x={-2.4} y={-1.2} width={4.8} height={2.4} rx={1.2} opacity={0.58}>
+            <animateMotion dur="2.1s" begin="1.05s" repeatCount="indefinite" rotate="auto" path={reversePath} />
+          </rect>
+        )}
+      </g>
+    );
+  }
+  const dur = kind === "lan" ? "0.95s" : "1.25s";
+  return (
+    <circle r={2.4} className="relay-orbit-flow is-direct" data-orbit-flow="direct" aria-hidden="true">
+      <animateMotion dur={dur} repeatCount="indefinite" path={path} />
+      <animate attributeName="opacity" dur={dur} repeatCount="indefinite" values="0.2;1;1;0.2" keyTimes="0;0.1;0.9;1" />
+    </circle>
+  );
 }
 
 interface OrbitCanvasProps {
   readonly model: OrbitModel;
   /** the devices are not read yet: this PC is drawn alone, and nothing is counted */
   readonly pending: boolean;
-  readonly showAgents: boolean;
+  /** nothing is around this PC: what the list says of that (RelayOrbitMap `orbitNothing`), said at the foot of the drawing */
+  readonly nothing: string | null;
   readonly selectedId: string | null;
   readonly onSelect: (node: OrbitNode | null) => void;
+  readonly onShowList: (() => void) | undefined;
   /** the most nodes drawn where the box is not the whole screen: the rest are in the list, and in the map opened over the app */
   readonly limit?: number;
 }
 
 /** Drawn again only when what it is given differs: a tick of the roster that changes nothing in the picture stops at the model. */
-const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, selectedId, onSelect, limit }: OrbitCanvasProps) {
+const OrbitCanvas = memo(function OrbitCanvas({ model, pending, nothing, selectedId, onSelect, onShowList, limit }: OrbitCanvasProps) {
   const t = useT();
   const [stageRef, box] = useContainerBox();
   const svgRef = useRef<SVGSVGElement>(null);
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const visible = usePageVisible();
-  // a working agent and a connecting PC pulse only on request, never under reduced motion or on a hidden page
-  const pulsing = showAgents && !reduced && visible;
+  // transport packet flow runs whenever motion is allowed and the tab is visible
+  const flowing = !reduced && visible;
 
   const nodes = pending ? NO_NODES : model.nodes;
   const sized = useMemo(() => orbitSize(box.width, box.height), [box.width, box.height]);
   const layout = useMemo(
-    () => layoutOrbit(nodes, sized.width, sized.height, { compact: sized.compact, showAgents, ...(limit === undefined ? {} : { limit }) }),
-    [nodes, sized.width, sized.height, sized.compact, showAgents, limit],
+    () => layoutOrbit(nodes, sized.width, sized.height, { compact: sized.compact, ...(limit === undefined ? {} : { limit }) }),
+    [nodes, sized.width, sized.height, sized.compact, limit],
   );
   const { offsets, press, move, release, consumeDragClick } = usePullableNodes(svgRef, reduced);
 
   const placed = useMemo(() => layout.nodes.map((entry) => {
     const offset = offsets.get(entry.node.id);
     const at = addOffset(entry, offset);
-    return {
-      node: entry.node,
-      at,
-      edge: offset === undefined ? entry.edge : orbitEdge(layout.center, at),
-      agents: entry.agents.map((agent) => ({ agent, at: addOffset(agent, offset, AGENT_FOLLOW) })),
-    };
-  }), [layout.nodes, layout.center, offsets]);
+    const edges = drawnRoutes(entry.node).map(route => {
+      const tone = edgeToneClass(entry.node, route);
+      const edge = route === "relay" && layout.relayHub !== null ? orbitRelayLeg(layout.relayHub, at)
+        : tone === "is-ssh" ? orbitLine(layout.center, at) : offset === undefined ? entry.edge : orbitEdge(layout.center, at);
+      return { route, edge, tone };
+    });
+    return { node: entry.node, at, edges };
+  }), [layout.nodes, layout.center, layout.relayHub, offsets]);
+
+  const relayNodes = placed.filter(({ edges }) => edges.some(e => e.route === "relay"));
+  const relaySlow = relayNodes.some(({ edges }) => edges.some(e => e.tone === "is-slow"));
+  const relaySelected = selectedId !== null && relayNodes.some(({ node }) => node.id === selectedId);
+  const relayDim = selectedId !== null && !relaySelected;
+  const relayTrunk = layout.relayHub !== null ? orbitLine(layout.center, layout.relayHub) : null;
+  const relayHubLabel = truncateOrbitLabel(model.center.relayLabel ?? t("Relay"), layout.compact ? 12 : 16);
+  const relayHubWidth = Math.max(layout.compact ? 64 : 78, Math.round(relayHubLabel.length * 6.4 + 26));
 
   const nodeRadius = layout.compact ? 16 : 18;
   const statusOffset = Math.round(nodeRadius * 0.72);
+  const folded = layout.foldedCount > 0 ? t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length }) : null;
   const relayOff = model.center.relayPhase === "off";
+  // under this PC the count is said only where there is one: with nothing around it, the line at the foot says so
   const centerSub = relayOff
     ? t("Relay off")
     : model.center.relayLabel !== null
       ? model.center.relayLabel
-      : pending
+      : pending || model.center.totalCount === 0 || model.center.deviceCount !== undefined
         ? ""
         : t("{connected} of {total} connected", { connected: model.center.connectedCount, total: model.center.totalCount });
 
@@ -306,98 +386,119 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
     <div className="relay-orbit-stage">
       <div ref={stageRef} className="relay-orbit-canvas">
         <svg ref={svgRef} viewBox={`0 0 ${layout.width} ${layout.height}`} className="relay-orbit-svg" role="group" aria-label={t("Connection map")}>
-          <ellipse cx={layout.center.x} cy={layout.center.y} rx={layout.inner.rx} ry={layout.inner.ry} className="relay-orbit-ring" />
-          {showAgents && <ellipse cx={layout.center.x} cy={layout.center.y} rx={layout.outer.rx} ry={layout.outer.ry} className="relay-orbit-ring is-outer" />}
+          {relayTrunk !== null && (
+            <g className={`relay-orbit-trunk${relayDim ? " is-dim" : ""}`}>
+              <path
+                d={relayTrunk}
+                className={`relay-orbit-edge ${relaySlow ? "is-slow" : "is-relay"}${relaySelected ? " is-active" : ""}${relayDim ? " is-dim" : ""}`}
+              />
+              {flowing && !relayDim && <OrbitFlow kind="relay-trunk" path={relayTrunk} slow={relaySlow} />}
+            </g>
+          )}
 
-          {placed.map(({ node, edge, at, agents }) => {
+          {placed.map(({ node, edges, at }) => {
             const selected = selectedId === node.id;
-            const tone = edgeToneClass(node);
+            const dim = selectedId !== null && !selected;
             return (
               <g key={`edge:${node.id}`}>
-                <path
-                  d={edge}
-                  className={`relay-orbit-edge ${tone}${pulsing && tone === "is-checking" ? " is-pulsing" : ""}${selected ? " is-active" : ""}${selectedId !== null && !selected ? " is-dim" : ""}`}
-                />
-                {agents.map(({ agent, at: agentAt }) => (
-                  <line
-                    key={`link:${agent.key}`}
-                    x1={at.x}
-                    y1={at.y}
-                    x2={agentAt.x}
-                    y2={agentAt.y}
-                    className={`relay-orbit-agent-link${agent.agent?.state === "blocked" ? " is-blocked" : agent.agent?.state === "working" ? " is-working" : ""}`}
-                  />
-                ))}
+                {edges.map(({ route, edge, tone }) => <g key={route}>
+                  {tone === "is-ssh" && <path d={edge} className={`relay-orbit-edge-sleeve is-ssh${selected ? " is-active" : ""}${dim ? " is-dim" : ""}`} />}
+                  <path d={edge} className={`relay-orbit-edge ${tone}${selected ? " is-active" : ""}${dim ? " is-dim" : ""}`} />
+                  {flowing && !dim && (route === "relay" && layout.relayHub !== null ? <OrbitFlow kind="relay-leg" path={edge} slow={relaySlow} />
+                    : tone === "is-ssh" ? <OrbitFlow kind="ssh" path={edge} reversePath={orbitLine(at, layout.center)} />
+                    : tone === "is-direct" ? <OrbitFlow kind={route === "lan" ? "lan" : "direct"} path={edge} /> : null)}
+                </g>)}
               </g>
             );
           })}
 
-          {showAgents && placed.flatMap(({ agents }) =>
-            agents.map(({ agent, at }) => {
-              const label = agent.agent ? agent.agent.label : t("+{n} more", { n: agent.foldedCount });
-              const state = agent.agent?.state;
-              return (
-                <g key={agent.key} transform={`translate(${at.x} ${at.y})`}>
-                  <title>{label}</title>
+          {layout.relayHub !== null && (
+            <g
+              className={`relay-orbit-relay-hub${relaySlow ? " is-slow" : ""}${relaySelected ? " is-active" : ""}${relayDim ? " is-dim" : ""}`}
+              data-orbit-relay-hub=""
+              transform={`translate(${layout.relayHub.x} ${layout.relayHub.y})`}
+              aria-hidden="true"
+            >
+              {layout.compact ? (
+                <>
                   <circle
-                    r={10.5}
-                    className={`relay-orbit-agent-circle${state === "blocked" ? " is-blocked" : state === "working" ? ` is-working${pulsing ? " is-pulsing" : ""}` : ""}`}
+                    r={11}
+                    className={`relay-orbit-relay-hub-box${flowing && !relayDim ? " is-live" : ""}${relaySlow ? " is-slow" : ""}`}
                   />
-                  <text y={4} textAnchor="middle" className="relay-orbit-agent-initial">{agent.agent ? agent.agent.initial : `+${agent.foldedCount}`}</text>
-                  <text y={agent.labelBelow ? 24 : -16} textAnchor="middle" className="relay-orbit-agent-label">
-                    {truncateOrbitLabel(label, 12)}
+                  <path
+                    d="M-3 2.5h5.8a2.2 2.2 0 0 0 .3-4.35A3.2 3.2 0 0 0 -3.1 -0.6 2 2 0 0 0 -3 2.5z"
+                    className="relay-orbit-relay-hub-icon"
+                  />
+                </>
+              ) : (
+                <>
+                  <rect
+                    x={-relayHubWidth / 2}
+                    y={-12}
+                    width={relayHubWidth}
+                    height={24}
+                    rx={12}
+                    className={`relay-orbit-relay-hub-box${flowing && !relayDim ? " is-live" : ""}${relaySlow ? " is-slow" : ""}`}
+                  />
+                  <path
+                    d="M-3 2.5h5.8a2.2 2.2 0 0 0 .3-4.35A3.2 3.2 0 0 0 -3.1 -0.6 2 2 0 0 0 -3 2.5z"
+                    transform={`translate(${-relayHubWidth / 2 + 12} 0)`}
+                    className="relay-orbit-relay-hub-icon"
+                  />
+                  <text x={-relayHubWidth / 2 + 21} y={3.5} className="relay-orbit-relay-hub-label">
+                    {relayHubLabel}
                   </text>
-                </g>
-              );
-            }),
+                </>
+              )}
+            </g>
           )}
 
           {placed.map(({ node, at }) => {
             const selected = selectedId === node.id;
-            const onActivate = () => onSelect(selected ? null : node);
+            const selectable = node.targetKind !== null;
+            const onActivate = () => { if (selectable) onSelect(selected ? null : node); };
             const onKeyDown = (event: ReactKeyboardEvent<SVGGElement>) => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 onActivate();
               }
             };
-            const activeAgents = node.working + node.blocked;
             const isSlow = node.rttMs !== null && node.rttMs > SLOW_MS;
-            const subTone = node.route === "relay" ? (isSlow ? " is-slow" : " is-relay") : "";
+            const subTone = node.route === "relay"
+              ? (isSlow ? " is-slow" : " is-relay")
+              : isSshOrbitRoute(node.route) && node.connected
+                ? " is-ssh"
+                : "";
+            const words = node.kind === "pc" && node.state !== node.subtitle
+              ? [node.label, node.state, node.subtitle]
+              : [node.label, node.subtitle];
             return (
               <g
                 key={node.id}
-                role="button"
-                tabIndex={0}
-                aria-pressed={selected}
-                aria-label={[node.label, node.subtitle].filter(Boolean).join(", ")}
+                role={selectable ? "button" : "img"}
+                tabIndex={selectable ? 0 : undefined}
+                aria-pressed={selectable ? selected : undefined}
+                aria-label={words.join(", ")}
                 data-orbit-node={node.id}
                 data-sheet-stroke="own"
                 transform={`translate(${at.x} ${at.y})`}
                 className={`relay-orbit-node${node.offline ? " is-away" : ""}${selectedId !== null && !selected ? " is-dim" : ""}`}
                 onClick={() => { if (!consumeDragClick(node.id)) onActivate(); }}
-                onKeyDown={onKeyDown}
+                onKeyDown={selectable ? onKeyDown : undefined}
                 onPointerDown={(event) => press(node.id, event)}
                 onPointerMove={move}
                 onPointerUp={(event) => { release(event); }}
                 onPointerCancel={(event) => { release(event, true); }}
               >
-                <title>{[node.label, node.subtitle].filter(Boolean).join("\n")}</title>
+                <title>{words.join("\n")}</title>
                 <circle r={NODE_REACH} className="relay-orbit-node-reach" />
                 <g className="relay-orbit-node-mark">
                   <circle r={nodeRadius} className={`relay-orbit-node-ring ${ringToneClass(node, selected)}`} />
                   <g className="relay-orbit-node-icon"><NodeGlyph kind={node.kind} size={layout.compact ? 13 : 14} /></g>
-                  {node.status !== null && <OrbitStatusGlyph state={node.status} x={statusOffset} y={statusOffset} />}
+                  {node.status !== null && <OrbitStatusGlyph state={node.status} label={node.state} x={statusOffset} y={statusOffset} />}
                 </g>
-                {/* a count is words: outside the mark, so it is never faded with it */}
-                {activeAgents > 0 && node.connected && (
-                  <g transform={`translate(${nodeRadius - 3} ${-(nodeRadius - 3)})`} aria-hidden="true">
-                    <circle r={8} className={`relay-orbit-badge${node.blocked > 0 ? " is-attention" : ""}`} />
-                    <text y={4} textAnchor="middle" className="relay-orbit-badge-text">{activeAgents > 9 ? "9+" : activeAgents}</text>
-                  </g>
-                )}
                 <text y={nodeRadius + 14} textAnchor="middle" className="relay-orbit-label">
-                  {truncateOrbitLabel(node.label, layout.labelChars)}
+                  {truncateTailedLabel(node.label, node.tail, layout.labelChars)}
                 </text>
                 {node.subtitle !== "" && (
                   <text y={nodeRadius + 27} textAnchor="middle" className={`relay-orbit-sub${subTone}`}>
@@ -409,13 +510,12 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
           })}
 
           <g transform={`translate(${layout.center.x} ${layout.center.y})`}>
-            <circle r={29} className="relay-orbit-center-ring" />
             <circle r={22} className={`relay-orbit-center-core${relayOff ? " is-off" : ""}`} />
             <g className={`relay-orbit-center-icon${relayOff ? " is-off" : ""}`}>
               <Laptop x={-9} y={-9} width={18} height={18} aria-hidden="true" />
             </g>
             <text y={42} textAnchor="middle" className="relay-orbit-label">
-              {truncateOrbitLabel(model.center.label, 18)}
+              {truncateTailedLabel(model.center.label, model.center.tail, 18)}
             </text>
             <text y={55} textAnchor="middle" className="relay-orbit-sub">
               {truncateOrbitLabel(centerSub, 22)}
@@ -423,17 +523,19 @@ const OrbitCanvas = memo(function OrbitCanvas({ model, pending, showAgents, sele
           </g>
         </svg>
       </div>
-      {/* in a corner, which no ring reaches: nothing drawn lies under the words, and the drawing keeps the whole box whether or not they are there */}
-      {layout.foldedCount > 0 && (
-        <p className="relay-orbit-folded">{t("{shown} of {total} shown", { shown: layout.nodes.length, total: nodes.length })}</p>
+      {/* The corner is clear of the rings, so the count takes no space from the drawing. */}
+      {folded !== null && (onShowList === undefined
+        ? <p className="relay-orbit-folded">{folded}</p>
+        : <button type="button" className="relay-orbit-folded" onClick={onShowList}>{folded}</button>
       )}
+      {/* The foot of the box is clear of the rings too, so the line takes no space from the drawing and moves nothing in it. */}
+      {nothing !== null && <p className="settings-hint relay-orbit-empty">{nothing}</p>}
     </div>
   );
 });
 
 function OrbitInspector({ node, onClear }: { readonly node: OrbitNode; readonly onClear: () => void }) {
   const t = useT();
-  const active = node.working + node.blocked;
   return (
     <div className="relay-orbit-inspector" data-testid="orbit-inspector">
       <div className="relay-orbit-inspector-meta">
@@ -444,7 +546,6 @@ function OrbitInspector({ node, onClear }: { readonly node: OrbitNode; readonly 
         {node.rttMs !== null && (
           <span>· <span className={node.rttMs > SLOW_MS ? "connection-slow" : undefined}>{t("{n} ms", { n: node.rttMs })}</span></span>
         )}
-        {active > 0 && <span>· {t("{n} active agents", { n: active })}</span>}
       </div>
       <button type="button" className="btn" onClick={onClear}>{t("Clear selection")}</button>
     </div>
@@ -454,9 +555,12 @@ function OrbitInspector({ node, onClear }: { readonly node: OrbitNode; readonly 
 interface OrbitRoster {
   readonly machines: readonly Machine[];
   readonly devices: DeviceListStore;
+  readonly accountDevices?: readonly RegisteredDevice[] | undefined;
   readonly relayStatus: RelayStatus | null;
   readonly watching: boolean;
   readonly guest: boolean;
+  /** this browser came in through this PC's open gate (RelayOrbitMap `openGate`) */
+  readonly openGate: boolean;
   readonly selectedTarget: OrbitTarget | null;
   readonly onSelectTarget: (target: OrbitTarget | null) => void;
 }
@@ -466,29 +570,31 @@ interface OrbitRoster {
  * object for as long as it would draw the same: it is only words, numbers and flags, so its text tells whether it
  * changed, and a tick of the roster that changes nothing the map shows lays out and draws nothing again.
  */
-function useOrbit({ machines, devices: deviceList, relayStatus, watching, guest, selectedTarget, onSelectTarget }: OrbitRoster) {
+function useOrbit({ machines, devices: deviceList, accountDevices, relayStatus, watching, guest, openGate, selectedTarget, onSelectTarget }: OrbitRoster) {
   const t = useT();
   const devices = useSyncExternalStore(deviceList.subscribe, deviceList.get);
+  // each PC as the list has it, with this page's check of it: a new reader each draw, so the text below decides
+  const rowOf = useMachineRow();
+  const links = useOrbitLinks(machines);
   const drawn = useMemo(
-    () => JSON.stringify(buildOrbitModel({ machines, devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t })),
-    [machines, devices, relayStatus, watching, guest, t],
+    () => JSON.stringify(buildOrbitModel({ machines, accountDevices, devices: devices ?? NO_DEVICES, relayStatus, watching, guest, t, rowOf, links })),
+    [machines, devices, accountDevices, relayStatus, watching, guest, t, rowOf, links],
   );
   const model = useMemo(() => JSON.parse(drawn) as OrbitModel, [drawn]);
-  const selectedId = selectedTarget ? `${selectedTarget.kind}:${selectedTarget.id}` : null;
   const selected = useMemo(
-    () => (selectedId === null ? null : model.nodes.find((node) => node.id === selectedId) ?? null),
-    [model.nodes, selectedId],
+    () => model.nodes.find(node => node.targetKind === selectedTarget?.kind && node.targetId === selectedTarget.id) ?? null,
+    [model.nodes, selectedTarget],
   );
   const onSelect = useCallback((node: OrbitNode | null) => {
-    onSelectTarget(node === null ? null : { kind: node.targetKind, id: node.targetId });
+    if (node === null || node.targetKind !== null) onSelectTarget(node === null ? null : { kind: node.targetKind, id: node.targetId });
   }, [onSelectTarget]);
-  return { model, pending: devices === null, selected, onSelect };
+  return { model, devices, pending: devices === null, nothing: orbitNothing(t, devices, openGate, model.center.totalCount), selected, onSelect };
 }
 
 export interface RelayOrbitStageProps extends OrbitRoster {
-  readonly showAgents: boolean;
   /** the map is open over the app: this place is kept as it is, and nothing is drawn in it a second time */
   readonly covered: boolean;
+  readonly onShowList: (() => void) | undefined;
 }
 
 /**
@@ -496,31 +602,30 @@ export interface RelayOrbitStageProps extends OrbitRoster {
  * is drawn whether or not the map is open over the app, so the list is where it will be when the picked row is
  * brought into view.
  */
-export function RelayOrbitStage({ showAgents, covered, ...roster }: RelayOrbitStageProps) {
-  const { model, pending, selected, onSelect } = useOrbit(roster);
+export function RelayOrbitStage({ covered, onShowList, ...roster }: RelayOrbitStageProps) {
+  const { model, pending, nothing, selected, onSelect } = useOrbit(roster);
   return (
     <>
       {covered
         ? <div className="relay-orbit-stage" />
-        : <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} limit={INLINE_ORBIT_NODES} />}
+        : <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} limit={INLINE_ORBIT_NODES} />}
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
     </>
   );
 }
 
 export interface RelayOrbitDialogProps extends OrbitRoster {
-  readonly showAgents: boolean;
-  readonly onToggleAgents: (next: boolean) => void;
   readonly onClose: () => void;
+  readonly onShowList: (() => void) | undefined;
 }
 
 /** The map over the app, with room for every node the roster has. */
-export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, ...roster }: RelayOrbitDialogProps) {
+export function RelayOrbitDialog({ onClose, onShowList, ...roster }: RelayOrbitDialogProps) {
   const t = useT();
   const titleId = useId();
   const surface = useFocusTrap<HTMLDivElement>(true);
   usePhoneSheetBack(onClose, true);
-  const { model, pending, selected, onSelect } = useOrbit(roster);
+  const { model, devices, pending, nothing, selected, onSelect } = useOrbit(roster);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -547,20 +652,16 @@ export function RelayOrbitDialog({ showAgents, onToggleAgents, onClose, ...roste
         <div className="relay-orbit-head-text">
           <span id={titleId} className="settings-label">{t("Connection map")}</span>
           <span className="relay-orbit-summary">
-            {t("{connected} of {total} connected", { connected: model.center.connectedCount, total: model.center.totalCount })}
+            {orbitSummary(t, devices, { connected: model.center.connectedCount, total: model.center.totalCount, ...(model.center.deviceCount === undefined ? {} : { devices: model.center.deviceCount }) })}
           </span>
         </div>
         <div className="relay-orbit-actions">
-          <label className="relay-orbit-toggle">
-            {t("Agents & motion")}
-            <Toggle checked={showAgents} label={t("Agents & motion")} onChange={onToggleAgents} />
-          </label>
           <button type="button" className="icon-button" aria-label={t("Close")} title={t("Close")} onClick={onClose}>
             <X aria-hidden="true" />
           </button>
         </div>
       </div>
-      <OrbitCanvas model={model} pending={pending} showAgents={showAgents} selectedId={selected?.id ?? null} onSelect={onSelect} />
+      <OrbitCanvas model={model} pending={pending} nothing={nothing} selectedId={selected?.id ?? null} onSelect={onSelect} onShowList={onShowList} />
       {selected !== null && <OrbitInspector node={selected} onClear={() => onSelect(null)} />}
       <div className="relay-orbit-footer">
         <OrbitLegend />

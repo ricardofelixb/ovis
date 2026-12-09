@@ -1,6 +1,5 @@
 import type { Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
-import { pcSession } from "../lib/relay/pcSession.ts";
 import { pcRow, type PcRow, type PcRowWord } from "../lib/relay/pcRow.ts";
 
 export function pcWordText(word: PcRowWord | "in-use", t: Translate): string {
@@ -16,13 +15,9 @@ export function pcWordText(word: PcRowWord | "in-use", t: Translate): string {
     case "connecting": return t("Connecting…");
     case "reconnecting": return t("Reconnecting…");
     case "failed": return t("Could not reach this machine");
-    case "held": return t("New PC");
+    case "approval": return t("Waiting for your approval|pc state");
     case "in-use": return t("In use now|pc state");
   }
-}
-
-export function machineStateText(machine: Parameters<typeof pcSession>[0], t: Translate): string {
-  return pcWordText(pcRow({ session: pcSession(machine) }).word, t);
 }
 
 function checkedAt(at: number | undefined, t: Translate, now?: number): string | null {

@@ -1,6 +1,20 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `fe84904ce4c897a82fe617ab1820800b866f1aea`. The starting-file inventory and older verification entries below describe earlier syncs.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `9ac8407b4c864e1a10c174085895b7c9db87198f`. The starting-file inventory and older verification entries below describe earlier syncs.
+
+## Upstream sync to 9ac8407b4
+
+| Conflicts | Resolution |
+| --- | --- |
+| `server/account/account-dispatch.contract.test.ts`, `server/dispatch.ts`, `server/index.ts` | Use upstream's paired-device rights and tests. Keep fork services, Pane Views, Computer, Pi voice and device-scoped event wiring. |
+| `server/account/mailbox.ts` | Preserve the disabled-service error before fetch and use upstream's retry handling for HTTP responses. |
+| `server/core/connections.test.ts`, `server/machine-api.ts` | Keep the device-scoped Open and Omarchy hooks and tests beside upstream's shared machine-event document and PC links. |
+| `server/machines.ts` | Keep runtime capabilities and source bundle identity alongside Tailscale approval and SSH retry states. |
+| `src/App.tsx`, `src/components/MachineSidebar.tsx` | Use upstream's PC roster, connection states, retry controls and tab-close guard. Keep Computer, Pixel Office, footer slots, hidden-pane bars and the phone's New workspace button. |
+| `src/components/PaneTerminal.tsx`, `src/lib/useSelection.ts`, `src/lib/useMachineRoster.ts` | Keep quiet receipts, terminal drags and hidden-agent selection. Use upstream's Agy wait state and strip account-only PCs on sign-out before applying the hidden lens. |
+| `src/lib/compose.ts` | Keep the fork's voice action; use upstream's model fitting. |
+
+`2d6e38af5` replaces the fork's mark-only model fallback from `3e98f60e4`: the composer keeps the name and yields other controls first. The account-only restrictions and new-PC wait came from upstream; `efd635ec6`, `25276beec` and `91e728da5` replace them. Upstream did not change its lockfile; Bun regenerated it with the fork's editor dependencies and verified the result with a frozen install.
 
 ## Upstream sync to fe84904ce
 

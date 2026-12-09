@@ -12,8 +12,9 @@ import { INLINE_ORBIT_NODES } from "../lib/relayOrbitLayout.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { DEVICES_CHANGED_EVENT } from "../lib/useRelay.ts";
 import { DevicesPanel } from "./DevicesPanel.tsx";
-import { createDeviceListStore, ORBIT_EMPTY_KEY, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
+import { createDeviceListStore, RelayOrbitDialog, RelayOrbitMap, RelayOrbitStage, useOrbitSelection, type RelayOrbitMapProps } from "./RelayOrbitMap.tsx";
 import { SettingsQuery } from "./SettingsControls.tsx";
+import { PagePcs } from "./PagePcs.tsx";
 import { MyPcRow } from "./SettingsDevicesPage.tsx";
 
 const pane = (agent: string, status: HerdrPane["agent_status"]): HerdrPane => ({
@@ -118,9 +119,58 @@ const map = ({ devices = [iphone], ...props }: MapProps & { readonly devices?: r
   if (devices !== null) list.set(devices);
   return <RelayOrbitMap machines={[localPc, gpuPc]} devices={list} relayStatus={relayStatus} watching={false} guest={false} selectedTarget={null} onSelectTarget={select} {...props} />;
 };
+const signedIn = (props: Parameters<typeof map>[0]) => <SettingsProvider><PagePcs shown watching
+  accountSource={{ account: async () => "viewer", list: async () => ({ account: "viewer", pcs: [] }), admit: async () => {} }}>
+  {map({ ...props, machines: [localPc] })}</PagePcs></SettingsProvider>;
+const registered = { key: "viewer-key", no: 1, label: "Account phone", current: true, lastUse: null, os: null };
+
+it("retains the host device row when the signed-in account directory is unavailable or has no match", async () => {
+  const paired = { ...lanPhone, current: false, through_account: true as const, account_device_key: "foreign" };
+  for (const accountDevices of [undefined, [], [registered]]) {
+    await page.render(signedIn({ accountDevices, devices: [paired] }));
+    const ids = nodes().map(el => el.getAttribute("data-orbit-node"));
+    expect(ids).toContain(`device:${paired.id}`);
+    expect(page.one(".relay-orbit-edge.is-direct")).toBeDefined();
+    expect(summary()).toBe(accountDevices?.length ? "0 of 0 PCs on · 2 devices" : "0 of 0 PCs on · 1 device");
+  }
+});
+
+it("offers no list selection on tapping an account device until this host has its row", async () => {
+  const picked = mock((_target: Parameters<RelayOrbitMapProps["onSelectTarget"]>[0]) => {});
+  const draw = (devices: readonly PairedDevice[]) => page.render(signedIn({ devices, accountDevices: [registered], onSelectTarget: picked }));
+  const id = `account-device:${registered.key}`;
+  await draw([]);
+  await pick(id);
+  expect(picked).not.toHaveBeenCalled();
+  expect(node(id).getAttribute("role")).not.toBe("button");
+  await draw([{ ...lanPhone, through_account: true, account_device_key: registered.key }]);
+  await pick(id);
+  expect(picked.mock.calls).toEqual([[{ kind: "device", id: lanPhone.id }]]);
+});
+
+it("draws the code-paired viewer once, on its host route, without merging another device of the same name", async () => {
+  const picked = mock((_target: Parameters<RelayOrbitMapProps["onSelectTarget"]>[0]) => {});
+  const twin: PairedDevice = { ...iphone, id: "twin", label: registered.label, current: false };
+  await page.render(signedIn({ accountDevices: [registered], devices: [lanPhone, twin], onSelectTarget: picked }));
+  const id = `account-device:${registered.key}`;
+  expect(nodes().map(el => el.getAttribute("data-orbit-node")).sort()).toEqual([id, "device:twin"]);
+  expect(node(id).getAttribute("aria-label")).toBe("Account phone, In use now");
+  expect(node(id).querySelector(".relay-orbit-sub")?.textContent).toBe("In use now");
+  expect(node(id).querySelector(".relay-orbit-status")).toBeNull();
+  expect(page.container.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(1);
+  await pick(id);
+  expect(picked.mock.calls).toEqual([[{ kind: "device", id: lanPhone.id }]]);
+});
+
 /** The map's place at the top of the page. */
 const card = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-map"]');
 const summary = () => card()?.querySelector(".relay-orbit-summary")?.textContent ?? null;
+/** This PC in the middle of the drawing, by the name drawn under it. */
+const centre = (within: ParentNode | null = card()) => within?.querySelector(".relay-orbit-center-core")?.parentElement?.querySelector(".relay-orbit-label")?.textContent ?? null;
+/** What the drawing says at its foot while nothing is around this PC. */
+const nothing = (within: ParentNode | null = card()) => within?.querySelector(".relay-orbit-empty")?.textContent ?? null;
+/** What the list says of its devices while it has none to draw. */
+const noDevices = () => document.querySelector(".devices-panel > .settings-hint:not([role])")?.textContent ?? null;
 const opener = () => document.querySelector<HTMLButtonElement>('[data-testid="relay-orbit-open"]');
 const dialog = () => document.querySelector<HTMLElement>('[data-testid="relay-orbit-fullscreen"]');
 /** Presses the map's button and waits, as the map does, for the drawing's chunk. */
@@ -141,8 +191,6 @@ function ListAndMap(props: MapProps) {
     </div>
   );
 }
-const agentsSwitch = (within: ParentNode | null = card()) => within!.querySelector<HTMLButtonElement>('[role="switch"]')!;
-const pulsing = () => document.querySelectorAll(".is-pulsing").length;
 
 /** GET /api/devices answered by the test, one read at a time. */
 function heldDeviceReads() {
@@ -157,63 +205,11 @@ function heldDeviceReads() {
   return { reads, restore: () => spy.mockRestore() };
 }
 
-it("draws nothing while only this PC exists and its devices were read as none", async () => {
-  await page.render(<SettingsProvider>{map({ machines: [localPc], devices: [] })}</SettingsProvider>);
-  expect([card(), opener()]).toEqual([null, null]);
-});
-
-it("draws the map in its place on the page, with agents and motion off until switched on", async () => {
+it("draws the map in its place on the page", async () => {
   await page.render(<SettingsProvider>{map()}</SettingsProvider>);
   expect(nodes()).toHaveLength(2);
   expect(dialog()).toBeNull();
   expect(summary()).toBe("2 of 2 connected");
-  expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(0);
-  expect(agentsSwitch().getAttribute("aria-checked")).toBe("false");
-  expect(pulsing()).toBe(0);
-
-  await act(async () => { agentsSwitch().click(); });
-  expect(agentsSwitch().getAttribute("aria-checked")).toBe("true");
-  expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
-  expect(pulsing()).toBe(1);
-  // what the taller box for the agents' ring is keyed on (RelayOrbitMap.css)
-  expect(card()!.hasAttribute("data-agents")).toBe(true);
-});
-
-it("shows the agents without any pulse under reduced motion, and stops the pulse while the page is hidden", async () => {
-  const realMatchMedia = window.matchMedia;
-  let reduced = true;
-  window.matchMedia = ((query: string) => ({
-    matches: reduced && query === "(prefers-reduced-motion: reduce)",
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
-  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
-  try {
-    await page.render(<SettingsProvider>{map()}</SettingsProvider>);
-    await act(async () => { agentsSwitch().click(); });
-    expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
-    expect(pulsing()).toBe(0);
-
-    reduced = false;
-    await page.render(null);
-    await page.render(<SettingsProvider>{map()}</SettingsProvider>);
-    await act(async () => { agentsSwitch().click(); });
-    expect(pulsing()).toBe(1);
-
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    await act(async () => { document.dispatchEvent(new page.window.Event("visibilitychange") as unknown as Event); });
-    expect(pulsing()).toBe(0);
-    expect(document.querySelectorAll(".relay-orbit-agent-circle")).toHaveLength(1);
-  } finally {
-    window.matchMedia = realMatchMedia;
-    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
-    else Reflect.deleteProperty(document, "visibilityState");
-  }
 });
 
 it("activates nodes via standalone click, pointer tap, or keyboard, and suppresses post-drag click", async () => {
@@ -293,33 +289,26 @@ it("draws no PC before the devices are read, so nothing in it moves when they ar
   }
 });
 
-it("gives its place back when the first read finds nothing to draw", async () => {
+it("keeps its place when the first read finds nothing to draw: this PC alone, saying what the list says of no devices", async () => {
   const devices = heldDeviceReads();
   try {
     await page.render(<SettingsProvider><ListAndMap /></SettingsProvider>);
-    expect(card()).not.toBeNull();
+    const kept = card();
+    expect(kept).not.toBeNull();
 
     await act(async () => { devices.reads.shift()!.answer([]); });
-    expect(card()).toBeNull();
+    // the same element, compared by identity: a failure then says so in a line, not in a print of the element
+    expect(card() === kept).toBe(true);
+    // the list says it of its devices in a line of its own, and the drawing says it under this PC in the same words;
+    // the head has nothing to count
+    expect(noDevices()).not.toBeNull();
+    expect([nothing(), summary(), nodes().length, centre(), opener() !== null]).toEqual([noDevices(), "", 0, localPc.name, true]);
   } finally {
     devices.restore();
   }
 });
 
-it("takes no place before the read on a PC that says nothing was ever paired, and draws a device it lists all the same", async () => {
-  const devices = heldDeviceReads();
-  try {
-    await page.render(<SettingsProvider><ListAndMap nothingPaired /></SettingsProvider>);
-    expect(card()).toBeNull();
-
-    await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
-    expect(nodes()).toHaveLength(1);
-  } finally {
-    devices.restore();
-  }
-});
-
-it("keeps no place on the next visit after a read found nothing to draw, and keeps it again after one that did", async () => {
+it("keeps its place on every visit, the one after a read that found nothing to draw too", async () => {
   const devices = heldDeviceReads();
   const visit = async (): Promise<void> => {
     await page.render(null);
@@ -328,16 +317,12 @@ it("keeps no place on the next visit after a read found nothing to draw, and kee
   try {
     await visit();
     await act(async () => { devices.reads.shift()!.answer([]); });
-    expect(window.localStorage.getItem(ORBIT_EMPTY_KEY)).not.toBeNull();
 
     await visit();
-    expect(card()).toBeNull();
+    // nothing is known to draw, and the visit before found nothing: the place is taken all the same
+    expect([summary(), nothing(), nodes().length, centre()]).toEqual(["Loading…", null, 0, localPc.name]);
     await act(async () => { devices.reads.shift()!.answer([lanPhone]); });
-    expect(nodes()).toHaveLength(1);
-    expect(window.localStorage.getItem(ORBIT_EMPTY_KEY)).toBeNull();
-
-    await visit();
-    expect(card()).not.toBeNull();
+    expect([nothing(), nodes().length]).toEqual([null, 1]);
   } finally {
     devices.restore();
   }
@@ -399,9 +384,8 @@ it("does not draw direct edges or ready dots for unverified devices and reconnec
   );
 
   expect(summary()).toBe("0 of 3 connected");
-  expect(document.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(0);
-  expect(document.querySelectorAll(".relay-orbit-edge.is-unknown")).toHaveLength(2);
-  expect(document.querySelectorAll(".relay-orbit-edge.is-checking")).toHaveLength(1);
+  // a line is how this PC reaches a node now: none to a device not seen connected or a PC still reconnecting
+  expect(document.querySelectorAll(".relay-orbit-edge")).toHaveLength(0);
   expect(document.querySelectorAll('.relay-orbit-status[data-state="ready"]')).toHaveLength(0);
   const inspector = document.querySelector('[data-testid="orbit-inspector"]')!;
   expect(inspector.textContent).toContain("Last seen");
@@ -480,23 +464,22 @@ it("resumes returning a dragged node to its orbit if tapped mid-animation, while
   }
 });
 
-it("goes, with the map open over the app, when the roster empties, and comes back closed", async () => {
+it("stays open over the app when the roster empties, drawing this PC alone, and draws a PC that comes back", async () => {
   const draw = (machines: readonly Machine[]) => page.render(<SettingsProvider>{map({ machines, devices: [] })}</SettingsProvider>);
 
   await draw([localPc, gpuPc]);
   await openMap();
-  expect(dialog()).not.toBeNull();
+  expect(nodes(dialog())).toHaveLength(1);
 
   await draw([localPc]);
-  expect([card(), dialog()]).toEqual([null, null]);
+  expect([card() !== null, nodes(dialog()).length, centre(dialog()), nothing(dialog()) !== null]).toEqual([true, 0, localPc.name, true]);
 
   await draw([localPc, gpuPc]);
-  expect(nodes()).toHaveLength(1);
-  expect(dialog()).toBeNull();
+  expect([nodes(dialog()).length, nothing(dialog())]).toEqual([1, null]);
 });
 
 it("is found by Settings search as one row, by its name and its words, with no drawing among the results", async () => {
-  const search = (words: readonly string[]) => page.render(<SettingsProvider><SettingsQuery.Provider value={words}>{map()}</SettingsQuery.Provider></SettingsProvider>);
+  const search = (words: readonly string[], props?: Parameters<typeof map>[0]) => page.render(<SettingsProvider><SettingsQuery.Provider value={words}>{map(props)}</SettingsQuery.Provider></SettingsProvider>);
 
   await search(["font", "size"]);
   expect(opener()).toBeNull();
@@ -505,19 +488,24 @@ it("is found by Settings search as one row, by its name and its words, with no d
     expect(opener()?.textContent).toBe("Open map");
     expect(card()).toBeNull();
   }
+  // found with nothing around this PC too, and its button opens the map of this PC alone
+  await search(["connection", "map"], { machines: [localPc], devices: [] });
+  expect(opener()?.textContent).toBe("Open map");
+  await openMap();
+  expect([nodes(dialog()).length, centre(dialog()), nothing(dialog()) !== null]).toEqual([0, localPc.name, true]);
 });
 
-it("draws one ring of nodes in its place and all that fit over the app, says how many it shows, and nothing in the drawing is not a button", async () => {
+it("draws one ring on the card and all nodes that fit in the dialog, with a plain count when there is no list action", async () => {
   const many = Array.from({ length: 45 }, (_, index) => ({ id: `pc-${index}`, kind: "ssh", name: `pc-${index}`, enabled: true, state: "disconnected", snapshot: null, error: null }) as unknown as Machine);
   await page.render(<SettingsProvider>{map({ machines: [localPc, ...many], devices: [] })}</SettingsProvider>);
   expect(nodes()).toHaveLength(INLINE_ORBIT_NODES);
-  expect(card()!.querySelector(".relay-orbit-folded")?.textContent).toBe(`${INLINE_ORBIT_NODES} of 45 shown`);
+  expect(card()!.querySelector("p.relay-orbit-folded")?.textContent).toBe(`${INLINE_ORBIT_NODES} of 45 shown`);
   expect(summary()).toBe("0 of 45 connected");
 
   await openMap();
   expect(nodes(dialog())).toHaveLength(40);
   expect(document.querySelectorAll('.relay-orbit-node:not([role="button"])')).toHaveLength(0);
-  expect(dialog()!.querySelector(".relay-orbit-folded")?.textContent).toBe("40 of 45 shown");
+  expect(dialog()!.querySelector("p.relay-orbit-folded")?.textContent).toBe("40 of 45 shown");
 });
 
 it("draws each PC in the state its row of the list shows", async () => {
@@ -544,11 +532,16 @@ it("draws each PC in the state its row of the list shows", async () => {
   const inMap = Object.fromEntries(pcs.map((pc) => [pc.id, dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"] .relay-orbit-status`)?.getAttribute("data-state")]));
   expect(inMap).toEqual(inList);
   expect(inMap).toMatchObject({ refused: "failed", off: "offline" });
-  // the map names each PC's state with the word its list row says, one word per fact (a connected PC is named by its way)
-  for (const pc of pcs.filter((pc) => pc.state !== "connected")) {
-    const listWord = document.querySelector(`li[data-machine="${pc.id}"] .settings-description`)?.textContent;
-    expect(dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"]`)?.getAttribute("aria-label")).toBe(`${pc.id}, ${listWord}`);
+  // The dot and the accessible name say the list's state. The connected PC keeps its route beside the dot.
+  for (const pc of pcs) {
+    const row = page.one(`li[data-machine="${pc.id}"]`);
+    const listWord = row.querySelector(".settings-description")?.textContent;
+    const way = pc.id === "ok" ? row.querySelector(".devices-kind")?.textContent : null;
+    const drawn = dialog()?.querySelector(`[data-orbit-node="machine:${pc.id}"]`);
+    expect(drawn?.getAttribute("aria-label")).toBe([pc.id, listWord, way].filter(Boolean).join(", "));
+    expect(drawn?.querySelector(".relay-orbit-status > title")?.textContent).toBe(listWord);
   }
+  expect(dialog()?.querySelector('[data-orbit-node="machine:ok"] .relay-orbit-sub')?.textContent).toBe("SSH");
   // a session that merely ended is not a PC found off
   for (const [id, word] of [["refused", "Could not reach this machine"], ["old-bridge", "Update needed"], ["off", "Disconnected"], ["manual", "Disconnected"]]) {
     expect(dialog()?.querySelector(`[data-orbit-node="machine:${id}"]`)?.getAttribute("aria-label")).toBe(`${id}, ${word}`);
@@ -640,8 +633,8 @@ it("draws nothing again when the roster ticks with nothing the map shows changed
   await draw([localPc, gpuPc]);
   const first = drawing();
 
-  // a tick of the roster: the same PCs and panes in new objects, as every event of the roster brings them
-  await draw([{ ...localPc }, { ...gpuPc, snapshot: { workspaces: [], panes: [pane("Claude", "working")] } } as unknown as Machine]);
+  // a tick of the roster changes a pane, but no PC or device connection
+  await draw([{ ...localPc }, { ...gpuPc, snapshot: { workspaces: [], panes: [pane("Claude", "blocked")] } } as unknown as Machine]);
   expect(drawing()).toBe(first);
 
   // a tick the map does show is drawn: the check above is not of a map that stopped listening
@@ -776,5 +769,64 @@ it("leaves the row picked in a map a search opened marked for a moment after tha
   } finally {
     jest.useRealTimers();
     devices.restore();
+  }
+});
+
+it("distinguishes Direct, 1-hop Relay and SSH tunnel edges, omits decorative rings and offline wires, and respects reduced motion", async () => {
+  const tsPc = { id: "ts-pc", kind: "relay", name: "macbook", enabled: true, state: "connected", route: "direct", direct_via: "tailscale", snapshot: null, error: null } as unknown as Machine;
+  const sshPc = { id: "ssh-pc", kind: "ssh", name: "gpu-ssh", enabled: true, state: "connected", snapshot: null, error: null } as unknown as Machine;
+  const offPc = { id: "off-pc", kind: "ssh", name: "old-box", enabled: true, state: "disconnected", snapshot: null, error: null } as unknown as Machine;
+  const realMatchMedia = window.matchMedia;
+  let reduced = false;
+  window.matchMedia = ((query: string) => ({
+    matches: reduced && query === "(prefers-reduced-motion: reduce)",
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  try {
+    await page.render(<SettingsProvider>{map({ machines: [localPc, gpuPc, tsPc, sshPc, offPc], devices: [] })}</SettingsProvider>);
+
+    // No decorative orbit rings or center halo; no edge drawn to confirmed-offline PC.
+    expect(document.querySelectorAll(".relay-orbit-ring, .relay-orbit-center-ring")).toHaveLength(0);
+    expect(document.querySelectorAll(".relay-orbit-edge.is-offline")).toHaveLength(0);
+
+    // Distinct transport styles: 1 Direct (Tailscale), 1 Relay (trunk + leg via shared hub), 1 SSH (core + tunnel sleeve).
+    expect(document.querySelectorAll(".relay-orbit-edge.is-direct")).toHaveLength(1);
+    expect(document.querySelectorAll(".relay-orbit-edge.is-relay")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-orbit-relay-hub]")).toHaveLength(1);
+    expect(document.querySelector("[data-orbit-relay-hub]")!.textContent).toBe("Seoul relay");
+    expect(document.querySelectorAll(".relay-orbit-edge.is-ssh")).toHaveLength(1);
+    expect(document.querySelectorAll(".relay-orbit-edge-sleeve.is-ssh")).toHaveLength(1);
+    expect(card()!.querySelector(".relay-orbit-legend-line.is-ssh")).not.toBeNull();
+
+    // Packet flow runs for all three live transports while visible and motion is allowed.
+    expect(document.querySelectorAll('[data-orbit-flow="direct"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-orbit-flow="relay-trunk"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-orbit-flow="relay-leg"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-orbit-flow="ssh"]')).toHaveLength(1);
+
+    // Hidden tab stops all packet flow and hub beat.
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    await act(async () => { document.dispatchEvent(new page.window.Event("visibilitychange") as unknown as Event); });
+    expect(document.querySelectorAll("[data-orbit-flow]")).toHaveLength(0);
+    expect(document.querySelectorAll(".relay-orbit-relay-hub-box.is-live")).toHaveLength(0);
+
+    // Reduced motion also renders zero packet flow even when visible.
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    reduced = true;
+    await page.render(null);
+    await page.render(<SettingsProvider>{map({ machines: [localPc, gpuPc, tsPc, sshPc, offPc], devices: [] })}</SettingsProvider>);
+    expect(document.querySelectorAll("[data-orbit-flow]")).toHaveLength(0);
+    expect(document.querySelectorAll(".relay-orbit-relay-hub-box.is-live")).toHaveLength(0);
+  } finally {
+    window.matchMedia = realMatchMedia;
+    if (visibility) Object.defineProperty(document, "visibilityState", visibility);
+    else Reflect.deleteProperty(document, "visibilityState");
   }
 });

@@ -8,11 +8,12 @@ import { MuxProtocolError, type PairApprover } from "../../../shared/relay-mux.t
 import { RelayShell } from "../../components/RelayShell.tsx";
 import { accountDevice, withAccountDevice } from "../account/accountDevice.ts";
 import { nextOpenStep, openRefusalOf } from "../account/openPc.ts";
-import { directoryProbeTargets, isNewAccountPc, matchesDirectoryTarget, newPcs, type MyPc } from "../account/myPcs.ts";
+import { directoryProbeTargets, matchesDirectoryTarget, newPcs, type MyPc } from "../account/myPcs.ts";
 import { noteSession, SEEN_PCS_MAX } from "../account/seenPcs.ts";
+import { keepFinding, keptAbsence, keptOpenFailure } from "./keptPcFacts.ts";
 import { importPublicKey } from "../../../shared/relay-e2ee.ts";
 import { sameSignIn, SignedOutError } from "../account/service.ts";
-import { indexedAccountStore, type AccountProvider, type AccountSession, type PendingPairing } from "../account/store.ts";
+import { indexedAccountStore, type AccountProvider, type AccountSession, type PendingPairing, type SignInKey } from "../account/store.ts";
 import { SIGN_IN_MS, signInReturn } from "../account/signin.ts";
 import { inNativeApp } from "../nativeApp.ts";
 import { thisDeviceLabel } from "../phone.ts";
@@ -26,26 +27,27 @@ import { takeEntryUrl, watchNavigation } from "./boot.ts";
 import { nativeDirectSocket, nativeDirectTailnet } from "./directSocket.ts";
 import { enrollmentOf, indexedDeviceStore, indexedPendingPush, ServerIdentityChangedError, type RelayDevice, type SavedDevice } from "./device.ts";
 import { holdWaitMs } from "./joinHold.ts";
+import { clearPcRemoved, markPcRemoved, pcRemoval, readRemovals } from "./removedPcs.ts";
 import { signInEntry, failureOf, forgedOffer, forgetsDevice, iosBrowserTab, keyMismatch, offerOf, pairsAgainWithoutKey, shellEntry, oldDashboardHash, markRemovedPc, offerDigest, openWayOf } from "./shellState.ts";
 import { LOCAL_MACHINE } from "../../../shared/machines.ts";
 import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
 import { usageCounters } from "../usageCounters.ts";
-import { setPcNewness, type PcNewness } from "./newPcHere.ts";
 import type { AccountView, Attempt, RelayShellMount, RelayShellState, SheetJoin } from "./shellState.ts";
 import { openRelayTransport, type RelayTransport } from "./transport.ts";
-import { installOtherPcs, routedTransport } from "./otherPcs.ts";
+import { currentOtherPcs, installOtherPcs, otherPcId, routedTransport } from "./otherPcs.ts";
 import { shellOtherPcs } from "./otherPcsShell.ts";
+import { refreshAccountPeers } from "./removalRefresh.ts";
 import { offerFromCode, shellRelayOf, TypedCodeError } from "./pairCode.ts";
 import { ADMISSION_WAIT_MS, ConsentChangedError, createAccountController } from "./accountController.ts";
 import { pairingSubject, endPairingSubject, withPairingConsent, prepareHandoff, takeHandoff, type PairingHandoff } from "./pairingHandoff.ts";
-import { importAdmissions, migratePageRestriction, readNewWindows } from "./legacyOpenPolicy.ts";
+import { importAdmissions, migratePageRestriction } from "./legacyOpenPolicy.ts";
 import { PC_LIST_URL, firstTabVisit, markTabVisited, issueLaunch, takeLaunch, goToShell, reloadOnForeignTraversal, setShellRoute, shellRoute } from "./shellRoute.ts";
 import { keepShellAccount } from "../account/hostedSignIn.ts";
 import { AccountPcError } from "../account/join.ts";
 import { refusalOf } from "./firstLink.ts";
 import { CHECK_GAP_MS, createPcSweep, directoryRelayHint } from "./pcSweep.ts";
 import type { PcFinding, ProbeTarget } from "./pcStatus.ts";
-import { accountLaunchOff, newPcLaunchNeedsPress, type AccountOpenIntent } from "./pcOpenability.ts";
+import { accountLaunchOff } from "./pcOpenability.ts";
 import { ACCOUNT_READ_WAIT_MS, keyRefused, pairingTakesOver } from "./pcHub.ts";
 import { accountOpenablePcs, lastFirst, openablePcs, pcOpenability } from "./pcPick.ts";
 import { PAGE_LEAVING_EVENT } from "../paneLifetime.ts";
@@ -53,7 +55,6 @@ import { createUpdateFlow, loadObservedVersions, observedVersions, reloadPage, f
 export type { RelayShellMount } from "./shellState.ts";
 export { forgetSavedPc } from "./updateFlow.ts";
 declare const __APP_VERSION__: string;
-const INTRODUCED_GRACE_MS = 15 * 60_000;
 const HOLD_RETRY_MIN_MS = 1_000;
 const HOLD_RETRY_MAX_MS = 30_000;
 /**
@@ -62,6 +63,8 @@ const HOLD_RETRY_MAX_MS = 30_000;
  * (server/account/mailbox.ts SIGN_IN_PULL_MS, SIGN_IN_WAIT_MS). The PC itself tells no wait: #5327 took that out.
  */
 const UNSEEN_KEY_RETRY_MS = 65_000;
+/** How many such tries a page makes before it says the PC has not added this device yet: past the PC's own five-minute read (MAILBOX_PULL_MS). */
+const UNSEEN_KEY_TRIES = 5;
 /** How long a confirm waits for the account service before it stops saying "checking": a service that never answers must not hold the Pair button. */
 export { ACCOUNT_READ_WAIT_MS };
 /** How long a failed saved-PC open waits at most for an optional directory relay hint before showing failure or failing over. */
@@ -124,14 +127,19 @@ function launchOrder(devices: readonly RelayDevice[], opens: boolean, last: stri
 /**
  * The account's PCs a launch with no saved PC to open may go to, to ask to join one on its own page (approved on that PC
  * or a device already in): those this device has no pairing for, that have a way to join and were seen lately, the one
- * opened last first, then the one seen most recently. The launch asks the first its check does not find off. A PC new in the account (new_until) is asked
- * too (security-triage, #16): the request grants nothing, and its approval opens no session without a tap (App). One
- * with an account-key route is not asked: its sheet waits for a press, which can open by key or request a join.
+ * opened last first, then the one seen most recently. The launch asks the first its check does not find off.
+ * It tries the account-key routes before looking for a PC to ask to join.
  */
 export function accountLaunchPcs(pcs: readonly MyPc[], last: string | null = null): (MyPc & { readonly join: NonNullable<MyPc["join"]> })[] {
   const open = pcs.filter((pc): pc is MyPc & { readonly join: NonNullable<MyPc["join"]> } => !pc.paired && pc.join !== undefined && !accountLaunchOff(pc));
   const seen = (pc: MyPc): number => pc.last_seen_at === null ? 0 : Date.parse(pc.last_seen_at);
   return [...open].sort((a, b) => Number(b.server_id === last) - Number(a.server_id === last) || seen(b) - seen(a));
+}
+
+/** Only the PC page can show a mismatch or finish a consent. A background connection
+ * can use a saved entry only when the page would need neither. Navigation sends no credentials. */
+function savedEntryCheck(saved: SavedDevice) {
+  return forgedOffer(offerOf(saved)) ? "identity-changed" as const : saved.pending_consent;
 }
 
 export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
@@ -149,8 +157,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const launchedPc = claimed ? incoming.launchedPc : undefined;
   let lastPc: string | null = null;
   const lastRead = decisions.get("last_pc").then((id) => { lastPc ??= id ?? null; }, () => undefined);
-  let windows: Readonly<Record<string, number>> | undefined;
-  const windowRead = readNewWindows(decisions).then((known) => { windows = known; }, () => undefined);
   const admissionsRead = importAdmissions(decisions).then(() => true, () => false);
   const kept = mount.kept ?? null;
   await loadObservedVersions(store);
@@ -209,6 +215,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   let waitingPc = false, waitingPcName: string | null = null;
   // `noneOnline`: this page's launch asked every saved PC it may open and none answered (the front page says so)
   let launchResumed = false, noneOnline = false;
+  let launchSaved: readonly string[] = [];
   // taken by every page as it loads, acted on by a front page alone: the launch goes on with the saved PCs it did not
   // try yet, then the account's PCs
   if (claimed && incoming.resume && !scoped && entryHash === "") { accountLaunch = true; launchResumed = true; }
@@ -329,7 +336,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       else show({ ...shown, account: withRefusal(account.state) });
       return;
     }
-    if (app !== null && last !== null) setPcNewness(heldOf(last), recheckNewness);
     if (app === null && shown?.kind === "confirm") show(confirmOf(shown.offer));
     // a launch waiting on its card for the account's PCs goes on once they are read
     else if (frontUp() || (accountLaunch && app === null && !left && launchCard !== null && shown === launchCard)) { if (sheetJoin && shown) show(shown); else await showFront(); }
@@ -368,6 +374,38 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   accountRead = !account.enabled;
   // the PC page this shell opens acts on the account through these: Settings → Devices and PCs → Manage account
   keepShellAccount(account.enabled ? {
+    refreshPcs: async (owner) => {
+      const [devices, stored] = await Promise.all([store.list(), account.stored()]);
+      const view = account.state, signedIn = account.signedInAs, key = account.openKey;
+      if (stored?.account !== owner || signedIn?.account !== owner || !sameSignIn(stored, signedIn) || view?.kind !== "signed-in" || !view.pcs) return;
+      // Both surfaces use the launch candidates. Below, reuse sidebar sessions when present
+      // and leave the page PC to refreshConnectedPcs.
+      const targets = candidates(devices);
+      // A hint may wait for the next mailbox pull. Unlike a launch, it need not probe a
+      // PC the directory marks off: even a local clock ahead of the service can cause that mark.
+      const hintTarget = (item: LaunchTarget): boolean => {
+        const pc = view.pcs?.find(row => row.server_id === item.server_id);
+        return pc !== undefined && !accountLaunchOff(pc) && !pcRemoval(readRemovals(), item.server_id, owner) && automaticTarget(item);
+      };
+      await refreshAccountPeers(view.pcs.filter(pc => pc.server_id !== entry.serverId), { devices, key,
+        live: id => entry.serverId === null ? undefined : currentOtherPcs()?.openingTransport(otherPcId(id)),
+        mayOpen: async id => {
+          const target = targets.find(item => item.server_id === id);
+          if (!target || !hintTarget(target) || (target.source === "saved" && savedEntryCheck(target.target) !== undefined) || await reachable([target]) !== id) return false;
+          const current = await account.stored();
+          return current !== undefined && sameSignIn(stored, current) && account.state === view;
+        },
+        open: async (device, accountOpensAll, signal) => {
+          // The probe or a refused account-key open can outlive a saved pairing change.
+          const saved = await store.get(device.server_id);
+          const target = targets.find(item => item.server_id === device.server_id);
+          if (!target || !hintTarget(target) || account.state !== view || (saved && savedEntryCheck(saved) !== undefined)
+            || (!accountOpensAll && (saved?.device_id !== device.device_id || saved?.public_spki !== device.public_spki))) throw new Error("PC no longer available for a background open");
+          return open(offerOf(device), { store: withAccountDevice(store, device), label, accountOpensAll, signal,
+            ...(directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {}) });
+        },
+      });
+    },
     signOut: (shown) => { clearRelayHints(); account.signOut(shown); },
     leave: async (shown) => { const outcome = await account.leave(shown); if (outcome.left) clearRelayHints(); return outcome; },
     signInAgain: (provider, purpose) => account.signInAgain(provider, entry.serverId ?? undefined, purpose),
@@ -471,6 +509,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   };
   /** Saved PCs that cold launch found offline before the initial directory read supplied any regional relay hint. */
   let launchOfflineSaved: readonly RelayDevice[] = [];
+  let ownOffline: { readonly id: string; readonly finding: PcFinding } | null = null;
   const sweep = createPcSweep(store, { active: frontUp, redraw: () => { if (shown?.kind === "list") syncRelayHints(shown.devices); if (shown) show(shown); } }, { ...(mount.checkPc ? { probe: mount.checkPc } : {}), ...(directSocket ? { directSocket: (url: string) => directSocket(url, false) } : {}), extraTargets: accountProbeTargets, extraOwner: () => account.signedInAs?.account ?? null, deferOnVisible: () => account.state?.kind === "signed-in" });
   const toFront = (): void => {
     entries++;
@@ -482,8 +521,26 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     cancelAttempt(); navigate("/");
   };
-  const show = (state: RelayShellState): void => {
+  const show = (screen: RelayShellState, attempt?: Attempt | null): void => {
+    const state = attempt?.accountOpen === undefined ? screen : { ...screen, accountSignIn: true as const };
     shown = state;
+    const pcStatus = new Map(sweep.display);
+    // The wait may have ended with checks still queued or running. Draw their list now; only
+    // call it offline once this page actually found no PC, not because the relay budget was full.
+    let displayed = state;
+    if (state.kind === "list" && state.noneOnline && launchSaved.some(id => {
+      if (!state.devices.some(pc => pc.server_id === id) || keptOpenFailure(id) !== undefined) return false;
+      const now = sweep.status.get(id), found = now?.kind === "checking" ? now.previous : now;
+      return found?.kind !== "offline" || found.reason !== "pc";
+    })) {
+      const { noneOnline: _unknown, ...list } = state;
+      displayed = list;
+    }
+    if (ownOffline !== null && state.kind === "failed" && state.failure === "pc-offline") pcStatus.set(ownOffline.id, ownOffline.finding);
+    if (state.kind === "failed" && !state.pairing && last && state.server_id === last.offer.server_id && state.failure === "pc-offline") {
+      const absent = keptAbsence(last.offer.server_id, last.offer);
+      if (absent) pcStatus.set(last.offer.server_id, absent);
+    }
     const signInFirst = state.kind === "failed" && state.failure === "sign-in-first";
     const signInShown = signInFirst || ((state.kind === "list" || state.kind === "empty") && state.account?.kind === "signed-out");
     if (signInShown && offered === null && account.enabled) {
@@ -492,8 +549,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     shell ??= (mount.createRoot ?? createRoot)(mount.container);
     shell.render(createElement(StrictMode, null, createElement(SettingsProvider, null, createElement(RelayShell, {
-      state, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus: new Map(sweep.status), onCheckPcs: () => void sweep.check(), onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
-      onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
+      state: displayed, scoped, iosTab, wiped, addEntry: !scoped && entryHash === "#add", pcStatus, onCheckPcs: sweep.check, onFindPc: () => void findPc(), onPair: confirmed, onRetry: retry, onCancel: cancel, onBack: toFront, onForget: forget, onForgetSaved: forgetSaved,
+      onCheckPc: (id: string, reopen = keptOpenFailure(id) !== undefined) => void (reopen ? findPc(id) : sweep.checkOne(id, "front", { devices: state.kind === "list" ? state.devices : [] })), onUpdate: updates.update, onMatch: match, onCodeStart: codeStart, onCodeSubmit: codeSubmit, onCodeMatch: codeMatch, onOpenPc: openPc,
       sheetJoin, launchJoin: entry.serverId !== null && launchJoinFor(entry.serverId), onWaitAgain: () => void waitAgain(),
       signedIn: account.state?.kind === "signed-in", onAskAgain: askAgain,
       ...(account.enabled ? { onSignIn: signInFirst ? signInToPair : unpaired !== null ? signInForPc : account.signIn,
@@ -518,6 +575,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (order !== null || (signedInNow && !accountTried && !left && !launchStays() && entries === 0)) accountLaunch = true;
     if (order !== null && order.length > 0) {
       launched = true;
+      launchSaved = order.map(pc => pc.server_id);
       const loaded = entries, asking: RelayShellState = { kind: "connecting", name: order[0]?.name ?? null };
       const initialExtras = new Map(accountProbeTargets().map((target) => [target.server_id, target]));
       const hadHintBefore = new Set(order
@@ -529,7 +587,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       if (entries !== loaded || shown !== asking) { accountLaunch = false; launchOfflineSaved = []; return; }
       // an address taken meanwhile (the dashboard's, Back) wins over the launch: the front page draws it
       if (pc !== null && !launchStays()) { syncRelayHints(devices); await leaveFor(pc); }
-      noneOnline = pc === null;
+      noneOnline = pc === null || keptOpenFailure(pc) !== undefined;
       // Remember saved PCs that lacked a regional hint when launch probed them so once the directory arrives with a
       // newly eligible hint, cold launch reconsiders them before finalizing "No PC online".
       if (pc === null && account.enabled) {
@@ -617,12 +675,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           pc = freshPcs.find((row) => row.server_id === picked.server_id && !row.paired && row.join !== undefined) ?? null;
         }
       }
-      // A new PC with an account-key route gets a sheet, not an automatic join request. Even if the key is currently
-      // refused by the gate, the person's press can request the join; a reload of the sheet still sends nothing.
-      if (pc !== null && !launchJoinFor(pc.server_id) && newPcLaunchNeedsPress(pc, account.openKey !== null)) {
-        newnessOf(pc.server_id);
-        left = true; await joinPc(pc, { sheet: "join", alone: true }); return;
-      }
       // its join, asked at once (#16: the PC pops its approval by itself), on the PC's own page: never the PC's bare page,
       // which opens a PC the account lets this device into by itself (security-triage condition 3)
       if (pc !== null && await joinAtOnce(pc, true)) return;
@@ -650,7 +702,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
   };
   type LaunchTarget =
-    | { readonly server_id: string; readonly target: ProbeTarget; readonly source: "saved" }
+    | { readonly server_id: string; readonly target: SavedDevice; readonly source: "saved" }
     | { readonly server_id: string; readonly target: ProbeTarget; readonly source: "directory"; readonly owner: string; readonly openable?: true };
   /** Current eligible directory probe target for `item` under `item.owner`, if still listed with a verified route. */
   const currentDirectoryTarget = (item: Extract<LaunchTarget, { source: "directory" }>): ProbeTarget | undefined => {
@@ -660,7 +712,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (row?.join === undefined) return undefined;
     // still opens by the account key, by the one rule (pcOpenability); a PC saved here never became such a candidate
     // (accountTargets left it out), so no saved rows are asked about again
-    if (item.openable && !pcOpenability(row, { devices: [], fresh: view.error === null, keyed: true }).open) return undefined;
+    if (item.openable && !pcOpenability(row, { keyed: account.openKey !== null }).open) return undefined;
     const candidate: ProbeTarget = { server_id: row.server_id, server_public_key: row.join.server_public_key, relay: row.join.relay, name: row.name };
     return account.directory.some((pc) => matchesDirectoryTarget(pc, candidate)) ? candidate : undefined;
   };
@@ -673,22 +725,27 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   /** Whether a launch/failover candidate is still eligible under `item.owner` (allowing a mid-flight directory relay move). */
   const directoryRowEligible = (item: LaunchTarget): boolean =>
     item.source !== "directory" || currentDirectoryTarget(item) !== undefined;
+  const automaticTarget = (item: LaunchTarget): boolean => keptOpenFailure(item.server_id) === undefined;
   /**
-   * The first of `order` that its check does not find off, in that order: only a relay that had nobody for a PC (offline,
-   * `pc`) passes it over. One that answers, a check the relay turned away or could not finish, and one still running once
-   * the launch's wait is over all open that PC, whose page connects, retries and says why it cannot. Null when every
-   * one was found off.
+   * A launch needs this check's answer to open a PC. A manual retry or a sheet asking to join, not opening
+   * a session, can still try an inconclusive route. A definitive Off skips the PC in all three cases.
    */
-  const reachable = async (order: readonly LaunchTarget[]): Promise<string | null> => {
-    const checks = checksOf(order, (now) => now.kind === "offline" && now.reason === "pc", true);
+  const reachable = async (asked: readonly LaunchTarget[], pressed = false): Promise<string | null> => {
+    // a PC whose open a page of this browser saw fail (its check answers, its herdr does not) is none a launch lands on by
+    // itself: what is kept (keptPcFacts) may hold a PC back here, and never picks one, admits one or names a key. A person's
+    // Check again holds nothing back: the PC they ask for is checked, and opened if it answers
+    const order = pressed ? asked : asked.filter(automaticTarget);
+    const checks = checksOf(order, pressed ? "front" : "launch");
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // fixed wait: a PC whose check has not settled by then opens anyway, as the last PC always did
-    const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), LAUNCH_WAIT_MS); });
+    // One deadline for the group; a slower first choice does not hide later checks that already settled.
+    const late = new Promise<"pending">((resolve) => { timer = setTimeout(() => resolve("pending"), LAUNCH_WAIT_MS); });
     let found: string | null = null;
-    for (const [index, off] of checks.entries()) {
-      if (!await Promise.race([off, late])) {
-        const item = order[index];
-        if (item === undefined || !directoryRowEligible(item)) continue;
+    for (const [index, check] of checks.entries()) {
+      const result = await Promise.race([check, late]);
+      const item = order[index];
+      if (item === undefined || !directoryRowEligible(item) || (!pressed && !automaticTarget(item))) continue;
+      if (!result || (result !== "pending" && result.kind === "offline" && result.reason === "pc")) continue;
+      if ((result !== "pending" && result.kind === "answered") || pressed || (item.source === "directory" && !item.openable)) {
         found = item.server_id;
         break;
       }
@@ -697,24 +754,19 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     return found;
   };
   /**
-   * Each PC of `order` checked, after what is queued, and whether this check found it `so`. A check the relay turned away
-   * puts back what the last one found, so only this check's own word counts.
+   * Check each target in the requested queue and return its fresh finding, not a previous answer restored
+   * for display after a refusal. A skipped or superseded probe supplies no evidence for opening a PC.
    */
-  const checksOf = (order: readonly LaunchTarget[], so: (now: PcFinding) => boolean, onDropped: boolean): Promise<boolean>[] => order.map((item) => {
-    const before = sweep.status.get(item.server_id), prior = before?.kind === "checking" ? before.previous : before;
+  const checksOf = (order: readonly LaunchTarget[], where: "front" | "back" | "launch") => order.map((item) => {
     const extra = item.source === "directory"
       ? { owner: item.owner, stillListed: () => directoryTargetLive(item), replacement: () => currentDirectoryTarget(item) }
       : undefined;
-    return sweep.checkOne(item.server_id, "back", item.target, extra).then(() => {
-      if (!directoryRowEligible(item)) return onDropped;
-      const now = sweep.status.get(item.server_id);
-      return now !== undefined && now.kind !== "checking" && now !== prior && so(now);
-    });
+    return sweep.checkOne(item.server_id, where, item.target, extra);
   });
   /** The first of `order` whose check finds it on (it answered), in that order; null when none did. */
-  const answering = async (order: readonly LaunchTarget[]): Promise<string | null> => {
-    for (const [index, on] of checksOf(order, (now) => now.kind === "answered", false).entries()) {
-      if (await on) {
+  const answering = async (order: readonly LaunchTarget[], where: "front" | "back" = "back"): Promise<string | null> => {
+    for (const [index, check] of checksOf(order, where).entries()) {
+      if ((await check)?.kind === "answered") {
         const item = order[index];
         if (item === undefined || !directoryRowEligible(item)) continue;
         return item.server_id;
@@ -728,11 +780,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    */
   const accountTargets = (devices: readonly RelayDevice[], skip: readonly string[]): ProbeTarget[] => {
     const view = account.state, signIn = account.signedInAs;
-    if (view?.kind !== "signed-in" || view.pcs === null || signIn === undefined) return [];
-    // rows a failed read kept open nothing by the account key (pcOpenability `stale_read`). A PC saved here, its pairing
-    // finished or not, is left to the saved path as before: a launch never opens one whose pairing never finished
-    return accountOpenablePcs(view.pcs, { account: signIn.account, devices, fresh: view.error === null })
-      .filter((pc) => !skip.includes(pc.server_id) && !devices.some((device) => device.server_id === pc.server_id));
+    if (view?.kind !== "signed-in" || view.pcs === null || signIn === undefined || account.openKey === null) return [];
+    // Finished pairings already have a launch route. An unfinished pairing does not hide a verified account route.
+    return accountOpenablePcs(view.pcs)
+      .filter((pc) => !skip.includes(pc.server_id) && !devices.some((device) => device.server_id === pc.server_id && device.device_id !== null));
   };
   /** Every PC a launch may open, saved ones and the account's, the one opened last first. */
   const candidates = (devices: readonly RelayDevice[]): LaunchTarget[] => {
@@ -743,21 +794,25 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     ], lastPc);
   };
   // a PC of the account with no saved pairing opens on its own page through the account key (the page's load, below)
-  // its new window as this page read it goes with it (C3 pin 1, #16): the PC's page holds its sessions before it reads the
-  // account's PCs itself, an approved device signing in again included
-  const leaveFor = async (serverId: string): Promise<void> => {
+  const leaveFor = async (serverId: string, pressed = false): Promise<void> => {
     const loaded = entries, screen = shown;
-    if (!await issueLaunch(decisions, { launchedPc: serverId }, () => entries === loaded && shown === screen && !left && !launchStays())) return;
-    left = true; newnessOf(serverId); navigate(serverScopePath(serverId));
+    if (!await issueLaunch(decisions, { launchedPc: serverId }, () => entries === loaded && shown === screen && !left && !launchStays() && (pressed || keptOpenFailure(serverId) === undefined))) return;
+    left = true; navigate(serverScopePath(serverId));
   };
-  /** Check again on the front page that says no PC is online: the launch's pick once more, over every PC it may open. */
-  const findPc = async (): Promise<void> => {
+  /** Check again on the front page: repeat the launch's pick, or retry just the failed open the person chose. */
+  const findPc = async (picked?: string): Promise<void> => {
     if (left || !frontUp()) return;
-    keepLaunchTried([]);
-    const devices = await store.list();
-    const order = candidates(devices).slice(0, LAUNCH_PCS);
-    if (order.length === 0) return;
-    const loaded = entries, asking: RelayShellState = { kind: "connecting", name: order[0]?.target.name ?? null };
+    const loaded = entries, address = window.location.href;
+    if (picked === undefined) keepLaunchTried([]);
+    // The row already has a route. Queue its press in this turn, not after an IndexedDB read
+    // during which another tab could take the next seat. Re-read the pairings before opening it.
+    let devices = picked !== undefined && (shown?.kind === "list" || shown?.kind === "empty")
+      ? (shown.kind === "list" ? shown.devices : []) : await store.list();
+    if (entries !== loaded || left || !frontUp() || window.location.href !== address) return;
+    const eligible = candidates(devices);
+    const order = picked === undefined ? eligible.slice(0, LAUNCH_PCS) : eligible.filter(pc => pc.server_id === picked);
+    if (order.length === 0) { if (picked !== undefined) await sweep.checkOne(picked, "front", { devices }); return; }
+    const asking: RelayShellState = { kind: "connecting", name: order[0]?.target.name ?? null };
     show(asking);
     // a navigation in this document while the checks run (another fragment, Back) is the person's: no PC is left for then
     let moved = false;
@@ -765,12 +820,25 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     window.addEventListener("hashchange", move);
     window.addEventListener("popstate", move);
     let pc: string | null;
-    try { pc = await reachable(order); }
+    try {
+      pc = picked === undefined ? await reachable(order, true) : await answering(order, "front");
+      if (picked !== undefined && pc !== null) {
+        devices = await store.list();
+        if (!candidates(devices).some(item => item.server_id === picked && item.source === order[0]?.source
+          && item.target.server_public_key === order[0].target.server_public_key)) pc = null;
+      }
+    }
     finally { window.removeEventListener("hashchange", move); window.removeEventListener("popstate", move); }
     // a Cancel meanwhile owns the page
     if (entries !== loaded || shown !== asking) return;
     const chosen = pc === null ? undefined : order.find((item) => item.server_id === pc);
-    if (chosen !== undefined && directoryRowEligible(chosen) && !moved) { syncRelayHints(devices); await leaveFor(chosen.server_id); return; }
+    if (chosen !== undefined && directoryRowEligible(chosen) && !moved) {
+      syncRelayHints(devices);
+      if (picked === undefined) { await leaveFor(chosen.server_id, true); return; }
+      // Another tab recovering clears the displayed failure, not this tab's explicit choice.
+      if (launchJoinFor(picked)) keepLaunchJoin(null);
+      left = true; navigate(serverScopePath(picked)); return;
+    }
     await showFront();
   };
   /**
@@ -802,7 +870,11 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    * page (PAGE_LEAVING_EVENT), which keeps what it held in memory alone for this PC's page, never for the next PC.
    */
   const moveAway = async (from: RelayTransport): Promise<void> => {
-    if (app === null || transport !== from || last === null || left || document.visibilityState === "hidden") return;
+    if (app === null || transport !== from || last === null || left) return;
+    // the relay has nobody for this page's PC: what every list of this browser says of it now (keptPcFacts), over an answer
+    // kept while it was open, wherever this page goes next
+    keepFinding(last.offer.server_id, { kind: "offline", reason: "pc", at: Date.now() }, null);
+    if (document.visibilityState === "hidden") return;
     if (Date.now() - awayCheckAt < CHECK_GAP_MS) return;
     awayCheckAt = Date.now();
     const here = last.offer.server_id;
@@ -811,12 +883,12 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (account.enabled) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, ACCOUNT_READ_WAIT_MS); });
-      // after the read the opened PC asked for (its newness, enterApp), which a load meanwhile would not wait for
-      try { await Promise.race([newnessRead.then(() => account.load(null)), late]); }
+      try { await Promise.race([account.reread(), late]); }
       finally { clearTimeout(timer); }
     }
     const devices = await store.list();
-    const pc = await answering(candidates(devices).filter((target) => target.server_id !== here).slice(0, LAUNCH_PCS));
+    // never to a PC whose open a page of this browser saw fail, though its check answers: none left, the page stays
+    const pc = await answering(candidates(devices).filter((target) => target.server_id !== here && keptOpenFailure(target.server_id) === undefined).slice(0, LAUNCH_PCS));
     if (pc === null || app === null || transport !== from || from.route !== undefined || left) return;
     if (!await issueLaunch(decisions, { launchedPc: pc }, () => app !== null && transport === from && from.route === undefined && !left)) return;
     syncRelayHints(devices);
@@ -834,16 +906,14 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     if (!keepLaunchJoin(pc.server_id)) return false;
     // a PC new in the account that no device is in yet takes the number its screen shows, as on its own page
     const fresh = newPcs([pc], Date.now()).length > 0;
-    // its new window, kept for its own page, which opens it before it reads the account's PCs (#16, C3 pin 1)
-    newnessOf(pc.server_id);
     if (leaving) left = true;
     await joinPc(pc, { confirmed: true, sheet: fresh ? "new" : "join", alone: true, ...(fresh ? { typed: true } : {}) });
     return true;
   };
-  const joinPc = async (pc: Pick<MyPc, "server_id" | "join"> & { readonly name?: string }, options: { confirmed?: true; typed?: true; sheet: "new" | "join"; alone?: true }): Promise<void> => {
+  const joinPc = async (pc: Pick<MyPc, "server_id" | "join"> & { readonly name?: string }, options: { confirmed?: true; typed?: true; sheet: "new" | "join"; alone?: true; pairingFallback?: true }): Promise<void> => {
     if (!pc.join) return;
     const offer: RelayOffer = { v: 1, server_id: pc.server_id, ...pc.join, ...(pc.name === undefined ? {} : { name: pc.name }) };
-    await sendOffer(offer, { sheet: { mode: options.sheet, server_id: pc.server_id, ...(options.alone ? { alone: true } : {}) }, ...(options.typed ? { typed: true } : {}), ...(options.confirmed ? { confirmed: true } : {}) },
+    await sendOffer(offer, { sheet: { mode: options.sheet, server_id: pc.server_id, ...(options.alone ? { alone: true } : {}), ...(options.pairingFallback ? { pairingFallback: true } : {}) }, ...(options.typed ? { typed: true } : {}), ...(options.confirmed ? { confirmed: true } : {}) },
       options.alone && serverScopePath(pc.server_id) === window.location.pathname ? replace : navigate);
   };
   /** The account's row for this PC, as last read, when this device is not paired with it and may ask to join it. */
@@ -853,8 +923,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     return view?.kind === "signed-in" ? view.pcs?.find((pc) => pc.server_id === serverId && pc.join !== undefined) : undefined;
   };
   /** A launch's join card stays a join until someone follows a link to the PC. */
-  const accountOpenOf = (serverId: string, devices: readonly RelayDevice[], intent: AccountOpenIntent = "automatic"): Attempt | null =>
-    launchJoinFor(serverId) || rowToJoin(serverId) === undefined ? null : accountWayNow(serverId, devices, intent);
+  const accountOpenOf = (serverId: string): Attempt | null =>
+    launchJoinFor(serverId) || rowToJoin(serverId) === undefined ? null : accountWayNow(serverId);
   /** The PC's relay key as this device's record of its PCs names it (account/seenPcs.ts). */
   const endpointOf = (offer: RelayOffer): string => Array.from(importPublicKey(offer.server_public_key), (byte) => byte.toString(16).padStart(2, "0")).join("");
   /**
@@ -878,6 +948,84 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     } catch (error) {
       console.warn("Ovis: this session was not written to the device's record of its PCs", error instanceof Error ? error.name : error);
     }
+  };
+  // The observation and the eventual open error may arrive while the same directory read is still running.
+  let directoryHintRead: { readonly attempt: Attempt; readonly result: Promise<string | undefined> } | undefined;
+  const findDirectoryHint = (attempt: Attempt): Promise<string | undefined> | undefined => {
+    if (!attempt.paired || attempt.fresh === true || attempt.accountOpen !== undefined || attempt.extraRelays !== undefined
+      || attempt.retriedDirectoryHint === true || !account.enabled || hintedRelays(attempt.offer.relay, [attempt.offer.relay]) === undefined) return undefined;
+    if (directoryHintRead?.attempt === attempt) return directoryHintRead.result;
+    const waitHint = new AbortController();
+    hintAbort?.abort();
+    hintAbort = waitHint;
+    const result = new Promise<string | undefined>((resolve) => {
+      const onAbort = (): void => done(undefined);
+      const timer = setTimeout(() => waitHint.abort(), DIRECTORY_HINT_WAIT_MS);
+      const done = (found: string | undefined): void => {
+        clearTimeout(timer);
+        waitHint.signal.removeEventListener("abort", onAbort);
+        if (hintAbort === waitHint) hintAbort = null;
+        resolve(found);
+      };
+      waitHint.signal.addEventListener("abort", onAbort, { once: true });
+      void (async (): Promise<string | undefined> => {
+        const saved = await store.get(attempt.offer.server_id);
+        if (waitHint.signal.aborted || last !== attempt || saved === undefined || (saved.relays?.length ?? 0) > 0) return undefined;
+        const listed = await account.lookupDirectory(waitHint.signal);
+        if (waitHint.signal.aborted || last !== attempt) return undefined;
+        const target = directoryProbeTargets(listed).find((row) => row.server_id === saved.server_id);
+        const hint = directoryRelayHint(saved.relay, saved.relays, target?.relay);
+        if (hint !== undefined) keepRelayHint(saved, hint);
+        return hint;
+      })().then(done, () => done(undefined));
+    });
+    directoryHintRead = { attempt, result };
+    return result;
+  };
+  /**
+   * D5: the waits for a PC to read this device's sign-in from the account, saying so meanwhile. UNSEEN_KEY_TRIES tries,
+   * UNSEEN_KEY_RETRY_MS apart: past the PC's read for refused sign-ins, at most once a minute (server/account/mailbox.ts
+   * SIGN_IN_PULL_MS), and its own read every five minutes (MAILBOX_PULL_MS). An automatic open starts them once per
+   * sign-in and PC, across tabs; a Try again always does. After the last one the page says the PC has not
+   * added this device yet, with Try again.
+   */
+  const waitForPcRead = async (attempt: Attempt, key: SignInKey): Promise<void> => {
+    const tries = attempt.unseenTries ?? 0;
+    let wait = tries < UNSEEN_KEY_TRIES;
+    if (wait && attempt.unseenTries === undefined) {
+      const signIn = key.sign_in_id, pc = attempt.offer.server_id;
+      wait = false;
+      await decisions.update("unseen_retry", (current) => {
+        const pcs = current?.signIn === signIn ? current.pcs : [];
+        if (pcs.includes(pc)) return current;
+        wait = true;
+        return { signIn, pcs: [...pcs, pc] };
+      }).catch(() => { wait = false; });
+    }
+    if (last !== attempt) return;
+    const name = attempt.offer.name ?? null;
+    if (!wait) { show({ kind: "failed", failure: "not-added-yet", name, detail: null, server_id: attempt.offer.server_id }, attempt); return; }
+    show({ kind: "connecting", name, waiting: true, unseenRetryAt: Date.now() + UNSEEN_KEY_RETRY_MS }, attempt);
+    unseenWait = attempt;
+    holdTimer = setTimeout(() => { unseenWait = null; if (last === attempt) void accountOpenAgain(attempt, tries + 1); }, UNSEEN_KEY_RETRY_MS);
+  };
+  /** the attempt whose wait for the PC's read is counting down, until its timer fires: leaving the page ends it (pagehide, below) */
+  let unseenWait: Attempt | null = null;
+  // a page left during that wait tries nothing more, even kept whole by the browser (back/forward cache): coming back
+  // loads it again (`left`, the pageshow above), which asks the one rule anew
+  window.addEventListener("pagehide", () => { if (unseenWait !== null && last === unseenWait) { cancelAttempt(); left = true; } });
+  /**
+   * The account sign-in into `attempt`'s PC once more, by the one rule and the key a read of the account made now gives
+   * (fixed wait: see ACCOUNT_READ_WAIT_MS): a sign-in made again on this device meanwhile signs in with its own key.
+   */
+  const accountOpenAgain = async (attempt: Attempt, tries: number): Promise<void> => {
+    const serverId = attempt.offer.server_id, name = attempt.offer.name ?? null;
+    show({ kind: "connecting", name }, attempt);
+    const read = await readAccountWithin();
+    if (last !== attempt) return;
+    const again = read ? accountWayNow(serverId) : null;
+    if (again === null) { show({ kind: "failed", failure: read ? "not-added-yet" : "account-unreachable", name, detail: null, server_id: serverId }, attempt); return; }
+    await connect({ ...again, unseenTries: tries });
   };
   const failed = async (error: unknown, attempt: Attempt): Promise<void> => {
     if (last !== attempt) return;
@@ -907,63 +1055,46 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       }
     }
     const refusal = attempt.paired ? openRefusalOf(error, attempt.accountOpen !== undefined) : null;
-    // a PC answers a key it does not list with a bare auth_failed (server/relay/session.ts): after a press on a new PC's
-    // sheet, that is the account's way refused too, and the join follows; this device was never in, so nothing is removed.
-    // So is it from a PC that never let this device in under its account (a key the account service does not count as
-    // the account's, such as a sign-in without two-step): only one that did says it removed this device
+    // a PC answers a key it does not list with a bare auth_failed (server/relay/session.ts). It means removal only if this
+    // device previously opened the PC with this account: only one that did says it removed this device
     const bareRefusal = error instanceof MuxProtocolError && error.code === "auth_failed";
     let seen = false;
-    if (bareRefusal && attempt.accountOpen !== undefined && !attempt.pressed) {
+    if (bareRefusal && attempt.accountOpen !== undefined) {
       try {
         if (!await admissionsRead) throw new Error("Admission history is unavailable");
         await importAdmissions(decisions, attempt.accountOpen.account);
         seen = (await decisions.get("admitted_pcs"))?.[attempt.accountOpen.account]?.includes(endpointOf(attempt.offer)) === true;
       } catch {
-        if (last === attempt) show({ kind: "failed", failure: "account-unreachable", name: attempt.offer.name ?? null, detail: null });
+        if (last === attempt) show({ kind: "failed", failure: "account-unreachable", name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id }, attempt);
         return;
       }
     }
     if (last !== attempt) return;
-    const unlisted = bareRefusal && (attempt.pressed === true || (attempt.accountOpen !== undefined && !seen));
     // this device's account key (every open key is one the service confirmed) that the PC has not read yet gets the same
-    // bare auth_failed as a key it will never let in: tried once more per sign-in and PC after the PC's next read of the
-    // account can have happened, saying so meanwhile; the join follows as below if that try is refused too. A press asked
-    // for the join, so it goes on at once
-    if (unlisted && attempt.pressed !== true && attempt.accountOpen !== undefined && attempt.retriedUnseenKey !== true) {
-      const signIn = attempt.accountOpen.sign_in_id, pc = attempt.offer.server_id;
-      let retry = false;
-      await decisions.update("unseen_retry", (current) => {
-        const pcs = current?.signIn === signIn ? current.pcs : [];
-        if (pcs.includes(pc)) return current;
-        retry = true;
-        return { signIn, pcs: [...pcs, pc] };
-      }).catch(() => { retry = false; });
-      if (last !== attempt) return;
-      if (retry) {
-        show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, unseenRetryAt: Date.now() + UNSEEN_KEY_RETRY_MS });
-        holdTimer = setTimeout(() => { if (last === attempt) void connect({ ...attempt, retriedUnseenKey: true }); }, UNSEEN_KEY_RETRY_MS);
-        return;
-      }
-    }
-    const step = (attempt.accountOpen !== undefined && (error instanceof AccountOpenUnsupportedError || unlisted)) ? { kind: "pair" as const }
+    // bare auth_failed as a key it will never let in. It stays an account sign-in: the codeless join, which a PC takes only
+    // while its own QR code is shown (server/relay/session.ts accountJoin), would end where nobody showed one
+    if (bareRefusal && attempt.accountOpen !== undefined && !seen) { await waitForPcRead(attempt, attempt.accountOpen); return; }
+    const step = (attempt.accountOpen !== undefined && error instanceof AccountOpenUnsupportedError) ? { kind: "pair" as const }
       : refusal === null ? null : nextOpenStep(refusal, attempt.retriedAccountOpen === true);
     if (step !== null) {
       switch (step.kind) {
         case "retry": await connect({ ...attempt, retriedAccountOpen: true }); return;
         case "pair":
           cancelAttempt();
-          // the press that tried the account's way asked for this join too: sent at once from the sheet it was made on,
-          // never by a link to that sheet again. A link's fragment change pops the history entry a phone's sheet holds,
-          // which sheetHistory.ts takes for Back: the sheet closes, and the page goes to the front page with no join
-          if (attempt.pressed && entry.offer?.server_id === attempt.offer.server_id && sheetJoin?.server_id === attempt.offer.server_id) {
+          // Resume a sheet already pressed in place; navigating would dismiss it on a phone.
+          if (entry.offer?.server_id === attempt.offer.server_id && sheetJoin?.server_id === attempt.offer.server_id) {
             show(confirmOf(entry.offer));
             pair();
             return;
           }
-          await joinPc({ ...attempt.offer, join: attempt.offer }, { sheet: "join", alone: true });
+          const listed = rowToJoin(attempt.offer.server_id);
+          const typed = listed !== undefined && newPcs([listed], Date.now()).length > 0;
+          await joinPc({ ...attempt.offer, join: attempt.offer }, {
+            sheet: typed ? "new" : "join", alone: true, pairingFallback: true, ...(typed ? { typed: true } : {}),
+          });
           return;
         case "wait": {
-          show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, ...(step.hold === undefined ? {} : { hold: step.hold }) });
+          show({ kind: "connecting", name: attempt.offer.name ?? null, waiting: true, ...(step.hold === undefined ? {} : { hold: step.hold }) }, attempt);
           const remainingMs = holdWaitMs(step.hold, Date.now()) ?? 0;
           const retryMs = attempt.holdRetryMs ?? HOLD_RETRY_MIN_MS;
           // The refusal closes the channel, so retry in case the PC starts accepting this device.
@@ -995,7 +1126,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
     // a first link this PC refused (linkRefused): its words say more than the end of the session that may follow it
     const refused = refusedLinks.get(attempt.offer.server_id);
-    let failure = refusalOf(error) ?? failureOf(error, { code: attempt.code, paired: attempt.paired, compared: attempt.compared === true, codeless: attempt.codeless === true });
+    const failure = refusalOf(error) ?? failureOf(error, attempt);
+    // the relay had nobody for this PC: what every list of this browser says of it now, over an answer kept from before
+    if (failure === "pc-offline" && error instanceof RelayPcOfflineError) keepFinding(attempt.offer.server_id, { kind: "offline", reason: "pc", at: Date.now() }, null);
     // the PC ended a marked pairing's new row before its link passed, with a refusal of its own words or none: the
     // record the scan replaced still names a pairing the PC may hold, and opens it as before the scan
     const restored = refused !== undefined || (attempt.fresh === true && failure === "revoked") ? await reopenOlder(attempt) : "none";
@@ -1013,7 +1146,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
         await connect({ ...attempt, retriedPending: true });
         return;
       }
-      if (saved?.introduced_at !== undefined && Date.now() - saved.introduced_at < INTRODUCED_GRACE_MS) failure = "not-added-yet";
     }
     // forgotten once the PC ended the pairing: its session ended, a sign-in was refused, or it turned a new pairing's
     // first link away (refusalOf: the code ended, the link was for another account than the one it was set up for, or
@@ -1021,9 +1153,10 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     markedPairings.delete(attempt.offer.server_id);
     // the attempt's own row only, read and deleted in one write: a Forget or a newer pairing made since stands
     const rowEnded = restored === "none" && refused instanceof AccountPcError && refusalOf(refused) !== null;
+    // removed by the PC: kept first, with its name, so every list still draws its row and says Removed once its keys are
+    // forgotten below, until this device is let in again (removedPcs)
+    if (forgetsDevice(failure)) markPcRemoved({ server_id: attempt.offer.server_id, account: null, why: "revoked", at: Date.now(), ...(attempt.offer.name ? { name: attempt.offer.name } : {}) });
     if (forgetsDevice(failure) || rowEnded) await forgetRow(attempt).catch(() => undefined);
-    // removed by the PC: the front page's list says so until this device opens it again, never on
-    if (forgetsDevice(failure)) markRemovedPc(attempt.offer.server_id, "removed");
     if (last !== attempt) return;
     refusedLinks.delete(attempt.offer.server_id);
     const mismatch = error instanceof ServerIdentityChangedError && error.saved !== undefined && error.offered !== undefined
@@ -1031,40 +1164,9 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     // A saved Ovis-relay pairing without an authenticated relay list yet may have moved to another Ovis relay listed in
     // the account directory; consult the directory once under a strict deadline covering both storage and HTTP reads,
     // with an attempt-owned AbortSignal passed straight to listPcs so timeout/Cancel aborts it and Retry starts fresh.
-    if (attempt.paired && attempt.fresh !== true && attempt.accountOpen === undefined && attempt.extraRelays === undefined
-      && attempt.retriedDirectoryHint !== true && account.enabled && refused === undefined
-      && (error instanceof RelayPcOfflineError || error instanceof RelayUnreachableError)
-      && hintedRelays(attempt.offer.relay, [attempt.offer.relay]) !== undefined) {
-      const waitHint = new AbortController();
-      hintAbort?.abort();
-      hintAbort = waitHint;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let settled = false;
-      const hint = await new Promise<string | undefined>((resolve) => {
-        const done = (found: string | undefined): void => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          waitHint.signal.removeEventListener("abort", onAbort);
-          resolve(found);
-        };
-        const onAbort = (): void => done(undefined);
-        if (waitHint.signal.aborted) { done(undefined); return; }
-        waitHint.signal.addEventListener("abort", onAbort, { once: true });
-        timer = setTimeout(() => { waitHint.abort(); done(undefined); }, DIRECTORY_HINT_WAIT_MS);
-        void (async (): Promise<string | undefined> => {
-          const saved = await store.get(attempt.offer.server_id);
-          if (waitHint.signal.aborted || last !== attempt) return undefined;
-          if (saved === undefined || (saved.relays !== undefined && saved.relays.length > 0)) return undefined;
-          const listed = await account.lookupDirectory(waitHint.signal);
-          if (waitHint.signal.aborted || last !== attempt) return undefined;
-          const target = directoryProbeTargets(listed).find((row) => row.server_id === saved.server_id);
-          const hint = directoryRelayHint(saved.relay, saved.relays, target?.relay);
-          if (hint !== undefined) keepRelayHint(saved, hint);
-          return hint;
-        })().then(done, () => done(undefined));
-      });
-      if (hintAbort === waitHint) hintAbort = null;
+    const hintRead = refused === undefined && (error instanceof RelayPcOfflineError || error instanceof RelayUnreachableError) ? findDirectoryHint(attempt) : undefined;
+    if (hintRead !== undefined) {
+      const hint = await hintRead;
       if (last !== attempt) return;
       if (hint !== undefined) {
         await connect({ ...attempt, extraRelays: [hint], retriedDirectoryHint: true });
@@ -1081,20 +1183,45 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       }
       if (last !== attempt) return;
     }
-    show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }), failure: (refused === undefined ? null : refusalOf(refused)) ?? failure, name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id, ...(mismatch ? { mismatch } : {})  });
+    const finalFailure = (refused === undefined ? null : refusalOf(refused)) ?? failure;
+    if (finalFailure === "relay-unreachable" && attempt.paired && !attempt.fresh) {
+      keepFinding(attempt.offer.server_id, { kind: "offline", reason: "relay", at: Date.now() }, attempt.offer);
+    }
+    if (finalFailure !== "pc-offline") ownOffline = null;
+    show({ kind: "failed", ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }),
+      ...(attempt.approvalPending ? { keyApproval: attempt.codeTyped ? "typed-code" : "key-link" } as const : {}),
+      failure: finalFailure, name: attempt.offer.name ?? null, detail: null, server_id: attempt.offer.server_id, ...(mismatch ? { mismatch } : {}) }, attempt);
+  };
+
+  const observeOwnAssignment = async (attempt: Attempt, controller: AbortController): Promise<void> => {
+    const hintRead = findDirectoryHint(attempt);
+    const hint = hintRead === undefined ? undefined : await hintRead;
+    if (controller.signal.aborted || last !== attempt || shown?.kind !== "connecting") return;
+    if (hint !== undefined) {
+      void connect({ ...attempt, extraRelays: [hint], retriedDirectoryHint: true });
+      return;
+    }
+    const id = attempt.offer.server_id;
+    ownOffline = { id, finding: { kind: "offline", reason: "pc", at: Date.now() } };
+    keepFinding(id, ownOffline.finding, attempt.offer);
+    // The final relay socket still listens for the PC: showing the finding is not a failed handshake.
+    show({ kind: "failed", failure: "pc-offline", name: attempt.offer.name ?? null, detail: null, server_id: id }, attempt);
   };
 
   const connect = async (attempt: Attempt): Promise<void> => {
     clearTimeout(holdTimer);
     if (!attempt.paired && codeLapsed(attempt.offer)) { askNewScan(attempt.offer); return; }
     attempt.compared = false;
+    attempt.approvalPending = false;
     // nor does a link refused before a new pairing
     if (!attempt.paired) refusedLinks.delete(attempt.offer.server_id);
     last = attempt;
     opening?.abort();
+    hintAbort?.abort();
+    ownOffline = null;
     const controller = new AbortController();
     opening = controller;
-    show({ kind: "connecting", name: attempt.offer.name ?? null, ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }) });
+    show({ kind: "connecting", name: attempt.offer.name ?? null, ...(attempt.paired && attempt.fresh !== true ? {} : { pairing: true as const }) }, attempt);
     let opened: RelayTransport;
     try {
       // a saved pairing signs in with the row its record names: that row is the one this attempt may forget
@@ -1127,11 +1254,19 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
         ...prepared,
         ...(attempt.extraRelays ? { extraRelays: attempt.extraRelays } : {}),
         handOffSavedRefusals: attempt.paired,
+        onAssigned: (pcOnline) => {
+          if (pcOnline === false && !launchedHere && entry.serverId === attempt.offer.server_id && entry.offer === null
+            && attempt.paired && attempt.fresh !== true && attempt.pairingRefused === undefined) {
+            void observeOwnAssignment(attempt, controller);
+          }
+        },
         ...(accountOpen === undefined ? {} : { store: withAccountDevice(store, accountDevice(attempt.offer, accountOpen.key)), accountOpensAll: true }),
         ...(directSocket ? { directSocket, ...(directTailnet ? { directTailnet } : {}) } : {}),
         ...(!attempt.paired && attempt.offer.code !== undefined ? {
           keyProof: (keyFingerprint: string) => {
-            if (!controller.signal.aborted && last === attempt && shown?.kind === "connecting") show({ ...shown, keyFingerprint });
+            if (controller.signal.aborted || last !== attempt) return;
+            attempt.approvalPending = true;
+            if (shown?.kind === "connecting") show({ ...shown, keyFingerprint });
           },
         } : {}),
         // a link without a code: the digits wait on screen until this phone says they match
@@ -1140,7 +1275,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           attempt.compared = true;
           // a join a PC's own page started for itself: the PC (or a device of the account) takes this number there, and that
           // is the comparison, so the join goes on at once and the screen only shows the number. So does a first join, typed
-          // or not: the PC shows this number beside its Allow, and nobody else can approve it
+          // or not: the PC shows this number beside its Approve, and nobody else can approve it
           if ((sheetJoin?.alone && attempt.typed !== true) || approveOn !== undefined) {
             show({ kind: "compare", name: attempt.offer.name ?? null, digits, confirmed: true, challenge: ++challenge, ...(sheetJoin?.alone ? { alone: true as const } : {}), ...(approveOn === undefined ? {} : { approveOn }) });
             resolve();
@@ -1156,8 +1291,6 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
           transport = null;
           app?.unmount();
           app = null;
-          // nothing of the PC is shown any more: its hold, and the read of the account it would ask for, go with it
-          setPcNewness(null);
           installOtherPcs(null);
           updates.cancel();
           void failed(error, last);
@@ -1174,6 +1307,8 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
       return;
     }
     if (controller.signal.aborted) { opened.close(); return; }
+    ownOffline = null;
+    hintAbort?.abort();
     // the row the PC admitted this session as, which its channel saved: only it may be replaced by an older record, or
     // forgotten. Not read from the store again, where another tab may have saved a newer pairing of this PC since
     attempt.row = opened.deviceId ?? null;
@@ -1181,6 +1316,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     opening = null;
     comparison = null;
     markRemovedPc(attempt.offer.server_id, null);
+    clearPcRemoved(attempt.offer.server_id);
     openedBy = openWayOf(attempt);
     // change 8: the account key opened a PC that had turned this device's pairing down as revoked: that pairing is
     // forgotten, as the refusal would have done; the PC is not marked removed, it just let this device in
@@ -1200,82 +1336,22 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   };
 
 
-  /**
-   * How new this PC is in the account (pcHeld, newPcHere.ts): its window as the account's PCs were last read, kept in this
-   * browser for the loads that open it before they read them (a launch reopening the PC); null for a PC past its window,
-   * not in the account, or with no account here.
-   */
-  const newnessOf = (serverId: string): PcNewness => {
-    const view = account.enabled && accountRead ? account.state : null;
-    // only a read that answered says how new it is: the rows a failed read keeps carry no window
-    if (view?.kind === "signed-in" && view.pcs !== null && view.error === null) {
-      const row = view.pcs.find((pc) => pc.server_id === serverId);
-      // `until` only says when to ask the account again (newPcHere.ts): a window that does not parse is asked about after
-      // the longest a window lasts
-      const known: { readonly until: number } | null = row === undefined || !isNewAccountPc(row) ? null
-        : { until: row.new_until_unreadable === true ? Date.now() + 86_400_000 : Date.parse(row.new_until ?? "") };
-      void windowRead.then(() => {
-        if (windows !== undefined && windows[serverId] === known?.until) return;
-        const updated = (current: Readonly<Record<string, number>> | undefined) => {
-          const next = { ...current };
-          if (known === null) delete next[serverId]; else next[serverId] = known.until;
-          return next;
-        };
-        if (windows !== undefined) windows = updated(windows);
-        return decisions.update("new_windows", updated);
-      }).catch(() => undefined);
-      return known;
-    }
-    if (windows === undefined) return "unknown";
-    const until = windows[serverId];
-    const kept = until === undefined ? null : { until };
-    // signed in (or not known yet), only a read that answers ends it, whatever this device's clock says of its time (fails
-    // closed). With no sign-in to ask (signed out, or no account service here) nothing could answer: it ends by its time
-    if (kept === null || (account.enabled && account.state?.kind !== "signed-out")) return kept;
-    return kept.until > Date.now() ? kept : null;
+  const keepOwnAnswer = (opened: RelayTransport, attempt: Attempt): void => {
+    const route = opened.answeredRoute;
+    if (route) keepFinding(attempt.offer.server_id, { kind: "answered", route, rttMs: 0 }, null);
   };
-  /**
-   * What the opened PC's page holds (C3 pin 1, #16): its new window as read or kept, and "unknown" while a sign-in's PCs are
-   * not read yet with no window kept here (an approved device signing in again, opened before the read landed); nothing
-   * for a pairing that joins no account.
-   */
-  const heldOf = (attempt: Attempt): PcNewness => {
-    const newness = newnessOf(attempt.offer.server_id);
-    if (newness !== null || attempt.accountless === true || !account.enabled) return newness;
-    const view = account.state;
-    // signed in, it is held until a read of the account's PCs answers: one that fails holds it still (fail closed)
-    return !accountRead || view?.kind === "signing-in" || (view?.kind === "signed-in" && (view.pcs === null || view.error !== null)) ? "unknown" : null;
-  };
-  /**
-   * Reads the account's PCs again to learn whether the opened PC is still new there (enterApp, and when its window ends
-   * on this device's clock): only the account's answer releases it. A read that fails holds it, and asks again a minute on.
-   */
-  const readNewness = (): Promise<void> => account.load(null).then(() => undefined, () => undefined)
-    .then(() => { if (app !== null && last !== null) setPcNewness(heldOf(last), recheckNewness); });
-  const recheckNewness = (): void => { newnessRead = readNewness(); };
-  /** the account read the opened PC asked for to learn how new it is (enterApp) */
-  let newnessRead: Promise<void> = Promise.resolve();
+  // The phone replaces the WebView when choosing another PC. Its original open may be older than a kept fact;
+  // carry the carrier it actually has now, never the saved address of one it lost.
+  const leavingPc = () => { if (app && transport && last) keepOwnAnswer(transport, last); };
+  window.addEventListener(PAGE_LEAVING_EVENT, leavingPc);
+  window.addEventListener("pagehide", leavingPc);
   const enterApp = (opened: RelayTransport, attempt: Attempt): void => {
     if (launchJoinFor(attempt.offer.server_id)) keepLaunchJoin(null);
-    // C3 pin 1 (#16): a PC new in the account opens with nothing of it selected (accountChanged reads it again). Held, by
-    // a window kept here or with the account's PCs not read yet (an approved device signing in again, whose launch opened
-    // the PC before the read landed), it stays held until they are read again, which this asks for
-    const held = heldOf(attempt);
-    setPcNewness(held, recheckNewness);
-    // through readNewness: an app closed before the read answers gets no hold back (onFatal let it go)
-    if (held !== null) recheckNewness();
     lastPc = attempt.offer.server_id;
     void decisions.set("last_pc", lastPc).catch(() => undefined);
     keepLaunchTried([]);
-    // opened here: a PC an introduction alone saved is now one this device chose, which a later launch may reopen
-    void store.get(attempt.offer.server_id).then((saved) => saved?.introduced_at === undefined ? undefined
-      : store.update(attempt.offer.server_id, (current) => {
-        // forgotten meanwhile: a pairing the person removed is never written back
-        if (current === undefined) throw new PcForgotten();
-        const { introduced_at: _chosen, ...chosen } = current;
-        return chosen;
-      }))
-      .catch((error: unknown) => { if (!(error instanceof PcForgotten)) console.warn("Ovis: this PC could not be marked as opened here", error instanceof Error ? error.name : error); });
+    // what the lists of every page of this browser may say of it meanwhile: it answered here (keptPcFacts, display only)
+    keepOwnAnswer(opened, attempt);
     // the pairing's own page opened the PC: a later load of it acts as whoever is signed in then
     endPairingSubject(decisions, attempt.offer.server_id);
     if (attempt.consent) void store.update(attempt.offer.server_id, (row: SavedDevice | undefined) => {
@@ -1364,7 +1440,7 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     }
   };
   const updates = createUpdateFlow(mount.shellVersion ?? __APP_VERSION__, {
-    show, failed, reload: mount.reload ?? (() => reloadPage(entry.serverId)),
+    show: (state) => show(state, last), failed, reload: mount.reload ?? (() => reloadPage(entry.serverId)),
     // a marked pairing's first link has not passed: the record a refusal restores is kept in this page only
     holdsReload: (attempt) => markedPairings.has(attempt.offer.server_id),
     accepted: (opened, attempt) => {
@@ -1413,21 +1489,12 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   const confirmed = (): void => {
     const asked = shown, offer = entry.offer;
     if (offer === null || asked?.kind !== "confirm") return;
-    // a sheet's join acts as whoever is signed in when it pairs. A PC new in the account is signed in to by the account's
-    // key first: its page opened nothing before this press. Which PC it is waits for the read of the account's PCs the
-    // sheet started (arrived), so a quick press is not taken for one this page knows nothing of
+    // A sheet press can open the PC by the same account key as its own page.
     if (sheetJoin !== null) {
       const go = (): void => {
-        const mine = ++press;
-        const finish = (saved: RelayDevice | undefined): void => {
-          if (mine !== press || entry.offer !== offer || shown?.kind !== "confirm") return;
-          const open = accountOpenOf(offer.server_id, saved === undefined ? [] : [saved], "new_pc_press");
-          if (open === null) pair(); else void connect(open);
-        };
-        void store.get(offer.server_id).then(finish, (error: unknown) => {
-          console.warn("Ovis: the PC's saved pairing could not be read", error instanceof Error ? error.name : error);
-          if (mine === press && entry.offer === offer && shown?.kind === "confirm") pair();
-        });
+        if (entry.offer !== offer || shown?.kind !== "confirm") return;
+        const open = sheetJoin?.pairingFallback === true ? null : accountOpenOf(offer.server_id);
+        if (open === null) pair(); else void connect(open);
       };
       const view = account.state;
       if (account.enabled && (!accountRead || view?.kind === "signing-in" || (view?.kind === "signed-in" && view.pcs === null && view.error === null))) readAgain(offer, go);
@@ -1469,11 +1536,14 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     entry = { ...entry, offer: kept.offer, damaged: false };
     void arrived();
   };
-  const cancelAttempt = (): void => { signInFor = null; press++; confirming = false; comparison = null; last = null; clearTimeout(holdTimer); opening?.abort(); opening = null; hintAbort?.abort(); hintAbort = null; frontSteps?.abort(); frontSteps = null; updates.cancel(); if (transport && !enrolling.has(transport)) transport.close(); transport = null; };
+  const cancelAttempt = (): void => { signInFor = null; press++; confirming = false; comparison = null; last = null; ownOffline = null; clearTimeout(holdTimer); opening?.abort(); opening = null; hintAbort?.abort(); hintAbort = null; frontSteps?.abort(); frontSteps = null; updates.cancel(); if (transport && !enrolling.has(transport)) transport.close(); transport = null; };
   const retry = (): void => {
     if (shown?.kind === "ready" && shown.enrollment === "failed" && transport && last) { show({ ...shown, enrollment: "pending" }); enroll(transport, last); return; }
     if (last === null || !(shown?.kind === "failed" || shown?.kind === "outdated" || shown?.kind === "compare" && shown.wrong)) return;
     updates.cancel(); transport?.close(); transport = null;
+    // an account sign-in that ended on the PC not having read this device's sign-in, or on the account not answering: the
+    // account sign-in again, by the one rule and the key a read made now gives, never the key the failed attempt carried
+    if (shown.kind === "failed" && (shown.failure === "not-added-yet" || shown.failure === "account-unreachable") && last.accountOpen !== undefined) { void accountOpenAgain(last, 0); return; }
     void connect({ ...last, compared: false });
   };
   const match = (typed?: string): void => {
@@ -1623,23 +1693,22 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    * change 8: the account's own way into a PC of the account whose pairing here never finished, made first when the one
    * rule (pcOpenability) opens it by the account key, with that pairing's attempt after it (pairingAfter). Such a pairing
    * has nothing to open at once (it would ask to pair again), so the page reads the account first, as for a PC with no
-   * pairing (openUnpaired). A finished pairing opens its PC's page at once and never waits on the account (#16, C3 pin 1);
+   * pairing (openUnpaired). A finished pairing opens its PC's page at once and never waits on the account (#16);
    * the account key goes first for it where the account's read is already in hand (otherPcsShell, desktopPcs). Null to
-   * resume the pairing as before: signed out, no account key here, a read that failed, or a PC the account key may not
-   * open (one inside its 24 hours, unconfirmed, or not trusting this key).
+   * resume the pairing as before when there is no registered account key or no verified account route.
    */
   const accountFirst = async (saved: RelayDevice, pairing: Attempt): Promise<Attempt | null> => {
     if (!account.enabled) return null;
     show({ kind: "connecting", name: saved.name ?? null });
     if (!await readAccountWithin()) return null;
-    const way = accountWayNow(saved.server_id, [saved]);
+    const way = accountWayNow(saved.server_id);
     return way === null ? null : { ...way, pairingAfter: pairing };
   };
   /**
    * A read of the account made now and answered, waited for at most ACCOUNT_READ_WAIT_MS (fixed wait: see there): true
    * once it ended. reread waits out a read already under way and then reads again, so the rows the one rule is asked
-   * about next are this read's, whose failure they carry (`stale_read`), never an earlier snapshot a read in flight was
-   * about to replace. False for a read that hung or threw: nothing then opens by the account key.
+   * about next are for the current sign-in. A failed directory response may keep that sign-in's verified routes.
+   * False for a read that hung or threw: don't switch credentials on the basis of an unfinished read.
    */
   const readAccountWithin = async (): Promise<boolean> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1653,21 +1722,19 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
    */
   const accountAfterRefusal = async (serverId: string): Promise<Attempt | null> => {
     if (!account.enabled || !await readAccountWithin()) return null;
-    const saved = await store.get(serverId);
-    return accountWayNow(serverId, saved === undefined ? [] : [saved]);
+    return accountWayNow(serverId);
   };
   /**
-   * The account's own way into `serverId` by the one rule (pcOpenability), from the account's read held now, with the row
-   * saved here for it: a sign-in with this device's registered key. Null when that rule does not open it by the key.
+   * The account's own way into `serverId` from the directory and this sign-in's registered key.
    */
-  const accountWayNow = (serverId: string, devices: readonly RelayDevice[], intent: AccountOpenIntent = "automatic"): Attempt | null => {
+  const accountWayNow = (serverId: string): Attempt | null => {
     const view = account.state, openKey = account.openKey;
     if (view?.kind !== "signed-in" || view.pcs === null) return null;
     const row = view.pcs.find((pc) => pc.server_id === serverId);
-    const way = row === undefined ? null : pcOpenability(row, { devices, fresh: view.error === null, keyed: openKey !== null }, intent);
+    const way = row === undefined ? null : pcOpenability(row, { keyed: openKey !== null });
     if (way === null || !way.open || openKey === null) return null;
     const { server_id, server_public_key, relay, name } = way.target;
-    return { offer: { v: 1, server_id, server_public_key, relay, ...(name === undefined ? {} : { name }) }, code: false, paired: true, accountOpen: openKey, ...(intent === "new_pc_press" ? { pressed: true } : {}) };
+    return { offer: { v: 1, server_id, server_public_key, relay, ...(name === undefined ? {} : { name }) }, code: false, paired: true, accountOpen: openKey };
   };
   /**
    * A PC's own page that this device has no pairing for: a PC of the account that needs this device approved joins
@@ -1682,18 +1749,15 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
     show({ kind: "connecting", name: null });
     await account.load(null);
     if (entries !== loaded) return;
-    const saved = await store.get(serverId);
-    if (entries !== loaded) return;
-    // a PC added in one press is new to the account for 24 hours (security-triage, condition 3): its page puts up the
-    // join sheet and opens nothing by itself, a reload included. The sheet's press signs in with the account's key
-    // first, and asks to join only when that is refused (confirmed, failed). Past them it opens here as before.
-    // A launch never comes here: it reopens only a pairing made on this device by hand.
-    // a join card a launch put up and nobody pressed yet asks again on a reload: it never opens the PC by itself
-    // a PC new in the account that no device is in yet takes the number its own screen shows, as the dashboard's Add
-    // does; any other asks a device already in to approve. The account's own way in, refused, falls back the same way
     const joinable = rowToJoin(serverId);
     const fresh = joinable !== undefined && newPcs([joinable], Date.now()).length > 0;
-    const open = accountOpenOf(serverId, saved === undefined ? [] : [saved]);
+    // Finish an active invitation before trying to sign in to the added PC. A listing alone has not joined it.
+    if (fresh && joinable.joined !== true) {
+      await joinPc(joinable, { sheet: "new", alone: true, typed: true, pairingFallback: true });
+      return;
+    }
+    // If the directory offers no account-key way in, keep the ordinary pairing sheet.
+    const open = accountOpenOf(serverId);
     if (open !== null) {
       await connect(open);
     } else if (joinable !== undefined) {
@@ -1708,20 +1772,19 @@ export async function mountRelayShell(mount: RelayShellMount): Promise<void> {
   };
 
   if (await arrived()) return;
-  await windowRead;
   if (entry.serverId !== null) {
     const loaded = entries;
     const saved = await store.get(entry.serverId);
+    const consent = saved === undefined ? undefined : savedEntryCheck(saved);
     // a link taken meanwhile owns the page: this load's own entry is not opened, joined or drawn over it
     if (entries !== loaded) return;
     if (saved === undefined) await openUnpaired(loaded);
     // a key saved from a forged link (an earlier build saved before admission): Forget removes it
-    else if (forgedOffer(offerOf(saved))) show({ kind: "failed", failure: "identity-changed", name: saved.name ?? null, detail: null, mismatch: keyMismatch(saved.server_id, [{ key: saved.server_public_key, from: "saved" }]) });
+    else if (consent === "identity-changed") show({ kind: "failed", failure: "identity-changed", name: saved.name ?? null, detail: null, mismatch: keyMismatch(saved.server_id, [{ key: saved.server_public_key, from: "saved" }]) });
     else {
       // this load follows a reload before the app opened, of a pairing whose confirm named a sign-in: it goes on under
       // that sign-in alone. Another one stored by now, or none, gets nothing of it: the PC opens with the key this
       // page holds and joins no account, as after a confirm that said "a key of its own"
-      const consent = saved.pending_consent;
       const active = consent?.owner ? await account.stored() : undefined;
       const subject = consent !== undefined ? (consent?.owner && active?.sign_in_id === consent.owner.sign_in_id && active.account === consent.owner.account ? active : null)
         : await pairingSubject(decisions, saved.server_id, account.stored);

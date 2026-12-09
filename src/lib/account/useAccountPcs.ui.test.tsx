@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, jest, mock } from "bun:test";
 import { act, createElement } from "react";
 
+import { PagePcs, usePagePcs, type PageAccountRoster } from "../../components/PagePcs.tsx";
 import type { Machine } from "../../../shared/machines.ts";
 import * as Api from "../api.ts";
 import { openPage, type Page } from "../page.fixture.ts";
@@ -46,6 +47,10 @@ const { SidebarAccountPcs } = await import("../../components/SidebarAccountPcs.t
 const OWN_ID = "a".repeat(32);
 const OTHER_ID = "b".repeat(32);
 const LOCAL_MACHINE = { id: "local", kind: "local", name: "This PC", server_id: OWN_ID } as Machine;
+
+function SidebarPage({ source, ...roster }: PageAccountRoster & { source: AccountPcsSource }) {
+  return <PagePcs shown accountSource={source} {...roster}><SidebarAccountPcs /></PagePcs>;
+}
 
 let latest: AccountPcs | undefined;
 function Harness({ source, refresh }: { source: AccountPcsSource; refresh: number }) {
@@ -453,6 +458,39 @@ it("defers Add cleanly when startAccountPc is throttled instead of reporting an 
   }
 });
 
+it("keeps the probe word and offers no second Add when the first pairing is still pending in the roster", async () => {
+  const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Desk" };
+  const source = { store: memoryAccountStore(), account: async () => "acct", list: async () => ({ account: "acct", pcs: [pc] }), admit: async () => {} };
+  const added = mock((_m: Machine) => {});
+  const registered: Machine = { ...LOCAL_MACHINE, id: "pending", server_id: OTHER_ID, kind: "relay", name: "Desk", state: "connecting" };
+  const pairing = Promise.withResolvers<Machine>();
+  const started = Promise.withResolvers<void>();
+  const saved = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: saved.preconnect });
+  nextState = "ready";
+  customPair = () => { started.resolve(); return pairing.promise; };
+  function Presence() {
+    const { directoryRows } = usePagePcs();
+    const row = directoryRows.get(OTHER_ID)?.row;
+    return <output>{row?.word}:{String(row?.actions.add)}</output>;
+  }
+  const draw = (machines: Machine[]) => page.render(<SettingsProvider><PagePcs shown machines={machines} accountSource={source} onAdded={added}>
+    <SidebarAccountPcs /><Presence />
+  </PagePcs></SettingsProvider>);
+  try {
+    await draw([LOCAL_MACHINE]);
+    await act(async () => { page.one<HTMLButtonElement>(".account-pc-add").click(); await started.promise; });
+    await draw([LOCAL_MACHINE, registered]);
+    expect(added).not.toHaveBeenCalled();
+    expect(page.one("output").textContent).toBe("on:false");
+    expect(page.container.querySelector(".account-pc-add")).toBeNull();
+  } finally {
+    await act(async () => { pairing.resolve(registered); });
+    customPair = null;
+    globalThis.fetch = saved;
+  }
+});
+
 it("starts no sidebar PC link until a press, which starts and completes exactly one link", async () => {
   const pc = { server_id: OTHER_ID, server_public_key: "key", relay: "wss://relay-ap.ovis.sh", name: "Online PC" };
   nextState = "ready";
@@ -478,7 +516,7 @@ it("starts no sidebar PC link until a press, which starts and completes exactly 
   };
   try {
     await page.render(createElement(SettingsProvider, {
-      children: createElement(SidebarAccountPcs, {
+      children: createElement(SidebarPage, {
         machines: [LOCAL_MACHINE],
         source,
         onAdded: (machine) => { addedMachines.push(machine); },
@@ -512,7 +550,7 @@ it("keeps manual Add but never auto-links another PC with unreadable denials", a
   const savedFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(async () => Response.json({ account: "acct" }), { preconnect: savedFetch.preconnect });
   try {
-    await page.render(createElement(SettingsProvider, { children: createElement(SidebarAccountPcs, { machines: [LOCAL_MACHINE], source, onAdded: () => {} }) }));
+    await page.render(createElement(SettingsProvider, { children: createElement(SidebarPage, { machines: [LOCAL_MACHINE], source, onAdded: () => {} }) }));
     expect(page.container.querySelectorAll("[data-pc-state=ready]").length).toBe(2);
     expect(page.container.querySelector("[data-pc-state=ready] button")).toBeNull();
     await act(async () => { reading.reject(new Error("unreadable")); });
@@ -546,7 +584,7 @@ it("clearing every cache never asks again for a declined sidebar link", async ()
   try {
     for (const visit of [1, 2, 3]) {
       if (visit === 3) { page.window.localStorage.clear(); page.window.sessionStorage.clear(); }
-      await page.render(createElement(SettingsProvider, { children: createElement(SidebarAccountPcs, { key: visit, source, machines: [LOCAL_MACHINE], onAdded: () => {} }) }));
+      await page.render(createElement(SettingsProvider, { children: createElement(SidebarPage, { key: visit, source, machines: [LOCAL_MACHINE], onAdded: () => {} }) }));
       expect(page.one("[data-pc-state]").getAttribute("data-pc-state")).toBe("ready");
       expect(starts).toEqual([OTHER_ID]);
     }
@@ -574,7 +612,7 @@ it("imports a second sidebar decline before auto-link even with existing decisio
   try {
     for (const visit of [1, 2, 3]) {
       if (visit === 3) { page.window.localStorage.clear(); page.window.sessionStorage.clear(); }
-      await page.render(createElement(SettingsProvider, { children: createElement(SidebarAccountPcs, { key: visit, source, machines: [LOCAL_MACHINE], onAdded: () => {} }) }));
+      await page.render(createElement(SettingsProvider, { children: createElement(SidebarPage, { key: visit, source, machines: [LOCAL_MACHINE], onAdded: () => {} }) }));
       expect(page.one("[data-pc-state]").getAttribute("data-pc-state")).toBe("ready");
       expect(starts).toEqual([]);
     }
@@ -615,7 +653,7 @@ it("keeps a throttled automatic SidebarAccountPcs Add retry alive even when a de
   try {
     const preAddStartedAt = Date.now() - 1;
     await page.render(createElement(SettingsProvider, {
-      children: createElement(SidebarAccountPcs, {
+      children: createElement(SidebarPage, {
         machines: [LOCAL_MACHINE],
         source,
         onAdded: (machine) => { addedMachines.push(machine); },
@@ -684,7 +722,7 @@ it("retries automatic SidebarAccountPcs Add on a moved relay after a stale Add o
   try {
     // 1. Hold Add on relay A, move the row to relay B, let B check ready, then reject A with 429 throttled
     await page.render(createElement(SettingsProvider, {
-      children: createElement(SidebarAccountPcs, {
+      children: createElement(SidebarPage, {
         machines: [LOCAL_MACHINE],
         source,
         onAdded: (machine) => { addedMachines.push(machine); },
@@ -774,7 +812,7 @@ it("retries automatic SidebarAccountPcs Add when the only PC is removed and re-a
   };
   try {
     await page.render(createElement(SettingsProvider, {
-      children: createElement(SidebarAccountPcs, {
+      children: createElement(SidebarPage, {
         machines: [LOCAL_MACHINE],
         source,
         onAdded: (machine) => { addedMachines.push(machine); },

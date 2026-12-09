@@ -19,6 +19,8 @@ import { pcName, type PcNameSources } from "../pcNames.ts";
 import { machineWithPaneStatus } from "../snapshot.ts";
 import { CarrierDownError, type EventSourceLike, type Transport, type WebSocketLike } from "../transport.ts";
 import { failureOf, type RelayFailure } from "./shellState.ts";
+import { forgetOfflineFinding, forgetOpenFailure, keepFinding, keepOpenFailure, keptOpenFailure } from "./keptPcFacts.ts";
+import { clearPcRemoved, pcRemoval, readRemovals } from "./removedPcs.ts";
 import { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, NO_ROSTER_MS, pcOpenSlots, pcRetryDelay, reofferOnEvidence, rosterUsable } from "./pcHub.ts";
 export { PAGE_SLOTS as MAX_OPEN, PC_RECHECK_MS as ACCOUNT_REREAD_MS, PAGE_RETRIES as RETRY_MS, NO_ROSTER_MS } from "./pcHub.ts";
 
@@ -113,11 +115,12 @@ export interface OtherPcsDeps {
    * the account's PCs with no pairing here, read again by `read` (signed out: none); `read` says whether its answer is
    * the one `rows` now holds (false: a newer read, or a sign-in change, overtook it and its answer was dropped)
    */
-  readonly account?: { rows(): readonly AccountOtherPc[]; pagePc?(): PcNameSources | null; read(): Promise<boolean> };
+  readonly account?: { rows(): readonly AccountOtherPc[]; pagePc?(): PcNameSources | null; discardEnded?(): boolean; read(): Promise<boolean> };
 }
 
 interface Connection {
   readonly abort: AbortController;
+  opening?: Promise<OtherPcTransport>;
   transport: OtherPcTransport | null;
   stopEvents: (() => void) | null;
   /** the PC's own entry of its roster, once its event stream sent one */
@@ -156,6 +159,8 @@ export class OtherPcs {
   private readonly failedAtRead = new Map<string, number>();
   /** why each of them failed, as its link row says it (failures) */
   private failedWhy: ReadonlyMap<string, RelayFailure> = new Map();
+  /** failed as removed by what this device kept (removedPcs), not by a try on this page: only Check again tries them */
+  private readonly kept = new Set<string>();
   /** opens of a row that failed in a row, and the pending try after the last */
   private readonly retries = new Map<string, { count: number; cancel: (() => void) | null; away?: Machine }>();
   private inUse: string | null = null;
@@ -204,6 +209,14 @@ export class OtherPcs {
     const account = this.deps.account;
     if (account === undefined) return Promise.resolve();
     const started = ++this.readsStarted;
+    if (account.discardEnded?.() === true) {
+      // Its links and trees leave together, even if the directory read below is held up by the ended sign-in.
+      const ended = new Set(this.accountShown.map((pc) => pc.server_id));
+      this.accountShown = [];
+      this.own = account.pagePc?.() ?? null;
+      this.setCandidates(this.candidates.filter((pc) => !ended.has(pc.server_id)));
+      for (const listener of this.listeners) listener();
+    }
     const show = (retry: boolean): void => {
       // a read that ends after the list was disposed opens nothing again
       if (this.disposed) return;
@@ -213,7 +226,7 @@ export class OtherPcs {
       // (one begun before the failure, or one a newer read overtook, whose rows are older ones, says nothing newer than it)
       for (const row of rows) {
         const newer = retry && started > (this.failedAtRead.get(row.server_id) ?? 0);
-        retried = (reofferOnEvidence("page", this.failedWhy.get(row.server_id), newer) && this.forgetFailure(row.server_id)) || retried;
+        retried = (this.reoffers(row.server_id, newer) && this.forgetFailure(row.server_id)) || retried;
       }
       if (retried) this.reconcile();
       const before = this.accountShown, first = !this.accountRead;
@@ -249,6 +262,12 @@ export class OtherPcs {
     const machineId = otherPcId(serverId);
     const connection = this.connections.get(machineId);
     const trying = this.retries.has(machineId) || (connection !== undefined && !rosterUsable(connection.self));
+    // a failure another page of this browser kept, on a tree folded here with nothing open or waiting: the press opens it
+    // here, and that open's outcome, not the press, replaces what was kept (a press that opens nothing leaves it said)
+    if (connection === undefined && !trying && !this.failed.has(serverId) && this.listed(machineId) && keptOpenFailure(serverId) !== undefined) {
+      this.setFolded(machineId, false);
+      return;
+    }
     if (!this.forgetFailure(serverId) && !trying) return;
     this.retries.get(machineId)?.cancel?.();
     this.retries.delete(machineId);
@@ -258,6 +277,16 @@ export class OtherPcs {
 
   /** The session requests for the row `machineId` go through, while it has one. */
   transportOf = (machineId: string): OtherPcTransport | undefined => this.connections.get(machineId)?.transport ?? undefined;
+
+  /** A notification may borrow an existing tree or wait for the list's own open. It never
+   * unfolds a row, consumes a slot, retries a failure or closes the list's connection. */
+  async openingTransport(machineId: string): Promise<OtherPcTransport | undefined> {
+    const connection = this.connections.get(machineId);
+    if (!connection || connection.transport) return connection?.transport ?? undefined;
+    if (!this.wanted().has(machineId)) return undefined;
+    const transport = await connection.opening;
+    return this.connections.get(machineId) === connection ? transport : undefined;
+  }
 
 
   /** Whether a row is folded: a PC's row is folded until it is unfolded here (and stays as it was left). */
@@ -303,7 +332,18 @@ export class OtherPcs {
     for (const [serverId, check] of this.failed) {
       const now = candidates.find((candidate) => candidate.server_id === serverId)?.check;
       // a PC that sent no roster answers its checks all the same: only Check again offers it again
-      if (reofferOnEvidence("page", this.failedWhy.get(serverId), now?.kind === "answered" && now !== check)) this.forgetFailure(serverId);
+      if (this.reoffers(serverId, now?.kind === "answered" && now !== check)) this.forgetFailure(serverId);
+    }
+    // a PC that turned this device away as removed, on this page or an earlier one (an update included), is its link row
+    // saying so from the start: nothing opens it by itself (removedPcs)
+    const removals = readRemovals();
+    for (const candidate of candidates) {
+      const id = candidate.server_id;
+      if (this.failed.has(id) || this.connections.has(otherPcId(id)) || pcRemoval(removals, id, null) === undefined) continue;
+      this.failed.set(id, candidate.check);
+      this.failedAtRead.set(id, this.readsStarted);
+      this.failedWhy = new Map([...this.failedWhy, [id, "revoked"]]);
+      this.kept.add(id);
     }
     this.candidates = candidates;
     // a fold kept from an earlier page is read before anything is connected for it
@@ -392,13 +432,19 @@ export class OtherPcs {
       // its link row comes back with the reason, which opens its own page; a check newer than the one current now offers the tree again
       this.failed.set(serverId, this.candidates.find((candidate) => candidate.server_id === serverId)?.check);
       this.failedAtRead.set(serverId, this.readsStarted);
-      this.failedWhy = new Map([...this.failedWhy, [serverId, error instanceof NoRosterError ? "pc-unresponsive" : failureOf(error, { code: false, paired: true })]]);
+      const why: RelayFailure = error instanceof NoRosterError ? "pc-unresponsive" : failureOf(error, { code: false, paired: true });
+      this.failedWhy = new Map([...this.failedWhy, [serverId, why]]);
+      // a PC that answered and did not open: another page, whose folded tree opens nothing, says so too (keptPcFacts)
+      if (why === "pc-unresponsive") keepOpenFailure(serverId, why);
       this.reconcile();
       for (const listener of this.listeners) listener();
     };
-    this.deps.open(serverId, connection.abort.signal, (error) => failed(error, true)).then((transport) => {
+    connection.opening = this.deps.open(serverId, connection.abort.signal, (error) => failed(error, true));
+    connection.opening.then((transport) => {
       if (this.connections.get(machineId) !== connection) { transport.close(); return; }
       connection.transport = transport;
+      // the PC let this device in again: no longer removed (removedPcs)
+      if (pcRemoval(readRemovals(), serverId, null) !== undefined) clearPcRemoved(serverId);
       // an open session the PC sends nothing over holds a slot for good: it fails as one that did not open
       const awaitRoster = () => {
         connection.cancelRoster ??= this.deps.setTimeout(() => {
@@ -425,6 +471,11 @@ export class OtherPcs {
           if (rosterUsable(self)) {
             connection.cancelRoster?.(); connection.cancelRoster = null;
             this.retries.delete(machineId);
+            // what every page of this browser may say of it meanwhile: it answered, and it opened (a direct carrier's way,
+            // Wi-Fi or Tailscale, is the check's to name)
+            if (transport.route === "relay") keepFinding(serverId, { kind: "answered", route: "relay", rttMs: 0 }, null);
+            else if (transport.route === "direct") forgetOfflineFinding(serverId);
+            forgetOpenFailure(serverId);
           } else awaitRoster();
           connection.self = self;
           connection.fresh = true;
@@ -511,8 +562,14 @@ export class OtherPcs {
     for (const listener of this.listeners) listener();
   }
 
+  /** a newer answer offers a failed PC again, but not one only a kept removal failed: nothing opens that by itself */
+  private reoffers(serverId: string, newer: boolean): boolean {
+    return !this.kept.has(serverId) && reofferOnEvidence("page", this.failedWhy.get(serverId), newer);
+  }
+
   /** Forgets that `serverId` failed (a newer check answered, the account was read again, Check again): whether it had. */
   private forgetFailure(serverId: string): boolean {
+    this.kept.delete(serverId);
     if (!this.failed.delete(serverId)) return false;
     this.failedAtRead.delete(serverId);
     const why = new Map(this.failedWhy);
@@ -718,6 +775,7 @@ export function routedTransport(base: Transport, pcs: Pick<OtherPcs, "transportO
     get route() { return base.route; },
     get unreached() { return base.unreached; },
     ...(base.onRouteChange ? { onRouteChange: (listener: () => void) => base.onRouteChange!(listener) } : {}),
+    ...(base.reconnectNow ? { reconnectNow: () => base.reconnectNow?.() } : {}),
     fetch(input, init) {
       const href = input instanceof Request ? input.url : String(input);
       const { transport, target } = resolve(href);

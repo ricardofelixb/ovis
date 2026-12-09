@@ -47,18 +47,22 @@ Messages say only what the person needs now, not everything the app knows:
   beside its existing name. For a lone PC, use the desktop status bar or the phone drawer's top
   bar, where that PC is already named. The tooltip gives the fix; no row or control is added.
 - One situation, one message, one place.
-- A registered device signing in is one account event, not one question per PC. Use the existing
-  device notice row: the sign-in first, its name, system, place, time and method below. **That was
-  me** closes it here and confirms matching open admissions on connected PCs; **Not me** is
-  available only to an older device. Keep both controls in place while sending. Each PC decides
-  whether to accept its admission answer; the card does not authorize commands.
-- A PC's optional new-device approval belongs in **PCs & devices** as one switch.
-  The approval card names the waiting device and the target PC; the older device shows
-  the system, location and time beside its single Allow action. The PC's own card
-  also offers Decline to revoke the key here. Turning the switch off does not decide
-  cards already waiting. Use the existing Ovis
-  pairing card rather than a terminal permission dialog: this decision is about a PC
-  connection, not an agent tool call.
+- A device signing in to the account asks nothing: it opens every PC of the account. There is
+  no sign-in card to confirm.
+- A device waiting at a PC may also be approved from an already trusted device connected to
+  that PC. This is optional, never a gate. Show one modal card with the three candidate numbers,
+  Approve disabled until one is picked, and Not now. Not now only hides it there; the PC screen
+  and `ovis approve` stay open. Use the existing Ovis pairing card rather than a terminal
+  permission dialog: this decision is about a PC connection, not an agent tool call.
+  A wrong pick ends the request: the card closes and one line among the device notices names the
+  device that was turned away and says why, until it is dismissed or that device is approved.
+  The numbers stack in one column; in a window too short for three rows (a phone on its side)
+  they sit side by side, so all three and both buttons show without scrolling.
+  The waiting device says both ways in, the PC or a device already in use, wherever a trusted
+  device may approve; a number typed from the PC's screen and a first join name the PC alone.
+- Letting a device in by pairing is **Approve** on every surface: the PC's button, the trusted
+  device's card, and each line on the waiting device that points at it. **Allow** is only for a
+  Tailscale device that a PC removed and that asks to get back in.
 - The resting screen is calm: a destructive control looks neutral until it asks to confirm;
   danger color is for the moment of risk. PC removal is the exception: its red tint and border
   stay visible before and after the first click arms the second, so the destructive consequence is
@@ -1084,23 +1088,45 @@ Component-level implementation details live in `src/components/` and Git history
   The tree stays open meanwhile, so a PC that only restarted comes back on it by itself; a PC no tree is open for goes to
   its link row. (Disconnected stays the word of a session that ended, unless a check found no PC.)
   A press keeps the row's failure until the new open answers, so it never flashes **On** from the check alone.
+  On desktop the first-roster wait starts when the server lists the tunnel, not when the window asks
+  it to open. If the request expires before registration, the row says **Connecting…** through the
+  bounded retry (about 30 seconds total for two expired requests and the intervening backoff).
+  A fresh relay-confirmed absence survives an inconclusive check, not a current loss of the relay:
+  that names this device's connection, with the lost-carrier mark and **Retry** on a live page.
   A disconnected session says **Disconnected**, not Off: losing a session does not establish that the PC is off. My PCs distinguishes
-  same-named PCs by their short relay IDs only when the IDs are known and different.
+  same-named PCs by their short relay IDs only when the IDs are known and different. A row too narrow for the whole name
+  cuts the name and keeps the tail; its way tag and its state word never draw over each other (a long word goes under
+  the tag).
+  If the current page loses its carrier and has not reached the relay, the mark by its PC name opens the reason,
+  when it was checked, and **Retry** for that connection. If the relay says the PC did not answer, the row instead
+  shows **Off** with the reason, check time, and **Check again**.
+  If its carrier is still up but herdr is unavailable, **Check again** checks the PC without reopening the carrier
+  or replacing herdr's specific error.
   One button word re-checks a PC that is off or could not be reached, on every surface: **Check again** (the PC's own failure page
   too; **Try again** stays for actions that are not a PC's reach). Settings → PCs & devices words a PC's state as every list does,
-  its runtime and version on a muted line of its own under it. The header's PC switch lists every PC the sidebar does, its link
+  its runtime and version on a muted line of its own under it. Its PC list includes the sidebar's link rows, with the same
+  state, row actions and relay-ID tails. The header's PC switch lists every PC the sidebar does, its link
   rows included (a pick opens that PC's page), with the same word, Check again and the same relay-ID tails for same-named PCs.
+  A PC removed with **Remove PC…** in the desktop app, or one that removed this device, stays a row on every surface (the
+  sidebar's link row or tree, the header's PC switch, the map, Settings, Your PCs) and says **Removed**, after a restart or
+  an update too, and after the first open of a PC that removed this device forgot its pairing; nothing opens it by itself.
+  It has one way back, the same on every surface that draws an action: **Add back**. For a PC removed here it ends the
+  removal; for a PC that removed this device it opens that PC's page, which asks to join it again, and the row says
+  Removed until the PC lets this device in.
 - Each visible PC after the first, and the folded **n PCs off** row, opens with a `--border` hairline that takes
   no space of its own, so a PC's row reads as the head of its workspaces: a folded PC still meets the next with no
   gap, and an open PC's workspaces end with a `--space-2` gap (issue 2617, #5345).
 - Another PC the hosted app opens as a tree that sends no roster in time is closed like one that did not open: its
   tries wait 10, 20 and 30 seconds, then it goes back to its link row, which says why in one muted line (the failure's
   own title, its copy in the tooltip) beside **Check again**, in place of the green dot its check alone would draw.
+  A middle dot separates two pieces of status text, never the status from its button.
   Only Check again offers it as a tree again: it answers its checks, so a newer check says nothing new.
   A roster whose PC's own entry is not connected (herdr down or stuck on that PC) is no roster: it waits the same, also
   when a good roster turns so. The desktop app's tunnels follow the same rule, with one 10 second wait. While its tries
   go on, its tree keeps saying **Could not reach this machine** with **Check again**, which opens it anew at once; a folded
-  tree, whose session rests, says what the page's check found of its PC (On, Off), and **Disconnected** only with none.
+  tree, whose session rests, says what the page's check found of its PC (On, Off), and before any check the word its link
+  row says then (**Checking…**, **Unknown**), with no Check again while the page's own check is coming: a session closed
+  on purpose never speaks for its PC, after a reload too.
 - An account PC this device may not open by the account key (pcOpenability: no account key on this sign-in, a read of
   the account that failed, one not yet approved for this device, one that never checked in with the account, a PC new
   in the account) says why in the same muted line, ahead of any session failure, with no green dot and no Check again
@@ -1142,9 +1168,15 @@ Component-level implementation details live in `src/components/` and Git history
   its devices and other PCs on one ring around it, eight at most (six at a phone's width) so no name lies over a
   node. Its place (`.relay-orbit-card`: a one-line head, the box the drawing fills, the legend) is taken at full
   size in the page's first frame, before the devices are read and before the drawing's own chunk is in, and is as
-  tall whatever it holds, so nothing under it moves when either arrives. Only a first read that finds nothing to
-  draw gives the place back, which the browser remembers for its next visit, and a PC that says nothing was ever
-  paired takes none. **Open map** shows the same drawing over the app, where a wide screen has room for the rest.
+  tall whatever it holds, so nothing under it moves when either arrives. The map is always there (owner, 2026-12-08:
+  never a missing map): with no device paired and no other PC listed it draws this PC alone and says so in one line
+  at the foot of the drawing (`.relay-orbit-empty`, below every ring), in the words the list under it says of no
+  paired device then: **No devices paired yet.**, or, for a browser this PC let in through its open gate (a fresh
+  install), the name of that browser's own row in the list, **This device · Not paired**. One function words both
+  the list and the line. The head, which counts **n of m connected**, counts nothing meanwhile; a PC that is off,
+  held or removed is a node as its row in the list words it. No read takes the place back, and the line moves
+  nothing in the drawing. **Open map** shows the same drawing over the app, where a wide screen has room for the
+  rest.
   A block set above a list that waits on a read follows this rule: it takes its place before the read.
 - Its list is the account's where a device came in through the account (owner, 2026-12-06: lists must stay in sync): such a
   row's trash removes the device from the account, so every PC lets it go; a row paired with a code says **Remove from
@@ -1176,6 +1208,12 @@ Component-level implementation details live in `src/components/` and Git history
   agent rests and tasks go on, and no fill while nothing runs and no plan step is left, whatever the agent does.
   A turn at rest that waits on background work gets no line of its own in the transcript (#5476); only a chat
   with no composer under it (an observed pane) keeps **Waiting for background tasks…** as its last line.
+  The model's name in the composer is never cut or hidden (owner, 2026-12-08): where the row is short of room,
+  everything else gives way to it one step at a time. First the model's level, then the chip's plan step, its
+  background part (the background count is still read) and its counts, leaving the chip's icon; then the pill's own
+  room, the agent's mark (the header names the agent too) and the gaps around the caret and the context ring. Only a
+  name too long for the row alone wraps (between its parts where it can), and the pill grows with it. The chip gives
+  way only where it shares the status row: beside a sentence on a line of its own it gives nothing.
 - Live elapsed labels in chat and background work share a one-second clock that stops while the page
   is hidden. In live regions, announce state changes without repeating the elapsed label every second.
 - Work blocks (`.work-block`, `.work-row`) are boxless: expanding one reveals a `1px` vertical timeline rail,
@@ -1306,12 +1344,12 @@ The values are the ones in `src/styles.css`.
   still under reduced motion. React's first frame replaces it. It follows T3 Code's `index.html`
   boot shell, which React also replaces; Ovis draws a spinner rather than a still logo, because
   on a slow link a still picture is what looked frozen.
-- The connection map (Settings → PCs & devices, on the page and over the app) is still until
-  **Agents & motion** is switched on. Then a working agent's mark and a connecting PC's line pulse as
-  the working and reconnecting dots do (`--dur-pulse`, `--ease-pulse`); nothing else in it moves by
-  itself. A dragged node follows the pointer and springs back when let go; under reduced motion it
-  returns at once and nothing pulses. On the page a finger moving up or down on the map scrolls the
-  page, from a node too; over the app one finger drags a node whichever way it moves.
+- The connection map (Settings → PCs & devices, on the page and over the app) shows packet flow on
+  live direct, relay and SSH paths only while the page is visible and reduced motion is off; the relay
+  hub's beat starts and stops with those flows.
+  A dragged node follows the pointer and springs back when let go; under reduced motion it returns
+  at once. On the page a finger moving up or down on the map scrolls the page, from a node too;
+  over the app one finger drags a node whichever way it moves.
 
 ## 7. Depth & Surface
 
