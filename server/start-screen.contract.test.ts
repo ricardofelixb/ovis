@@ -62,7 +62,7 @@ beforeAll(async () => {
     const piReady = herdrRpc("pane.wait_for_output", {
       pane_id: piPane, source: "visible", match: { type: "substring", value: "pi_ready_contract" }, timeout_ms: 10000,
     }, undefined, 12000);
-    await herdrRpc("pane.send_text", { pane_id: piPane, text: `clear; printf '%s\\n' '~/project' '0.0%/262k (auto)          pi-contract-model \u2022 high' 'pi_ready_contract'; HOME=${root} PI_CODING_AGENT_DIR=${piAgentDir} exec -a pi cat\n` });
+    await herdrRpc("pane.send_text", { pane_id: piPane, text: `clear; printf '%s\\n' '~/project' '0.0%/262k (auto)          (claude-bridge) pi-contract-model \u2022 high' 'pi_ready_contract'; HOME=${root} PI_CODING_AGENT_DIR=${piAgentDir} exec -a pi cat\n` });
     await piReady;
     undetected = setTimeout(() => detected.reject(new Error("test pi was not detected")), 10_000);
     await detected.promise;
@@ -113,9 +113,9 @@ it("names no model while the terminal is scrolled up to an older Codex frame, an
   });
 });
 
-it("names the model and thinking level a Pi with no turn yet states in its footer", async () => {
+it("names the provider, model and thinking level a Pi with no turn yet states in its footer", async () => {
   expect(await read(piPane)).toMatchObject({
     source: "pi-transcript", turns: [], screen: true, history_id: "unwritten:2026-11-04_fresh",
-    metadata: { model: "pi-contract-model", reasoning_effort: "high" },
+    metadata: { model: "pi-contract-model", reasoning_effort: "high", provider: "claude-bridge" },
   });
 });

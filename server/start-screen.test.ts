@@ -212,8 +212,11 @@ describe("startScreenMetadata", () => {
 
   it("reads Pi's model id and thinking level from its footer's stats row", () => {
     expect(startScreenMetadata("pi-transcript", PI)).toEqual({ model: "zorro-davidau-3.8-flash-next", reasoning_effort: "xhigh" });
-    // several providers: Pi names the provider in front
-    expect(startScreenMetadata("pi-transcript", PI.replace("zorro", "(openrouter) zorro"))).toEqual({ model: "zorro-davidau-3.8-flash-next", reasoning_effort: "xhigh" });
+    // Several providers: Pi names the provider in front. The model name alone is not evidence.
+    expect(startScreenMetadata("pi-transcript", PI.replace("zorro", "(openrouter) zorro"))).toEqual({ model: "zorro-davidau-3.8-flash-next", reasoning_effort: "xhigh", provider: "openrouter" });
+    const claude = PI.replace("zorro-davidau-3.8-flash-next", "claude-opus-5-5");
+    expect(startScreenMetadata("pi-transcript", claude)).not.toHaveProperty("provider");
+    expect(startScreenMetadata("pi-transcript", claude.replace("claude-opus", "(claude-bridge) claude-opus"))).toHaveProperty("provider", "claude-bridge");
     expect(startScreenMetadata("pi-transcript", PI.replace("\u2022 xhigh", "\u2022 thinking off"))).toEqual({ model: "zorro-davidau-3.8-flash-next", reasoning_effort: "off" });
     // a model that does not reason states no level
     expect(startScreenMetadata("pi-transcript", PI.replace(" \u2022 xhigh", ""))).toEqual({ model: "zorro-davidau-3.8-flash-next", reasoning_effort: null });

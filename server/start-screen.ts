@@ -5,7 +5,7 @@ import type { ConversationMetadata, ConversationResponse } from "../shared/proto
  * omp is deliberately excluded: its display names require a catalog lookup, and listing
  * that catalog can refresh the CLI's OAuth credentials.
  */
-type Screen = Pick<ConversationMetadata, "model" | "reasoning_effort">;
+type Screen = Pick<ConversationMetadata, "model" | "reasoning_effort" | "provider">;
 const NOTHING: Screen = { model: null, reasoning_effort: null };
 
 /** Claude's model families and a version part, as its ids and display names write them (also conversation-metadata.ts) */
@@ -187,9 +187,10 @@ function agyScreen(lines: string[]): Screen {
  * cut-off id, so it names none.
  */
 function piScreen(lines: string[]): Screen {
-  const found = lastMatch(lines, new RegExp(`(?:\\d+(?:\\.\\d)?%|\\?)/\\d+(?:\\.\\d)?[kM]?(?: \\(auto\\))?(?: • xp)? {3,}(?:\\([^()\\s]+\\) )?(\\S+)(?: • (?:thinking (off)|(${EFFORT})))?(?: → \\S+(?: • \\S+)?)?\\s*$`, "u"));
-  if (!found || found[1] === "no-model") return NOTHING;
-  return { model: found[1]!, reasoning_effort: found[2] ?? found[3] ?? null };
+  const found = lastMatch(lines, new RegExp(`(?:\\d+(?:\\.\\d)?%|\\?)/\\d+(?:\\.\\d)?[kM]?(?: \\(auto\\))?(?: • xp)? {3,}(?:\\(([^()\\s]+)\\) )?(\\S+)(?: • (?:thinking (off)|(${EFFORT})))?(?: → \\S+(?: • \\S+)?)?\\s*$`, "u"));
+  if (!found || found[2] === "no-model") return NOTHING;
+  const [, provider, model, off, effort] = found;
+  return { model: model!, reasoning_effort: off ?? effort ?? null, ...(provider === undefined ? {} : { provider }) };
 }
 
 const SCREENS: Partial<Record<ConversationResponse["source"], (lines: string[]) => Screen>> = {
