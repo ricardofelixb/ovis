@@ -1,4 +1,5 @@
 import { accountLabel, accountOsOf, type AccountOs } from "../../../shared/account-asker.ts";
+import type { Translate } from "../i18n.ts";
 import { isAccountKeyEncoding } from "../../../shared/account-records.ts";
 
 export interface RegisteredDevice {
@@ -10,8 +11,17 @@ export interface RegisteredDevice {
   readonly current: boolean;
 }
 
+export function registeredDeviceName(row: RegisteredDevice, t: Translate): string {
+  return row.label || t("Device {number}", { number: row.no });
+}
+
+export function registeredDeviceLastUse(row: RegisteredDevice, t: Translate): string {
+  if (row.current) return t("In use now|pc state");
+  return row.lastUse ? t("Last used {date}", { date: row.lastUse }) : t("Last use unknown");
+}
+
 /** null means the service predates device management, not that the account has no devices. */
-export function registeredDevices(value: unknown): { rows: RegisteredDevice[]; olderRemoval: boolean } | null {
+export function registeredDevices(value: unknown): { rows: RegisteredDevice[] } | null {
   if (!value || typeof value !== "object" || !("devices" in value) || !Array.isArray(value.devices)) throw new TypeError("Invalid device list");
   if (!("device_removal" in value) || value.device_removal !== true) return null;
   const rows: RegisteredDevice[] = [];
@@ -24,5 +34,5 @@ export function registeredDevices(value: unknown): { rows: RegisteredDevice[]; o
     rows.push({ no: row.no, key: row.key, current: row.current, label: "label" in row && typeof row.label === "string" ? accountLabel(row.label) : "",
       os: accountOsOf("os" in row ? row.os : null), lastUse: "last_used_day" in row && typeof row.last_used_day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.last_used_day) ? row.last_used_day : null });
   }
-  return { rows, olderRemoval: "older_device_removal" in value && value.older_device_removal === true };
+  return { rows };
 }

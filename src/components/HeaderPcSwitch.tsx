@@ -1,6 +1,4 @@
-import { pcSession } from "../lib/relay/pcSession.ts";
-import { usePagePcRow, usePagePcs } from "./PagePcs.tsx";
-import { otherPcRows, rowReach } from "./ShellPcs.tsx";
+import { useLinkPcs, useMachineRow, usePagePcDemand, usePagePcs } from "./PagePcs.tsx";
 import { nameTails, tailedName } from "../lib/pcNames.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { useRef, useState } from "react";
@@ -10,7 +8,7 @@ import type { LogoutWarning } from "../../shared/protocol.ts";
 import { useT } from "../lib/i18n.ts";
 import { lastViewedPane } from "../lib/lastViewedPane.ts";
 import { inNativeApp } from "../lib/nativeApp.ts";
-import { serverIdOfPath, serverScopePath, shellMode } from "../lib/shellMode.ts";
+import { serverScopePath, shellMode } from "../lib/shellMode.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { addPcExit, openAddPc } from "./MachineSidebar.tsx";
@@ -40,35 +38,40 @@ interface Props {
  */
 export function HeaderPcSwitch({ name, className, machines, listed = machines, selectedMachineId, logoutWarning, onPick }: Props) {
   const t = useT();
-  const pageRow = usePagePcRow();
+  const machineRow = useMachineRow();
   const page = usePagePcs();
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const sheet = useMediaQuery(SHEET_QUERY);
   const [exit] = useState(() => addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname }));
   const warning = logoutWarningText(logoutWarning, t);
-  const links = otherPcRows(page.hosted.pcs, page.desktop?.pcs ?? [], listed, [], serverIdOfPath(window.location.pathname));
-  if (machines.length + links.length < 2 && exit === null) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
+  const { pcs: links, rowOf } = useLinkPcs(listed);
+  const plain = machines.length + links.length < 2 && exit === null;
+  usePagePcDemand(open && !plain);
+  if (plain) return <span className={className}>{name}<MachineLogoutMark text={warning} /></span>;
   const tails = nameTails([
     ...machines.map((machine) => ({ key: machine.id, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })),
     ...links.map((pc) => ({ key: `link:${pc.server_id}`, name: pc.name ?? "", serverId: pc.server_id })),
   ]);
   const items: RowMenuItem[] = machines.map((machine) => {
-    const row = pageRow(machine.relay?.server_id ?? machine.server_id, { session: pcSession(machine) });
+    const row = machineRow(machine);
     return {
       id: `pc:${machine.id}`, label: tailedName(machine.name, tails.get(machine.id)), icon: Monitor,
       ...(machine.id === selectedMachineId ? { checked: true } : {}),
       ...(row.word === "on" ? {} : { hint: pcWordText(row.word, t) }),
-      ...(row.retryOpen ? { aside: { label: t("Check again"), icon: RefreshCw, run: row.retryOpen } } : {}),
+      ...(row.addBack ? { aside: { label: t("Add back"), icon: Plus, run: row.addBack } } : row.retryOpen ? { aside: { label: t("Check again"), icon: RefreshCw, run: row.retryOpen } } : {}),
       run: () => { if (machine.id !== selectedMachineId) onPick(machine.id, lastViewedPane("pc", machine.id, machine.id) ?? null); },
     };
   });
   for (const pc of links) {
-    const row = rowReach(page, pc.server_id, page.failures.get(pc.server_id), page.reasons.get(pc.server_id));
+    const row = rowOf(pc.server_id);
+    // a PC removed here: its one way back, as on every surface (PagePcs.addBack)
+    const back = row.word === "removed" ? page.addBack(pc.server_id) : undefined;
     items.push({
       id: `link:${pc.server_id}`, label: tailedName(pc.name ?? t("Unnamed PC"), tails.get(`link:${pc.server_id}`)), icon: Monitor,
       ...(row.word === "on" ? {} : { hint: pcWordText(row.word, t) }),
-      ...(row.actions.recheck && !page.watching ? { aside: { label: t("Check again"), icon: RefreshCw, run: () => page.recheck(pc.server_id) } } : {}),
+      ...(back ? { aside: { label: t("Add back"), icon: Plus, run: back } }
+        : row.actions.recheck && !page.watching ? { aside: { label: t("Check again"), icon: RefreshCw, run: () => page.recheck(pc.server_id) } } : {}),
       run: () => window.location.assign(serverScopePath(pc.server_id)),
     });
   }

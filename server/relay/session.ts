@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { channelBinding } from "../../shared/relay-e2ee.ts";
 import type { SecureChannel } from "../../shared/relay-e2ee.ts";
 import { commitmentHolds, fromBase64Url, PAIR_APPROVAL_MS, pairDigits, randomPairNonce, toBase64Url } from "../../shared/relay-pair-sas.ts";
+import { KEY_APPROVAL_CAUSES } from "../../shared/pair-fingerprint.ts";
 import { deriveServerId, proofKey, serverChallenge, verifyServerProof } from "../../shared/relay-server-proof.ts";
 import { MuxEngine, MuxStreamError } from "../../shared/relay-mux-engine.ts";
 import type { HttpStream, MuxClock, SessionFrame, WsStream } from "../../shared/relay-mux-engine.ts";
@@ -12,6 +13,7 @@ import { PC_CODE_ACCOUNT_ONLY } from "../../shared/relay-mux.ts";
 import type { BlockReceipt } from "../../shared/account-devices-api.ts";
 import { PairingRateLimitedError, type DeviceMatch, type KeptOut, type PairingPath } from "../devices.ts";
 import { joinVerdict } from "./join-verdict.ts";
+import type { RemoteApprover } from "./pairing-approvals.ts";
 import { accountDeviceId } from "../../shared/account-records.ts";
 import type { KeyProofPairings } from "../account/key-proof.ts";
 import type { ListingVerdict } from "../account/mailbox.ts";
@@ -156,7 +158,7 @@ export class RelaySession {
   private welcomed = false;
   private sas: {
     label: string; kind?: DeviceKind; publicKey: string; commitment: Uint8Array; pcNonce: Uint8Array; expiresAt: number;
-    phoneConfirmed: boolean; approved: boolean; approvedBy?: string; ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopKey?: () => void; stopApprover?: () => void;
+    phoneConfirmed: boolean; approved: boolean; approvedBy?: RemoteApprover; ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopKey?: () => void; stopApprover?: () => void;
   } | undefined;
   private device: DeviceMatch | undefined;
   private closingReason: SessionError | undefined;
@@ -367,13 +369,19 @@ export class RelaySession {
     this.state = "key-proof";
     this.mux.extendSetup(PENDING_MS + 10_000);
     this.mux.sendSession({ type: FrameType.KEY_CHALLENGE, flags: 0, stream_id: 0, payload: { challenge: started.challenge } });
-    void pairings.decision(started.session).then(({ admitted }) => {
+    void pairings.decision(started.session).then((decision) => {
       if (this.keyProofSession !== started.session) return;
       this.keyProofSession = undefined;
       // As with direct and SAS pairing, the pass keeper closes refused carriers without a session error.
-      if (admitted === null) { if (!this.refused) this.close("auth_failed"); return; }
+      if (decision.admitted === null) {
+        if (!this.refused) {
+          if (decision.approval === undefined) this.close("auth_failed");
+          else this.failPairing(KEY_APPROVAL_CAUSES[decision.approval]);
+        }
+        return;
+      }
       this.keyProven = true;
-      this.enter(admitted);
+      this.enter(decision.admitted);
     });
   }
 
@@ -556,7 +564,7 @@ export class RelaySession {
           if (!decision.approved) { this.close("auth_failed"); return; }
           sas.approved = true;
           if (decision.pcLabel) sas.label = decision.pcLabel;
-          sas.approvedBy = decision.by?.id;
+          sas.approvedBy = decision.by;
           // an approver revoked or given another role before the phone confirms takes the approval with it, for good
           if (decision.by) sas.stopApprover = this.options.services.devices.onRevoke(decision.by.id, () => { if (this.pairing) this.close("auth_failed"); });
           this.finishPairing();
@@ -587,7 +595,7 @@ export class RelaySession {
     if (!sas || !sas.phoneConfirmed || !sas.approved || this.state !== "pair-wait") return;
     // a member's approval from afar lets a device in on the account's word: asked about first, as a sign-in's is, and
     // nothing is written until the account service confirms this PC's listing
-    const binding = sas.approvedBy === undefined ? null : this.options.services.devices.serviceBinding();
+    const binding = sas.approvedBy?.scope === "account" ? this.options.services.devices.serviceBinding() : null;
     if (binding !== null && !this.options.services.accountMailbox.listingFresh(binding)) {
       this.state = "verifying";
       void this.listingVerdict(binding).then((verdict) => {
@@ -602,8 +610,8 @@ export class RelaySession {
     this.admitCompared(sas);
   }
 
-  /** Ends a join this PC keeps out: SESSION_ERROR `auth_failed`, with the cause as its message. */
-  private failJoin(cause: string): void {
+  /** Ends a pairing this PC refuses: SESSION_ERROR `auth_failed`, with the cause as its message. */
+  private failPairing(cause: string): void {
     if (!this.markClosed("auth_failed")) return;
     this.mux.fail("auth_failed", cause);
   }
@@ -618,18 +626,20 @@ export class RelaySession {
     // only a pairing approved on this PC itself does
     const id = accountDeviceId(this.options.serverId, sas.publicKey);
     const { devices } = this.options.services;
+    // The PC may have joined an account after the pick. A PC-only approval is never a member's word.
+    if (sas.approvedBy?.scope === "pc" && devices.account() !== null) { this.close("auth_failed"); return; }
     if (this.intent === "vouched" && (!sas.approvedBy || !this.vouchedEligible(sas.publicKey))) { this.close("auth_failed"); return; }
-    const verdict = joinVerdict(this.options.services, sas.publicKey, sas.approvedBy === undefined ? undefined : { by: sas.approvedBy, id });
+    const verdict = joinVerdict(this.options.services, sas.publicKey, sas.approvedBy === undefined ? undefined : { by: sas.approvedBy.id, id });
     if (verdict.lets === "out") {
       // an account join the account service admitted with that key (membersOnly) hears why. A
       // pairing names a key it never proves, so any other hears nothing of it: refused here, or below by the guard
       const cause = verdict.why !== null && this.intent === "account" && sas.membersOnly ? KEPT_OUT_CAUSES[verdict.why] : null;
-      // an approval from afar that no longer stands counts as a failed pairing (failJoin and close both count it)
-      if (verdict.by === "approval") { if (cause !== null) this.failJoin(cause); else this.close("auth_failed"); return; }
-      if (cause !== null) { this.endPairing(true); this.failJoin(cause); return; }
+      // an approval from afar that no longer stands counts as a failed pairing (failPairing and close both count it)
+      if (verdict.by === "approval") { if (cause !== null) this.failPairing(cause); else this.close("auth_failed"); return; }
+      if (cause !== null) { this.endPairing(true); this.failPairing(cause); return; }
     }
     let device: DeviceMatch | undefined;
-    try { device = devices.pairRelayApproved(sas.label, sas.publicKey, { path: this.path, id, ...(sas.approvedBy === undefined ? {} : { addedBy: sas.approvedBy }), ...(sas.kind === undefined ? {} : { kind: sas.kind }) }, undefined, this.admitNewDevice)?.device; }
+    try { device = devices.pairRelayApproved(sas.label, sas.publicKey, { path: this.path, id, ...(sas.approvedBy === undefined ? {} : { addedBy: sas.approvedBy.id }), ...(sas.kind === undefined ? {} : { kind: sas.kind }) }, undefined, this.admitNewDevice)?.device; }
     catch (error) {
       if (error instanceof PairingRateLimitedError) { this.close("auth_failed"); return; }
       throw error;
@@ -703,7 +713,7 @@ export class RelaySession {
 
   /**
    * A sign-in a PC in an account would refuse: a member may have added the device on another PC a
-   * moment ago, so the PC reads its mailbox first (at most once a minute and for at most 5 seconds,
+   * moment ago, so the PC reads its mailbox first (bounded per ID, waiting for at most 5 seconds,
    * server/account/mailbox.ts); the caller then checks the sign-in as ever. Whatever fails, an id with
    * no row here or a signature that does not hold, takes this same way, so how long the refusal takes
    * does not tell which ids have a row. A sign-in that holds calls nothing. False when the session

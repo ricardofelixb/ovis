@@ -480,11 +480,11 @@ export function composerStatusHint(state: { uploading: boolean; connected: boole
   return MAX_COMPOSER_CHARS - state.text.length <= COMPOSER_CHARS_WARNING ? "near-limit" : null;
 }
 
-export type ComposerModelDraw = "full" | "no-effort" | "no-name" | "out";
+export type ComposerModelDraw = "full" | "no-effort";
 
-export function composerModelDraw(state: { modelClipped: boolean; effortClipped: boolean; marked?: boolean }): ComposerModelDraw {
+export function composerModelDraw(state: { modelClipped: boolean; effortClipped: boolean }): ComposerModelDraw {
   if (!state.modelClipped && !state.effortClipped) return "full";
-  return state.marked ? "no-name" : "no-effort";
+  return "no-effort";
 }
 
 export function agentDisplayLabel(agent: string | null): string {

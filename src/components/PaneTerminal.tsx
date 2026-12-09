@@ -32,7 +32,7 @@ import { composerLift, greetingMemory, greetingFits, greetingFolder, roomOverCom
 import { answerHint, answerRefusal } from "../lib/promptAnswer.ts";
 import { composerDrafts } from "../lib/composerDraft.ts";
 import { appendQuote, formatTerminalQuote } from "../lib/terminalQuote.ts";
-import { canReadClipboardText, copyText, readClipboardText } from "../lib/clipboard.ts";
+import { canReadClipboardText, clipboardReadRefusal, copyText, readClipboardText } from "../lib/clipboard.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useSessionHistoryOffered } from "../lib/useSessionHistoryOffered.ts";
 import { paneStorageId } from "../../shared/machines.ts";
@@ -77,6 +77,8 @@ import { terminalLabel } from "../lib/terminalLabel.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { MIRROR_WRAP_QUERY } from "../lib/terminalFold.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
+import { useOwnPcRow } from "./PagePcs.tsx";
+import { pcWordText } from "./relayPcState.tsx";
 import { modalOpen } from "../lib/focus.ts";
 import { connectedSockets } from "../lib/paneTerminalShared.ts";
 import { useTerminalMount, type TerminalSelectionOffer } from "../lib/useTerminalMount.ts";
@@ -87,6 +89,7 @@ import { useComposerSends } from "../lib/useComposerSends.ts";
 import { usePeekReturn } from "../lib/usePeekReturn.ts";
 import { useChatCallbacks } from "../lib/useChatCallbacks.ts";
 import { useTypedKeys } from "../lib/useTypedKeys.ts";
+import { useAgyBackgroundTask } from "../lib/useAgyBackgroundTask.ts";
 import { useTerminalImages } from "../lib/terminalImages.ts";
 import { mountRole, paneObserving } from "../lib/paneObserving.ts";
 import { typeAheadFocused } from "../lib/typeAhead.ts";
@@ -170,6 +173,17 @@ function retainHostClass(host: Element, className: string): () => void {
       counts.set(className, remaining);
     }
   };
+}
+
+function TerminalInputStatus({ waiting, showPcFailure }: { waiting: boolean; showPcFailure: boolean }) {
+  const t = useT();
+  const row = useOwnPcRow(useMachineId());
+  const failed = showPcFailure && (row?.word === "off" || row?.word === "failed") ? row : null;
+  const words = useAnnouncedText(failed ? pcWordText(failed.word, t) : waiting ? t("Waiting for terminal input…") : null);
+  return <div className={!failed && words === null ? "visually-hidden" : "terminal-banner"}>
+    <span role="status">{words}</span>
+    {failed?.retryOpen && <button type="button" className="btn terminal-banner-action" onClick={failed.retryOpen}>{t("Check again")}</button>}
+  </div>;
 }
 
 function reconnectHref(machineId: string, paneId: string): string {
@@ -682,6 +696,7 @@ export function PaneTerminal({
   const queued = useSyncExternalStore(queueStore.subscribe, () => queueStore.read(queueOwner ?? ""));
   const pending = useSyncExternalStore(pendingMessages.subscribe, () => pendingMessages.read(queueOwner ?? ""));
   const pendingShown = useQuietReceipts(pending);
+  const agyBackground = useAgyBackgroundTask(paneId, machineId, agent, agentStatus === "working", backgroundTasks, pending.some((message) => message.state === "queued"));
   useEffect(() => {
     if (!paneId || !queueOwner || !submitRetention) return;
     let release: (() => void) | undefined;
@@ -718,8 +733,8 @@ export function PaneTerminal({
     if (message.type !== "pane-geometry" || message.pane_id !== paneId || !chatView
       || chatPrompt?.pane !== paneId || chatPrompt.value.agent !== "claude" || chatPrompt.value.kind !== "approval") return;
     const grid = sharedGridRef.current;
-    // A mirror announces its fixed grid on attach, then sends the same frame type on a resize.
-    if (message.fixed && grid === null) return;
+    // An attach announces the grid before any resize: a mirror's fixed one, and the grid a chat lens or an observer keeps.
+    if ((message.fixed && grid === null) || socketRef.current?.announced(message)) return;
     if (grid?.cols === message.cols && grid.rows === message.rows) return;
     const promptId = chatPrompt.value.id;
     setApprovalReflow((current) => ({ pane: message.pane_id, revision: current.revision + 1, pending: true, promptId }));
@@ -835,7 +850,9 @@ export function PaneTerminal({
     if (!inputLineRef.current) {
       // typing goes straight to the terminal: the clipboard is read in the tap and pasted into the grid, only while
       // the tap's target (pane, connection, input lease, the line still put away) holds when the clipboard answers
-      if (!canReadClipboardText()) { setInputError(t("Paste is not available here. Use the keyboard's own paste in the input line.")); return; }
+      // a page that may not read the clipboard (plain http, a refused permission) says so in the clipboard's own
+      // passing note, which takes no tap and goes by itself; the keyboard's own paste still works
+      if (!canReadClipboardText()) { noteClipboard(t("No clipboard on this page: use the keyboard's own paste")); return; }
       const target = inputTarget(false);
       if (target === null) { setInputError(t("Not pasted: the terminal is not ready.")); return; }
       void readClipboardText().then((text) => {
@@ -843,11 +860,11 @@ export function PaneTerminal({
         if (text === "") { setInputError(t("Nothing to paste: the clipboard is empty.")); return; }
         if (inputTarget(false) !== target) { setInputError(t("Not pasted: the line or the terminal changed meanwhile. Paste again.")); return; }
         if (!gridPasteRef.current(text)) setInputError(t("Not pasted: the terminal is not ready."));
-      }, () => setInputError(t("The clipboard could not be read. Use the keyboard's own paste in the input line.")));
+      }, () => clipboardReadRefusal(t).then(noteClipboard));
       return;
     }
     lineRef.current?.paste();
-  }, [inputTarget, t]);
+  }, [inputTarget, noteClipboard, t]);
   // a quick reply from the key bar's Quick replies key: a line sent as the input line sends one
   const sendReply = useCallback((reply: string) => {
     commitComposing();
@@ -1250,8 +1267,6 @@ export function PaneTerminal({
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
   }, [inputSlot, lineLast]);
 
-  const waitingWords = useAnnouncedText(paneId !== null && !chatView && !observing && connected && !inputReady && !held && !ended && !released ? t("Waiting for terminal input…") : null);
-
   const findBarShown = presented && findOpen && !chatView && paneId !== null;
   const terminalKeyBarShown = presented && paneId !== null && !secretField && !observing && !chatView && (!foldKeys || keysOpen);
   const chatKeyBarShown = presented && paneId !== null && !secretField && !observing && chatView && coarse && settings.chatKeyRow && keyboardShown;
@@ -1331,7 +1346,8 @@ export function PaneTerminal({
         )}
         {!chatView && inputError && <div className="terminal-banner" role="status">{inputError}<button type="button" className="btn terminal-banner-action" onClick={() => setInputError(null)}>{t("Dismiss")}</button></div>}
         {!chatView && stopRefused && <div className="terminal-banner" role="status">{stopRefused}<button type="button" className="btn terminal-banner-action" onClick={() => setStopRefused(null)}>{t("Dismiss")}</button></div>}
-        <div className={waitingWords === null ? "visually-hidden" : "terminal-banner"} role="status">{waitingWords}</div>
+        <TerminalInputStatus waiting={paneId !== null && !chatView && !observing && connected && !inputReady && !held && !ended && !released}
+          showPcFailure={presented && shown && !inputReady && !held && !released} />
         {paneId !== null && !chatView && released && <div className="terminal-banner" role="status">{t(watching ? idleView ? "View only while you are not typing here · type or click to type" : "View only while you use another window · click to type" : "Paused while you use another window")}</div>}
         {paneId !== null && !chatView && ended && !outputError && (
           <div className="terminal-banner" role="status">
@@ -1636,6 +1652,7 @@ export function PaneTerminal({
           ? message : { ...message, serverOwned: false, state: "uncertain" as const })}
         connected={connected}
         agent={agent}
+        agyBackground={agyBackground}
         blocked={held || secretActive || ended || heldByOpenQueue || answering !== null}
         unsaved={pendingMessages.isUnsaved(queueOwner)}
         isBusy={(id) => pendingMessages.isBusy(queueOwner, id)}

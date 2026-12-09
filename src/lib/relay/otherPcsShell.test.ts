@@ -8,6 +8,8 @@ import type { SignInKey } from "../account/store.ts";
 import { fakeIndexedDB } from "../indexedDB.fake.ts";
 import { openPage } from "../page.fixture.ts";
 import { AccountOpenUnsupportedError } from "../../../shared/relay-channel.ts";
+import { MuxProtocolError } from "../../../shared/relay-mux.ts";
+import { readRemovals } from "./removedPcs.ts";
 import { indexedDeviceStore, type RelayDevice } from "./device.ts";
 import { useRosterState } from "../useMachineRoster.ts";
 import { installOtherPcs, otherPcId, withOtherPcs } from "./otherPcs.ts";
@@ -25,7 +27,7 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
 
   // an account PC the account's key opens: trusted, confirmed, past its new window, nothing saved on this device
   const row: MyPc = { server_id: "a".repeat(32), name: "Desk", offline: false, outdated: false, last_seen_at: new Date().toISOString(), added_at: new Date(Date.now() - 864e5).toISOString(),
-    new_until: null, listed: true, joined: true, paired: false, linked: false, join: { server_public_key: "server-key", relay: "wss://relay.example" }, accountOpen: true };
+    listed: true, joined: true, paired: false, linked: false, join: { server_public_key: "server-key", relay: "wss://relay.example" }, accountOpen: true };
   const signedIn = (error: string | null): ShellAccount => ({
     state: { kind: "signed-in", provider: "github", pcs: [row], error }, signedInAs: { account: "acct" },
     openKey: { account: "acct", sign_in_id: "s1", no: 1 } as unknown as SignInKey, reread: async () => {},
@@ -41,7 +43,37 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
   });
 
   it("opens none by the account key from the rows a failed read kept, and says why", async () => {
-    expect(await listed("The account service could not be reached.")).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: false, off: false, reason: "stale_read" }]);
+    expect(await listed("The account service could not be reached.")).toEqual([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example", server_public_key: "server-key", open: true, off: false }]);
+  });
+
+  it("drops hosted account links and trees on sign-out without waiting for a directory read", async () => {
+    const before = signedIn(null);
+    const pending = Promise.withResolvers<void>();
+    let signedInNow = true;
+    const account: ShellAccount = {
+      get state(): ShellAccount["state"] { return signedInNow ? before.state : { kind: "signed-out", error: null }; },
+      get signedInAs() { return signedInNow ? before.signedInAs : undefined; },
+      get openKey() { return signedInNow ? before.openKey : null; },
+      reread: () => signedInNow ? Promise.resolve() : pending.promise,
+    };
+    const pcs = shellOtherPcs({ label: "test", account });
+    const codeId = "b".repeat(32);
+    const code = { server_id: codeId, name: "Code PC", relay: "wss://relay.example" };
+    try {
+      await pcs.readAccount();
+      pcs.setCandidates([code, ...pcs.accountPcs()]);
+      expect(pcs.rows().map((pc) => pc.id)).toEqual([otherPcId(codeId), otherPcId(row.server_id)]);
+
+      signedInNow = false;
+      const reread = pcs.readAccount();
+      try {
+        expect({ links: pcs.accountPcs().map((pc) => pc.server_id), trees: pcs.rows().map((pc) => pc.id) })
+          .toEqual({ links: [], trees: [otherPcId(codeId)] });
+      } finally {
+        pending.resolve();
+        await reread;
+      }
+    } finally { pcs.dispose(); }
   });
 
   // change 8: the account key first for the account's PCs; a finished pairing here is the fallback for a PC that does not take it
@@ -144,6 +176,33 @@ describe("the account's PCs the sidebar lists (shellOtherPcs, pcOpenability)", (
 
     it("PR 16: counts a tree only a pairing here opens as saved_pairing", async () => {
       expect(await counts({ ...pairedRow, accountOpen: undefined }, await saved("paired"), () => null)).toEqual(["saved_pairing"]);
+    });
+
+    it("keeps a PC as removed only when it turned this device's own pairing away, never when it turned the account key away", async () => {
+      /** what is kept once the PC refused the first open as an unknown key: the second open, its try again, comes only after the first was handled */
+      const keptAfterRefusal = async (pc: MyPc, device: RelayDevice) => {
+        page.window.localStorage.clear();
+        await indexedDeviceStore.update(device.server_id, () => device);
+        const signInKey = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"])).privateKey;
+        const openKey = { account: "acct", sign_in_id: "s1", no: 1, key: { private_key: signInKey, public_spki: "account-spki" } } as unknown as SignInKey;
+        let asked = 0;
+        const again = Promise.withResolvers<void>();
+        const pcs = shellOtherPcs({
+          label: "test", account: { ...signedIn(null), openKey, state: { kind: "signed-in", provider: "github", pcs: [pc], error: null } },
+          open: async () => { if (++asked === 2) again.resolve(); throw new MuxProtocolError("auth_failed", ""); },
+        });
+        try {
+          await pcs.readAccount();
+          pcs.setCandidates([{ server_id: row.server_id, name: "Desk", relay: "wss://relay.example" }]);
+          pcs.setInUse(otherPcId(row.server_id));
+          await Promise.race([again.promise, new Promise((_, fail) => setTimeout(() => fail(new Error(`asked ${asked} times`)), 5_000))]);
+          return readRemovals().map((removal) => [removal.server_id, removal.account, removal.why]);
+        } finally { pcs.dispose(); }
+      };
+      // the account key, no pairing here: the account's word, which a newer read can change
+      expect(await keptAfterRefusal(row, await saved(null))).toEqual([]);
+      // this device's own pairing: the PC revoked it
+      expect(await keptAfterRefusal({ ...pairedRow, accountOpen: undefined }, await saved("paired"))).toEqual([[row.server_id, null, "revoked"]]);
     });
 
     it("lists the same sidebar rows and opens them the same way after clearing browser storage", async () => {

@@ -2,7 +2,7 @@ import { shownPairings, subscribeMachineEvents } from "./machine-events.ts";
 import { wireMachine, wireMachineEvent, type WireMachine } from "../shared/compact-agents.ts";
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
-import { isForwardBind, LOCAL_MACHINE, type DevicePairedEvent, type DevicePairedSeenEvent, type DeviceRemovedEvent, type Machine, type MachineForwardRequest, type MachineForwardResponse, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateStarted, type PendingRedemptionsEvent, type RelayPairingsEvent, type RemotePairingsEvent, type SetupAction, type SetupRequest, type MachineEvent, type OpenRequest, type ReadFinish } from "../shared/machines.ts";
+import { isForwardBind, type DevicePairedEvent, type DevicePairedSeenEvent, type DeviceRemovedEvent, type Machine, type MachineForwardRequest, type MachineForwardResponse, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateStarted, type PendingRedemptionsEvent, type RelayPairingsEvent, type RemotePairingsEvent, type SetupAction, type SetupRequest, type MachineEvent, type OpenRequest, type ReadFinish } from "../shared/machines.ts";
 import type { AgentRowTokens } from "../shared/pane-tokens.ts";
 import { MAX_OMARCHY_THEME_BYTES, omarchyTheme } from "../shared/omarchy-theme.ts";
 import type { SharedPreferences } from "../shared/preferences.ts";
@@ -27,9 +27,6 @@ import { ADDRESS_PC_WORDS, AddressPcError } from "./address-pc.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
 
-/** The PCs an account-joined device is told, over its terminal socket or GET /api/machines: this PC's own row alone. */
-export const accountRoster = (layout: AgentRowTokens | null, machines: Machine[]): Machine[] =>
-  withoutHiddenTokens(layout, machines.filter((machine) => machine.id === LOCAL_MACHINE));
 /**
  * Updating this PC's PCs, as switching its own runtime (dispatch.ts): only its owner, from this app's own page (the
  * update header, same origin, no query).
@@ -236,8 +233,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
   owner = false,
   /** OVIS_ACCOUNT_OPENS_ALL is on here: only then does the roster carry a block to another PC's account records */
   accountOpensAll = false, source?: Pick<DeviceStore, "accountPolicyActive" | "accountError">,
-  /** an account-joined device (DeviceStore.isAccountRow): its roster is accountRoster, and no PC's boot is proved for it */
-  accountRow = false, ovisPort?: number, ownWindow = false,
+  ovisPort?: number, ownWindow = false,
   /** the device-keyed Omarchy themes; left out over a relay, whose peer has no address to key by */
   omarchyThemes?: Pick<OmarchyThemeStore, "get" | "set" | "subscribe">): Promise<Response> {
   const url = new URL(request.url);
@@ -266,7 +262,9 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
   // that PC would pair itself with the PC named, by this server's word: only this PC's owner asks it, as for this PC's
   // own routes (dispatch.ts); a watching device was refused before (read_only)
   const accountPc = request.method === "POST" && ACCOUNT_PC_PATH.test(path);
-  const proxyPath = MACHINE_PROXY_PATH.test(path) || accountRecords || accountPc;
+  // Only the viewing window may read over its own existing tunnel, never a server-to-server connection.
+  const windowLinks = ownWindow && request.method === "GET" && path === "pc-links" && manager.ownWindowDrives(parts[0] ?? "");
+  const proxyPath = MACHINE_PROXY_PATH.test(path) || accountRecords || accountPc || windowLinks;
   if (accountRecords && !owner) return fail("owner_only", "Manage the account from this PC itself, or from a paired device.", 403);
   if (accountPc && !owner) return fail("owner_only", ACCOUNT_PC_OWNER_ONLY, 403);
   const managing = !["GET", "HEAD", "OPTIONS"].includes(request.method) && !proxyPath
@@ -285,12 +283,11 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       // (withoutHiddenTokens), and without a PC's own agent_refs (wireMachine)
       // the PCs the own window opened are that window's alone (machine-events.ts `hidden`)
       const listed = () => ownWindow ? shownPairings(manager.list()) : manager.list().filter((machine) => !manager.ownWindowDrives(machine.id));
-      const shown = () => (accountRow ? accountRoster : withoutHiddenTokens)(herdrSidebar?.get() ?? null, listed()).map((machine) => wireMachine(machine, false));
+      const shown = () => withoutHiddenTokens(herdrSidebar?.get() ?? null, listed()).map((machine) => wireMachine(machine, false));
       if (asked.length === 0) {
         if (url.searchParams.get("compact_agents") !== "1") return jsonResponse({ machines: shown() } satisfies MachineRoster);
         return jsonResponse({ machines: shown().map((machine) => wireMachine(machine, true)) } satisfies { machines: WireMachine[] });
       }
-      if (accountRow) return fail("local_only", "An account-joined device cannot do this from afar", 403);
       if (asked.length > 1 || asked[0] === "") return fail("invalid_query", "verify_source_boot names one PC", 400);
       const machineId = asked[0]!;
       const proof = await manager.verifySourceBoot(machineId, request.signal);
@@ -682,7 +679,7 @@ export async function handleMachineRequest(request: Request, manager: MachineMan
       if (readOnly && !["GET", "HEAD", "OPTIONS"].includes(request.method)) return fail("read_only", "this device can only watch", 403);
       const endpoint = manager.endpoint(id);
       if (!endpoint) {
-        manager.retryNow(id);
+        if (!windowLinks) manager.retryNow(id);
         return fail("machine_offline", "This PC is disconnected", 503);
       }
       // Explicit header allowlist: cookies, browser Authorization, forwarded headers

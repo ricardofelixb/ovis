@@ -6,7 +6,7 @@ import type { Machine } from "../../shared/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { PagePcs } from "./PagePcs.tsx";
-import { MachineSidebar } from "./MachineSidebar.tsx";
+import { MachineActionBanner, MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
 import { getTransport, setTransport } from "../lib/transport.ts";
 import type { DesktopKeyPcs } from "../lib/account/desktopPcs.ts";
@@ -106,6 +106,39 @@ it("asks the server to try an off PC now on Check again, once per hold however o
   }
 });
 
+it("says an SSH PC that got in and kept failing could not be reached once it failed as long as a relay PC's open may, with why and Check again", async () => {
+  await mount([local, sshPc({ id: "away", error: "Remote herdr unavailable (503)", failing_ms: 4_000 })]);
+  const group = () => page.container.querySelector('[aria-label="PC HostHatch"]');
+  expect(group()?.querySelector(".machine-state")?.textContent).toStartWith("Reconnecting…");
+  expect(recheckButtons()).toEqual([]);
+  await page.render(null);
+  await mount([local, sshPc({ id: "away", error: "Remote herdr unavailable (503)", failing_ms: 10_000 })]);
+  expect(group()?.querySelector(".machine-state-word")?.textContent).toBe("Could not reach this machine");
+  expect(group()?.querySelector(".machine-state-detail")?.textContent).toContain("HostHatch answered but did not finish connecting in time.");
+  expect(recheckButtons().map((button) => button.textContent)).toEqual(["Check again"]);
+});
+
+it("asks for the Tailscale approval an SSH PC's login waits on, with its link, never as a PC that could not be reached", async () => {
+  const check = "# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/l15fd6b00309cea";
+  await mount([local, sshPc({ id: "check", error: check, action_required: "tailscale_check", failing_ms: 60_000, retry_in_ms: 8_000 })]);
+  const group = page.container.querySelector('[aria-label="PC HostHatch"]')!;
+  expect(group.querySelector(".machine-action-text strong")?.textContent).toBe("Approve this SSH login in Tailscale");
+  expect(group.querySelector(".machine-dot")?.className).toBe("machine-dot is-setup");
+  expect([...group.querySelectorAll<HTMLAnchorElement>(".machine-action a")].map((link) => link.href)).toEqual(["https://login.tailscale.com/a/l15fd6b00309cea"]);
+  expect(group.textContent).not.toContain("Could not reach this machine");
+  expect(group.textContent).not.toContain("did not finish connecting");
+  expect(recheckButtons()).toEqual([]);
+});
+
+it("says above the page that an SSH PC waits on its Tailscale approval, with the link, where the sidebar is folded away", async () => {
+  const check = "# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/l15fd6b00309cea";
+  await page.render(createElement(SettingsProvider, null, createElement(MachineActionBanner, { machines: [local, sshPc({ id: "check", error: check, action_required: "tailscale_check" })], onSetup: () => {} })));
+  const notice = page.one(".update-notice");
+  expect(notice.querySelector("span")?.textContent).toBe("HostHatch waits for you to approve its SSH login in Tailscale.");
+  expect([...notice.querySelectorAll<HTMLAnchorElement>("a")].map((link) => [link.textContent, link.href])).toEqual([["Approve in Tailscale", "https://login.tailscale.com/a/l15fd6b00309cea"]]);
+  expect(notice.textContent).not.toContain("web access setup");
+});
+
 it("says on the off row how long until the server tries the PC again on its own, counting down, and nothing once the time has come", async () => {
   jest.useFakeTimers();
   const retryIn = () => page.container.querySelector(".machine-retry-in")?.textContent ?? null;
@@ -199,6 +232,7 @@ it("tells a lost relay carrier as a mark beside the PC's own name that opens why
       onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {}, carrierLost: { at, retry: () => { retried++; } },
     })));
     const mark = page.one('section[aria-label="PC Desk"] header button.machine-lost');
+    expect(page.container.querySelector(".machine-header .machine-new")).toBeNull();
     const words = [mark.getAttribute("aria-label"), page.one('[class="machine-state visually-hidden"]').textContent];
     await act(async () => { (mark as HTMLButtonElement).click(); });
     return words;
@@ -281,7 +315,7 @@ it("says on the desktop's link row why an account PC that answers could not be o
   // the window's own list (useDesktopKeyPcs): Office answers its checks, and its tunnel's open ran out of time
   const keyPcs = (failures: DesktopKeyPcs["failures"]): DesktopKeyPcs => ({
     pcs: [{ server_id: officeId, name: "Office" }], status: new Map([[officeId, { kind: "answered", route: "relay", rttMs: 3 } as const]]),
-    failures, accountOff: new Set(), recheck: (serverId) => { asked.push(serverId); }, signInAgain: null,
+    failures, accountOff: new Set(), recheck: (serverId) => { asked.push(serverId); }, signInAgain: null, account: undefined, remove: () => {}, restore: () => {},
   });
   const draw = (failures: DesktopKeyPcs["failures"]) => page.render(<SettingsProvider><PagePcs shown desktop={keyPcs(failures)}>{createElement(MachineSidebar, {
     machines: [local], selectedMachineId: "local", selectedPaneId: null, activity, actions,

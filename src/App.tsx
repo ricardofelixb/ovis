@@ -105,11 +105,10 @@ import { hostedAccountItems } from "./components/AccountHead.tsx";
 import { useHostedSignIn } from "./lib/account/hostedSignIn.ts";
 import { ownWindowHere } from "./lib/account/addThisPc.ts";
 import { desktopAccount } from "./lib/account/desktop.ts";
-import { useDesktopKeyPcs } from "./lib/account/desktopPcs.ts";
 import { PendingKeys } from "./components/PendingKeys.tsx";
 import { RelayPairingPrompt } from "./components/RelayPairingPrompt.tsx";
+import { RemotePairingPrompt } from "./components/RemotePairingPrompt.tsx";
 import { useOwnWindowPrompts } from "./lib/useOwnWindowPrompts.ts";
-import { pcHeld } from "./lib/relay/newPcHere.ts";
 import { TelemetryNotice } from "./components/TelemetryControls.tsx";
 import { folderQueryFor } from "./lib/paletteFolders.ts";
 import { WebPanel } from "./components/WebPanel.tsx";
@@ -260,7 +259,7 @@ export function App() {
   const { locked, setLocked, lockReason, pairCode, consumePairCode, pairingUnconfirmed, onPaired, auth, canSignOut, security, readBridgeHealth } = useAccessState({ ui: settings.uiFontFamily, chat: settings.chatFontFamily });
   const desktop = desktopAccount() !== null;
   const desktopDrive = desktop && locked === false && auth?.role === "drive" && ownWindowHere(auth) && shellMode() !== "relay";
-  const { machineSessions, machines, allMachines, setMachines, machineRosterLoaded, setMachineRosterLoaded } = useRosterState(desktopDrive);
+  const { machineSessions, machines, allMachines, setMachines, machineRosterLoaded, setMachineRosterLoaded, desktopAccountVisible } = useRosterState(desktopDrive);
   const [initialLink] = useState(() => {
     if (!linksSomewhere(pageSearch())) return null;
     const link = readLink(pageSearch());
@@ -286,7 +285,7 @@ export function App() {
   const { error, setError, carrierLost, setCarrierLost } = useRosterError();
   const { layoutNotice, setLayoutNotice } = useLayoutNotice();
   const pendingAccess = locked === true ? false : auth === null ? undefined : auth.authenticated && auth.role === "drive" && auth.via !== "open";
-  const { pairedNotices, setPairedNotices, dismissPairedNotice, relayPairings, setRelayPairings, removedNotices, setRemovedNotices, dismissRemovedNotice, pendingKeys, setPendingKeys, clearPendingKeys } = usePairedNotices(pendingAccess, auth?.role === "watch");
+  const { pairedNotices, setPairedNotices, dismissPairedNotice, relayPairings, setRelayPairings, remotePairings, setRemotePairings, removedNotices, setRemovedNotices, dismissRemovedNotice, pendingKeys, setPendingKeys, clearPendingKeys } = usePairedNotices(pendingAccess, auth?.role === "watch");
   const ownWindow = ownWindowHere(health?.auth);
   const { prompts, reread: rereadOwnJoins } = useOwnWindowPrompts(relayPairings, pendingKeys, { ownWindow, unlocked: locked === false, machineSessions });
   const updates = useUpdates(locked === false);
@@ -346,7 +345,7 @@ export function App() {
   const { dropIn, chime, onRoster, onPaneStatus, onPaneExited, onTerminalsLost } = useAlertSignals({ settings, selectionRef, drawerOpenRef, splitRef, splitShownRef, machinesRef, alertsRef, alertsOnRef, pushOnRef, statusRef, turnStartRef, lastTurnRef, alertSoundRef });
 
   // herdr moved a pane under a new ID, from anywhere (the server's pane-moved): followPaneMove below, called at the event
-  useRosterEvents({ onPaneMoved: (machineId, from, to) => followPaneMove(machineId, from, to), machineSessions, locked, onRosterStream, receivePreferencesRef, ledger, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef: () => takeNotificationTargetRef });
+  useRosterEvents({ onPaneMoved: (machineId, from, to) => followPaneMove(machineId, from, to), machineSessions, locked, onRosterStream, receivePreferencesRef, ledger, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemotePairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef: () => takeNotificationTargetRef });
 
   const handleServerMessage = useServerMessageHandler(setOutputStopped);
 
@@ -376,9 +375,9 @@ export function App() {
       alerts: () => { void enableNotifications().then((result) => { if (alertsFailed(result, desktopUpdateBridge() !== null)) { setSettingsLinkPage("alerts"); setSettingsOpen(true); } }); },
     }} />
     : null;
-  const desktopPcMode = desktopDrive || (desktop && locked === false && auth?.role !== "watch" ? "links" : false);
+  const desktopPcMode = desktop ? desktopDrive || (locked === false && auth?.role !== "watch" ? "links" : false) : undefined;
   const pcSettingsShown = settingsOpen && settingsPage === "environments";
-  const desktopKeyPcs = useDesktopKeyPcs(desktopPcMode, pcSettingsShown || (wideScreen ? !sidebarCollapsed : drawerOpen), undefined, machines);
+  const pcListShown = pcSettingsShown || (wideScreen ? !sidebarCollapsed : drawerOpen);
   const fullOffice = fullHeightOffice(settings);
   // a phone's open drawer: the header's toggle is the New workspace +, and its title the PC and workspace
   const drawerHead = !wideScreen && drawerOpen;
@@ -592,9 +591,7 @@ export function App() {
 
   const closeOffered = selectedPane !== null && auth?.role !== "watch" && !guideShown && screenMachineId === null && !paneLocked(selectedPane.pane_id);
   const tabCloseOffered = selectedPane !== null && tabStripMounted && auth?.role !== "watch" && !guideShown && screenMachineId === null;
-  // C3 pin 1 (#16): a PC new in the account here takes no keyboard jump into its sessions, only a tap on one
-  const keyJumpHeld = (): boolean => selectedMachineId === "local" && pcHeld();
-  // a sidebar row's Rename tab and Close tab: the request waits
+  // a sidebar row's Rename tab and Close tab: the pick leaves the inbox (useSelectTarget's onPick), and the request waits
   // for the tab row that pick mounts (useRenameRequest keeps a request aimed at the pane being selected). It is aimed at
   // the pane the pick shows: a pick of a zoomed tab's other pane lands on the zoomed one (useSelectedLayout). A picked
   // terminal takes the focus in its own effects (PaneTerminal.tsx), and a tab the pick changes drops what its canvas
@@ -615,7 +612,6 @@ export function App() {
     () => ({
       selectPane,
       selectAdjacentPane: (direction) => {
-        if (keyJumpHeld()) return;
         const panes = rosterPanes(snapshotRef.current?.panes ?? [], selectedPaneId);
         if (panes.length === 0) return;
         const index = panes.findIndex((pane) => pane.pane_id === selectedPaneId);
@@ -623,21 +619,18 @@ export function App() {
         if (next) selectPane(next.pane_id);
       },
       selectAdjacentTab: (direction) => {
-        if (keyJumpHeld()) return;
         const roster = snapshotRef.current;
         const viewed: ViewedPane = (scope, id) => lastViewedPane(scope, selectedMachineId, id);
         const next = roster ? adjacentTabPane(roster, selectedPaneId, direction, viewed) : null;
         if (next) selectPane(next);
       },
       selectTabNumber: (number) => {
-        if (keyJumpHeld()) return;
         const roster = snapshotRef.current;
         const viewed: ViewedPane = (scope, id) => lastViewedPane(scope, selectedMachineId, id);
         const next = roster ? numberedTabPane(roster, selectedPaneId, number, viewed) : null;
         if (next) selectPane(next);
       },
       selectAdjacentWorkspace: (direction) => {
-        if (keyJumpHeld()) return;
         const roster = snapshotRef.current;
         if (!roster) return;
         const unfolded = (): string[] => {
@@ -1073,7 +1066,7 @@ export function App() {
   );
 
   return (
-    <PagePcs desktop={desktop ? desktopKeyPcs : undefined} shown={pcSettingsShown || wideScreen || drawerOpen} watching={auth?.role === "watch"}>
+    <PagePcs machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} desktopAccountVisible={desktopAccountVisible} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
     <MachineRosterContext.Provider value={machinesRef}>
     <SidebarActivityProvider value={activity}>
     <MachineSessionsProvider sessions={machineSessions} machineIds={machines.map((machine) => machine.id)}><PiPetModelsProvider machines={allMachines}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={`app${sidebarCollapsed ? " sidebar-collapsed" : ""}${glassHeader ? " has-glass-header" : ""}`} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
@@ -1127,7 +1120,7 @@ export function App() {
           <div className={`header-tabs${phoneTabRow ? " is-phone" : ""}`}>
             <RenderBoundary resetKey={`${selectedMachineId}:${selectedPane.pane_id}`} fallback={(retry) => <RegionCrash message={t("This pane can't be shown.")} retry={retry} />}>
             <PanePressContext.Provider value={pressPane}>
-              <TabStrip snapshot={snapshot} workspace={selectedWorkspace} selectedPane={selectedPane} onSelectPane={selectPane} splitDrag={!phoneTabRow} browserTabs={!phoneTabRow} phoneRow={phoneTabRow}
+              <TabStrip snapshot={snapshot} workspace={selectedWorkspace} selectedPane={selectedPane} onSelectPane={selectPane} picks={picks} splitDrag={!phoneTabRow} browserTabs={!phoneTabRow} phoneRow={phoneTabRow}
                 sheet={phoneTabRow ? tabSheet : null} onSheetClose={closeTabSheet} closable={auth?.role !== "watch"}
                 renameRequest={renameRequest?.machineId === selectedMachineId && renameRequest.paneId === selectedPane.pane_id ? renameRequest : null}
                 onRenameHandled={clearRenameRequest}
@@ -1278,6 +1271,7 @@ export function App() {
         <DesktopAppHint />
         {setupGuide.guide !== null && setupGuide.paused && <SetupGuideResume onResume={setupGuide.resume} />}
         {prompts.length > 0 && <RelayPairingPrompt pairings={prompts} onDecided={rereadOwnJoins} />}
+        <RemotePairingPrompt pairings={remotePairings} pcName={machines.find((machine) => machine.id === "local")?.name} />
         {/* always there: it keeps what an approval left to say after its request is gone from this PC */}
         {pairedNotices.length > 0 && <DevicePairedNotice events={pairedNotices} onDismiss={dismissPairedNotice} onOpen={(event) => { dismissPairedNotice(event); setSettingsLinkPage("environments"); setSettingsOpen(true); }} />}
         {/* the hosted app's sign-in again comes back to this page, which goes on with the add */}
@@ -1361,7 +1355,7 @@ export function App() {
                 <CrashProbe region="pane" />
                 {!(slotSnapshot && pane && workspace && pane.ovis_hidden !== true) && slotBar}
                 {slotSnapshot && pane && workspace && pane.ovis_hidden !== true && !(active && classicStripInHeader) && (
-                  <TabStrip snapshot={slotSnapshot} workspace={workspace} selectedPane={pane} panelId={slotPanelId} splitDrag={wideScreen} browserTabs={paneSplit && wideScreen && !tabsInHeader} onSelectPane={onSelect}
+                  <TabStrip snapshot={slotSnapshot} workspace={workspace} selectedPane={pane} panelId={slotPanelId} splitDrag={wideScreen} browserTabs={paneSplit && wideScreen && !tabsInHeader} onSelectPane={onSelect} picks={active ? picks : undefined}
                     inHeader={tabsInHeader} sheet={active ? tabSheet : null} onSheetClose={closeTabSheet} end={slotEnd} closable={auth?.role !== "watch"}
                     renameRequest={active && renameRequest?.machineId === machineId && renameRequest.paneId === pane.pane_id ? renameRequest : null}
                     onRenameHandled={clearRenameRequest}

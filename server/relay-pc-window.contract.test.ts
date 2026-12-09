@@ -12,6 +12,7 @@ import { MuxProtocolError } from "../shared/relay-mux.ts";
 import { RelayPcKey } from "./relay-pc.ts";
 import { sign, type RelayDevice } from "../shared/relay-device.ts";
 import { createListedPc } from "./account/listed-pc.test-helpers.ts";
+import { SIGN_IN_WAIT_MS } from "./account/mailbox.ts";
 import { ask } from "./account/pairing.test-helpers.ts";
 import { sessionSnapshot, workspaceClose, workspaceCreate } from "./herdr/client.ts";
 import { DirectCarrier } from "./relay/direct.ts";
@@ -156,6 +157,16 @@ async function savedRow(source: ReturnType<typeof relayFixture>, id: string, mat
 
 const attemptEnded = (row: Machine) => row.state === "error" || row.retry_in_ms !== undefined;
 
+test("the desktop reads the target's links through its window tunnel, not the source's roster", async () => {
+  const { opened, request, target } = await sourceWindow();
+  const { machine } = await opened();
+  const path = `/api/machines/${machine.id}/pc-links`;
+  expect((await request(path, "GET", undefined, false)).status).toBe(403);
+  const response = await request(path);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ v: 1, browsers: [expect.objectContaining({ id: target.member.id })] });
+});
+
 test.each(["auth_failed", "auth_revoked", "held", "not_listed", "admission", "both keys refused", "timeout"] as const)(
   "desktop pairing fallback: saved pairing outcome %s controls retry and window key access", async (code) => {
     const id = crypto.randomUUID();
@@ -177,9 +188,25 @@ test.each(["auth_failed", "auth_revoked", "held", "not_listed", "admission", "bo
       target.service.removeDevice("acct_1", target.device.publicKey);
       expect(await target.fixture.app.context.services.accountMailbox.readSnapshot()).toMatchObject({ committed: true });
     }
+    // the window key's refused sign-in waits on the target's clock for a fresh account read (mailbox.ts): run that wait out once it began
+    const waiting = deferred<void>();
+    if (code === "both keys refused") {
+      const mailbox = target.fixture.app.context.services.accountMailbox;
+      const pullForRefusedSignIn = mailbox.pullForRefusedSignIn.bind(mailbox);
+      const refusedWait = spyOn(mailbox, "pullForRefusedSignIn").mockImplementation((deviceId, waitMs) => {
+        const pulled = pullForRefusedSignIn(deviceId, waitMs);
+        if (deviceId === target.device.id) waiting.resolve();
+        return pulled;
+      });
+      cleanup.push(() => refusedWait.mockRestore());
+    }
     const stream = await signs();
     const opening = open({ ...openBody, refused_pairing: id });
     expect((await answer(await challenge(stream))).status).toBe(204);
+    if (code === "both keys refused") {
+      await bounded(waiting.promise);
+      target.clock.advance(SIGN_IN_WAIT_MS);
+    }
     const response = await bounded(opening);
     if (code === "both keys refused") {
       expect(response.ok).toBe(false);

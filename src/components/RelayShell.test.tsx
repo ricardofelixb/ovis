@@ -321,7 +321,7 @@ describe("the hosted front page", () => {
         expect(focused).toEqual([]);
         await browser.render(draw(true));
         expect(focused).toEqual(["h1"]);
-        expect(textOf(element("h1"))).toBe("Approve on the PC if it shows the same number");
+        expect(textOf(element("h1"))).toBe("Approve if you see the same number");
       });
 
       it("drops the round Back once this phone confirmed the digits, leaving the comparison's own Cancel", async () => {
@@ -1563,6 +1563,28 @@ describe("the hosted front page", () => {
       expect(said()).toBe(1);
     });
 
+    it("showing My PCs asks for checks again after Add PC hid the list", async () => {
+      const check = mock(() => {});
+      await mount(signedIn(four(), { onCheckPcs: check }));
+      expect(check).toHaveBeenCalledTimes(1);
+      await openAdd();
+      expect(check).toHaveBeenCalledTimes(1);
+      await act(async () => back()[0]!.click());
+      expect(check).toHaveBeenCalledTimes(2);
+    });
+
+    it("My PCs checks only the chosen Off or failed row on Check again", async () => {
+      const checked: string[] = [];
+      await mount(signedIn(four(), { pcStatus: new Map([[ids.mac, { kind: "offline", reason: "relay" }]]), onCheckPc: (id: string) => checked.push(id) }));
+      for (const [id, word] of [[ids.home, "Off"], [ids.mac, "Could not reach this machine"]] as const) {
+        const row = element(`.my-pc a[href="/s/${id}/"]`).closest("li")!;
+        expect(element(".my-pc-state", row).textContent).toBe(word);
+        const retry = one("row Check again", all<HTMLButtonElement>("button", row).filter(button => button.textContent === "Check again"));
+        await act(async () => retry.click());
+      }
+      expect(checked).toEqual([ids.home, ids.mac]);
+    });
+
     it("never says Needs approval, nor On by the account's word alone: an account PC is Seen recently, Off or nothing like any other", async () => {
       await mount(signedIn(four()));
       // Desk PC pulled its mailbox a moment ago; Mac mini never did
@@ -2312,11 +2334,11 @@ describe("#16: the one plain screen a phone waits on after its sign-in", () => {
   it("names the PC and what to press there while the join a launch asked waits, with the number when it shows one", () => {
     const waiting = render({ ...props({ kind: "connecting", name: "Mac", pairing: true }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
     expect(waiting).toContain('data-approval-wait="pc"');
-    expect(waiting).toContain("Press [Allow] on Mac");
+    expect(waiting).toContain("Press [Approve] on Mac");
     expect(waiting).toContain("Or pair with a code");
     noTabsNoList(waiting);
     const first = render({ ...props({ kind: "compare", name: "Mac", digits: "123456", confirmed: true, alone: true, approveOn: "mac" }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
-    expect(first).toContain("Press [Allow] on Mac");
+    expect(first).toContain("Press [Approve] on Mac");
     expect(first).toContain("123 456");
     // a PC that already has a member asks for the number typed on its own window
     const typed = render({ ...props({ kind: "compare", name: "Mac", digits: "123456", confirmed: true, alone: true }), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
@@ -2374,13 +2396,13 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     const failed = (failure: string) => render({ ...props({ kind: "failed", failure, name: "Mac", detail: null, server_id: id } as RelayShellProps["state"]), sheetJoin: { mode: "join", server_id: id }, launchJoin: true });
     const declined = failed("pair-declined");
     expect(plain(declined)).toBe("declined");
-    expect(declined).toContain("Not allowed. Ask again, then press [Allow] on Mac.");
+    expect(declined).toContain("Not approved. Ask again, then press [Approve] on Mac.");
     expect(declined).toContain('data-action="ask-again"');
     const unanswered = failed("pair-unanswered");
     expect(plain(unanswered)).toBe("unanswered");
     expect(unanswered).toContain("No answer from Mac");
     expect(unanswered).toContain('data-action="ask-again"');
-    expect(unanswered).not.toContain("Not allowed");
+    expect(unanswered).not.toContain("Not approved");
     const removed = failed("revoked");
     expect(plain(removed)).toBe("removed");
     expect(removed).toContain("This device was removed from Mac. Ask again to join it.");
@@ -2389,8 +2411,8 @@ describe("#16 sweep, folded into My PCs: a signed-in front page with nothing on 
     expect(plain(refused)).toBe("refused");
     expect(refused).toContain("Mac cannot take this device yet");
     expect(refused).toContain('data-action="ask-again"');
-    expect(refused).not.toContain("Not allowed");
-    expect(refused).not.toContain("[Allow]");
+    expect(refused).not.toContain("Not approved");
+    expect(refused).not.toContain("[Approve]");
     const off = failed("pc-offline");
     expect(plain(off)).toBe("off");
     expect(off).toContain('data-action="check-again"');

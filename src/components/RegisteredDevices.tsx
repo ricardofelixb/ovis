@@ -4,19 +4,17 @@ import { newRecordId, signAccountRecord } from "../../shared/account-records.ts"
 import { keepAddPcWaiting } from "../lib/account/addThisPc.ts";
 import { desktopAccount } from "../lib/account/desktop.ts";
 import { shellAccountActions } from "../lib/account/hostedSignIn.ts";
-import type { RegisteredDevice } from "../lib/account/registeredDevices.ts";
-import { blockAccountDevice, readAccountDevices, refreshConnectedPcs, removableInAccount, type AccountDevices } from "../lib/account/removeDevice.ts";
+import { registeredDeviceName, registeredDeviceLastUse, type RegisteredDevice } from "../lib/account/registeredDevices.ts";
+import { readAccountDevices, refreshConnectedPcs, removableInAccount, type AccountDevices } from "../lib/account/removeDevice.ts";
 import { AccountServiceError, indexedAccountService, sameSignIn, SignedOutError } from "../lib/account/service.ts";
-import { signInKey } from "../lib/account/signInKey.ts";
 import { indexedAccountStore, type AccountSession } from "../lib/account/store.ts";
 import { ExternalLink } from "../lib/externalLink.ts";
 import { currentLocale, useT } from "../lib/i18n.ts";
-import { thisDeviceLabel } from "../lib/phone.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { availableFrom } from "../lib/account/methodSettling.ts";
 import { signInOfAccount } from "./AccountPcs.tsx";
-import { useSignInAgainHere } from "./AccountSection.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
+import { blockInAccount, useSignInAgainToRemove } from "./useSignInAgainToRemove.ts";
 
 type List = "loading" | "failed" | "legacy" | AccountDevices;
 
@@ -32,13 +30,10 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
   const t = useT();
   const [list, setList] = useState<List>("loading");
   const [asked, setAsked] = useState<{ row: RegisteredDevice; session: AccountSession } | null>(null);
-  const [again, setAgain] = useState<AccountSession | null>(null);
-  const [signing, setSigning] = useState(false);
   const [link, setLink] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
   const reads = useRef(0);
   const lastRead = useRef(0);
-  const signInHere = useSignInAgainHere();
+  const signInToRemove = useSignInAgainToRemove();
   const shell = shellAccountActions();
   const signedOut = useRef(onSignedOut);
   signedOut.current = onSignedOut;
@@ -76,53 +71,63 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
   const attempt = useRef<AbortController | null>(null);
   useEffect(() => () => attempt.current?.abort(), []);
   if (list === "legacy" || (pcHere && list === "failed")) return <>{legacy}</>;
-  const name = (row: RegisteredDevice) => row.label || t("Device {number}", { number: row.no });
+  const name = (row: RegisteredDevice) => registeredDeviceName(row, t);
   const remove = async (row: RegisteredDevice, session: AccountSession) => {
-    const stored = await signInOfAccount(indexedAccountService, account);
-    if (!sameSignIn(stored, session)) { setAsked(null); await read(); return; }
-    const service = indexedAccountService.forSignIn(session);
+    // called off when the list goes or the dialog closes, from the first read on
+    attempt.current?.abort();
+    const controller = new AbortController();
+    attempt.current = controller;
+    let stored: AccountSession;
+    try { stored = await signInOfAccount(indexedAccountService, account); }
+    catch (error) {
+      if (controller.signal.aborted) return;
+      // this sign-in ended meanwhile: the page says so, as a read of the list does, never the service's own words
+      if (error instanceof SignedOutError) { setAsked(null); if (onSignedOut) onSignedOut(); else await read(); return; }
+      throw new Error(t("{name} could not be removed. Try again.", { name: name(row) }));
+    }
+    if (controller.signal.aborted) return;
+    // this device's own leave signs with the sign-in the list was read with; another device goes with the sign-in stored
+    // now, which a sign-in again before (or during) this removal may have replaced
+    if (row.current ? !sameSignIn(stored, session) : stored.account !== account) { setAsked(null); await read(); return; }
+    const signInFailed = new Error(t("The sign-in did not finish. Try again."));
     try {
-      const key = await indexedAccountStore.get("signin_key");
-      if (!key || key.account !== account || key.sign_in_id !== session.sign_in_id || key.no === null ||
-          row.current !== (key.key.public_spki === row.key)) { setAsked(null); await read(); return; }
       if (row.current) {
+        const key = await indexedAccountStore.get("signin_key");
+        if (!key || key.account !== account || key.sign_in_id !== session.sign_in_id || key.no === null || key.key.public_spki !== row.key) { setAsked(null); await read(); return; }
         const record = await signAccountRecord({ v: 1, kind: "remove", account, key: row.key, signer: row.key,
           id: newRecordId(), issued_at: new Date().toISOString() }, key.key.private_key);
-        if (await service.removeRegisteredDevice(record)) keepAddPcWaiting(null);
+        if (await indexedAccountService.forSignIn(session).removeRegisteredDevice(record)) keepAddPcWaiting(null);
+        if (pcHere) void refreshConnectedPcs();
         if (onSignedOut) onSignedOut(); else await read();
       } else {
-        await blockAccountDevice(service, account, row, key);
-        await revokePairings?.(row.key, session);
+        const outcome = await blockInAccount(row, { signInAgain: signInToRemove, signal: controller.signal, blocked: setLink }).finally(() => setLink(null));
+        // the list went meanwhile: the account's removal stands, and nothing more is started for it
+        if (outcome === "cancelled" || controller.signal.aborted) return;
+        if (outcome === "left") { setAsked(null); return; }
+        if (outcome === "signed-out") { setAsked(null); await read(); return; }
+        if (outcome === "sign-in-failed") throw signInFailed;
+        if (pcHere) void refreshConnectedPcs();
+        if (revokePairings) {
+          // the account let it go: a sign-in that ended since only leaves this device's pairings outside the account be,
+          // never turns the removal into a failure
+          const current = await signInOfAccount(indexedAccountService, account).catch(() => null);
+          if (controller.signal.aborted) return;
+          if (current !== null) await revokePairings(row.key, current);
+        }
       }
-      if (pcHere) void refreshConnectedPcs();
-      setAgain(null);
       setAsked(null);
       if (!row.current) await read();
     } catch (error) {
+      if (error === signInFailed) throw error;
       if (error instanceof AccountServiceError) {
-        if (error.code === "reauth_required" || error.code === "session_not_fresh") { setAgain(session); setAsked(null); return; }
+        if (error.code === "reauth_required" || error.code === "session_not_fresh") throw new Error(t("To remove an older device, sign in again on this device."));
+        if (error.code === "older_device_removal_disabled") throw error;
         if (error.code === "two_step_required") throw new Error(t("Use a Google sign-in that confirms two-step verification to remove an older device."));
         if (error.code === "method_settling" && error.until !== null) throw new Error(availableFrom(t, currentLocale(), error.until));
-        if (error.code === "target_removed" || error.code === "session_has_key" || error.code === "older_device_removal_disabled") { setAsked(null); await read(); return; }
+        if (error.code === "target_removed" || error.code === "session_has_key") { setAsked(null); await read(); return; }
       }
       throw new Error(t("{name} could not be removed. Try again.", { name: name(row) }));
     }
-  };
-  const signIn = async (session: AccountSession) => {
-    if (!shell?.freshSignIn && !signInHere) { shell?.signInAgain?.(session.provider, "remove-older-device"); return; }
-    const controller = new AbortController();
-    attempt.current = controller;
-    setSigning(true);
-    setFailed(false);
-    try {
-      const fresh = shell?.freshSignIn ? await shell.freshSignIn(session, setLink, "remove-older-device") :
-        await signInHere?.(session, { signal: controller.signal, wanted: () => !controller.signal.aborted, blocked: setLink, purpose: "remove-older-device" });
-      if (!fresh || fresh.account !== account) { setFailed(true); return; }
-      await signInKey(indexedAccountStore, indexedAccountService, fresh, thisDeviceLabel());
-      setAgain(null);
-      await read();
-    } catch { setFailed(true); }
-    finally { setSigning(false); setLink(null); }
   };
   const canManage = !!shell || desktopAccount() !== null;
   const canRemove = (row: RegisteredDevice) => typeof list === "object" && list.signerNo !== null &&
@@ -138,18 +143,15 @@ export function RegisteredDevices({ account, pcHere, settling, legacy, onSignedO
         : list.rows.length === 0 && !leaveButton ? <li className="account-manage-dim">{t("No registered devices.")}</li>
         : list.rows.map((row) => <li key={row.key} className="account-manage-row">
           <span className="account-manage-name">{name(row)}{row.current && <> · {t("This device")}</>}
-            <small className="account-device-meta">{[row.os && ACCOUNT_OS_NAMES[row.os], row.lastUse ? t("Last used {date}", { date: row.lastUse }) : t("Last use unknown")].filter(Boolean).join(" · ")}</small>
+            <small className="account-device-meta">{[row.os && ACCOUNT_OS_NAMES[row.os], registeredDeviceLastUse(row, t)].filter(Boolean).join(" · ")}</small>
           </span>
-          {row.current && leaveButton ? leaveButton : canRemove(row) && <button type="button" className="btn account-head-btn" onClick={() => { setAgain(null); setAsked({ row, session: list.session }); }}>{t("Remove")}</button>}
+          {row.current && leaveButton ? leaveButton : canRemove(row) && <button type="button" className="btn account-head-btn" onClick={() => setAsked({ row, session: list.session })}>{t("Remove")}</button>}
         </li>)}
     </ul>
     {asked && <ConfirmDialog title={t("Remove {name} from your account?", { name: name(asked.row) })}
       body={t("This signs the device out. Pairings outside the account stay.")} confirmLabel={t("Remove")}
-      onClose={() => setAsked(null)} onConfirm={() => remove(asked.row, asked.session)} />}
-    {again && <div className="pc-removal-sign-in" role="status">
-      {failed ? t("The sign-in did not finish. Try again.") : signing ? t("Finish signing in in your browser.") : t("To remove an older device, sign in again with two-step verification.")}
-      {!signing && (shell?.freshSignIn || shell?.signInAgain || signInHere) && <button className="btn" type="button" onClick={() => void signIn(again)}>{t("Sign in again")}</button>}
+      onClose={() => { attempt.current?.abort(); setAsked(null); }} onConfirm={() => remove(asked.row, asked.session)}>
       {link && <ExternalLink kind="sign-in" href={link}>{t("Open the sign-in page")}</ExternalLink>}
-    </div>}
+    </ConfirmDialog>}
   </section>{typeof list === "object" && otherPairings?.(list.rows.filter(canRemove).map(row => row.key))}</>;
 }

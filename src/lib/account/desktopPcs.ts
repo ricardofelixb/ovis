@@ -5,12 +5,15 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
+import { isWindowPc, pcServerId, WINDOW_PC_GRACE_MS, type Machine } from "../../../shared/machines.ts";
 import type { AccountTarget } from "../relay/pcPick.ts";
 import { PC_RECHECK_MS as RECHECK_MS, pcProbeWait, probeInSight } from "../relay/pcHub.ts";
 import type { RelayFailure } from "../relay/shellState.ts";
 import { targetRouteKey, type PcStatus, type ProbeTarget } from "../relay/pcStatus.ts";
+import { displayFinding, forgetOfflineFinding, keepFinding } from "../relay/keptPcFacts.ts";
+import { relayAwayOnServer } from "../relay/pcSession.ts";
 import type { RelayDevice } from "../relay/device.ts";
+import { clearPcRemoved, markPcRemoved, pcRemoval, readRemovals, supersededBy, useRemovals } from "../relay/removedPcs.ts";
 import { thisDeviceLabel } from "../phone.ts";
 import { useWindowPcTunnels } from "./windowPcTunnels.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, myPcs } from "./myPcs.ts";
@@ -34,7 +37,7 @@ export type KeyPcsRead =
   | { readonly kind: "signed-out" }
   /** the sign-in has no key of its own, and the service would not take one now */
   | { readonly kind: "no-key"; readonly session: AccountSession }
-  | { readonly kind: "listed"; readonly pcs: readonly AccountTarget[]; readonly publicKey?: string };
+  | { readonly kind: "listed"; readonly pcs: readonly AccountTarget[]; readonly publicKey?: string; readonly account?: string };
 
 /** The sign-ins whose key the service refused in this page: refused once, not asked on every read. */
 const refused = new Set<string>();
@@ -66,9 +69,15 @@ export async function readKeyPcs(deps: Omit<KeyPcsDeps, "check">, label: string,
   const stored = await deps.service.session();
   if (stored === undefined || stored.sign_in_id === undefined) return { kind: "signed-out" };
   if (stored.account !== session.account || stored.sign_in_id !== session.sign_in_id) throw new SignedOutError();
-  // the off word is judged by the service's clock; the new-PC window takes no clock at all (pcPick.ts, condition 3); a
-  // failed read throws above, so these rows are fresh
-  return { kind: "listed", publicKey: key.key.public_spki, pcs: deps.openable(myPcs(listed, devices, { now: accountNow(), account: session.account, registered: true }), { account: session.account, devices, fresh: true }) };
+  // The off word uses the service’s clock. A failed read throws before projecting rows.
+  const mine = myPcs(listed, devices, { now: accountNow(), account: session.account, registered: true });
+  // a PC removed here that the account has admitted again since (added anew, a new PC): the newer fact wins
+  const removals = readRemovals();
+  for (const pc of mine) {
+    const removal = removals.find((entry) => entry.server_id === pc.server_id && entry.why === "here" && entry.account === session.account);
+    if (removal !== undefined && supersededBy(removal, pc)) clearPcRemoved(pc.server_id);
+  }
+  return { kind: "listed", publicKey: key.key.public_spki, account: session.account, pcs: deps.openable(mine) };
 }
 
 const loadDeps = async (): Promise<KeyPcsDeps> => {
@@ -83,19 +92,29 @@ export interface DesktopKeyPcs {
   readonly pcs: readonly { readonly server_id: string; readonly name: string | null }[];
   readonly status: ReadonlyMap<string, PcStatus>;
   readonly failures: ReadonlyMap<string, RelayFailure>;
+  readonly awaitingRegistration?: ReadonlySet<string>;
   /** the PCs the account has not heard from lately (AccountTarget `off`): off until a check finds them (pcReachability) */
   readonly accountOff: ReadonlySet<string>;
   readonly recheck: (serverId: string) => void;
   /** the sign-in to sign in again for, so its key can be registered; null when there is none to ask about */
   readonly signInAgain: AccountSession | null;
+  /** the account the window's key opens PCs of, once read */
+  readonly account: string | undefined;
+  /** "Remove PC…" on a PC the window opened, done: kept as removed here (removedPcs), so the window no longer opens it, after a restart or an update either */
+  readonly remove: (serverId: string) => void;
+  /** the person connects a PC removed here again: the removal ends, and the window checks and opens it as any other */
+  readonly restore: (serverId: string) => void;
 }
 
 /**
  * `links`: a fallback page can list other PCs but cannot open them on its server. `shown` only gates probes.
  * `listed`: the window's roster; a PC refused as already listed there is offered again once it changes.
  */
-export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused">[] = []): DesktopKeyPcs {
-  const [{ targets, readFor }, setDirectory] = useState<{ targets: readonly AccountTarget[]; readFor?: string | undefined }>({ targets: [] });
+export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: () => Promise<KeyPcsDeps> = loadDeps, listed: readonly (Pick<Machine, "id" | "relay" | "server_id" | "state" | "pairing_refused"> & Partial<Pick<Machine, "error">>)[] = []): DesktopKeyPcs {
+  const [{ targets: listedTargets, readFor, account }, setDirectory] = useState<{ targets: readonly AccountTarget[]; readFor?: string | undefined; account?: string | undefined }>({ targets: [] });
+  const removals = useRemovals();
+  // a PC removed here is still listed (its rows say Removed), but the window neither checks nor opens it
+  const targets = useMemo(() => listedTargets.filter((pc) => pcRemoval(removals, pc.server_id, account) === undefined), [listedTargets, removals, account]);
   const [publicKey, setPublicKey] = useState<string | undefined>(undefined);
   const [expiredKey, setExpiredKey] = useState<string>();
   const [signInAgain, setSignInAgain] = useState<AccountSession | null>(null);
@@ -127,13 +146,46 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       const previous = before?.kind === "checking" ? before.previous : before;
       return new Map(current).set(pc.server_id, previous === undefined ? { kind: "checking" } : { kind: "checking", previous });
     });
-    void deps.current.check(pc).catch((): PcStatus => ({ kind: "offline", reason: "relay", at: Date.now() }))
+    void deps.current.check(pc).catch(() => ({ kind: "offline", reason: "relay", at: Date.now() } as const))
       .then((found) => {
         if (latest.current.get(pc.server_id) !== asked) return;
         if (found.kind === "answered") answeredChecks.current.set(pc.server_id, (answeredChecks.current.get(pc.server_id) ?? 0) + 1);
-        setStatus((current) => new Map(current).set(pc.server_id, found));
+        keepFinding(pc.server_id, found, pc);
+        const result = displayFinding(pc.server_id, pc, found);
+        setStatus((current) => new Map(current).set(pc.server_id, result));
       });
   };
+
+  // The server can see the PC go away between two window probes. Keep that observation for
+  // the next page too, without renewing its timestamp on unrelated roster updates.
+  const lastSessions = useRef(new Map<string, string>());
+  useEffect(() => {
+    const next = new Map<string, string>();
+    for (const machine of listed) {
+      if (!isWindowPc(machine.id)) continue;
+      const pc = targets.find(target => target.server_id === pcServerId(machine));
+      if (!pc) continue;
+      const state = relayAwayOnServer(machine) ?? machine.state;
+      const key = targetRouteKey(pc);
+      next.set(key, state);
+      if (lastSessions.current.get(key) === state) continue;
+      if (state === "off" || state === "unreachable") {
+        const found: PcStatus = { kind: "offline", reason: state === "off" ? "pc" : "relay", at: Date.now() };
+        keepFinding(pc.server_id, found, pc);
+        setStatus(current => new Map(current).set(pc.server_id, found));
+      } else if (state === "connected") {
+        forgetOfflineFinding(pc.server_id);
+        setStatus(current => {
+          const before = current.get(pc.server_id);
+          if (before?.kind !== "offline") return current;
+          const result = new Map(current);
+          result.delete(pc.server_id);
+          return result;
+        });
+      }
+    }
+    lastSessions.current = next;
+  }, [listed, targets]);
 
   useEffect(() => {
     if (!on) return;
@@ -198,7 +250,7 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
         });
       }
       setSignInAgain(read.kind === "no-key" ? read.session : null);
-      setDirectory({ targets: nextTargets, readFor: next });
+      setDirectory({ targets: nextTargets, readFor: next, account: read.kind === "listed" ? read.account : undefined });
     }).catch((error: unknown) => {
       // a read that failed says nothing new: the rows it would have changed stay as they were
       console.warn("Ovis: the account's PCs for this app could not be read", error instanceof Error ? error.name : error);
@@ -248,12 +300,13 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
     },
   });
 
-  const pcs = useMemo(() => targets.map((pc) => ({ server_id: pc.server_id, name: pc.name ?? null })), [targets]);
+  const pcs = useMemo(() => listedTargets.map((pc) => ({ server_id: pc.server_id, name: pc.name ?? null })), [listedTargets]);
   const accountOff = useMemo(() => new Set(targets.flatMap((pc) => pc.off === true ? [pc.server_id] : [])), [targets]);
   return {
     pcs,
     status,
     failures: tunnels.failures,
+    awaitingRegistration: tunnels.awaitingRegistration,
     accountOff,
     recheck: (serverId) => {
       // a PC whose roster did not come answers its checks all the same: the press offers it again, beside a new check
@@ -262,5 +315,10 @@ export function useDesktopKeyPcs(on: boolean | "links", shown: boolean, load: ()
       if (pc !== undefined && visible.current) check(pc, true);
     },
     signInAgain,
+    account,
+    remove: (serverId) => {
+      if (account !== undefined) markPcRemoved({ server_id: serverId, account, why: "here", at: accountNow() });
+    },
+    restore: (serverId) => clearPcRemoved(serverId),
   };
 }

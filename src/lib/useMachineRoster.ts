@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { pcHeld } from "./relay/newPcHere.ts";
-import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, PendingKey, RelayPairingRequest } from "../../shared/machines.ts";
+import type { DevicePairedEvent, DeviceRemovedEvent, Machine, MachineEvent, PendingKey, RelayPairingRequest, RemotePairingRequest } from "../../shared/machines.ts";
 import type { ServerMessage } from "../../shared/protocol.ts";
+import { useDesktopRoster } from "./account/useDesktopRoster.ts";
 import { ApiError, authenticate, fetchMachines, observePaneSessions, paneSessionEvents, paneSessionsMoving, verifySourceBoot } from "./api.ts";
 import { passingFolder, recentDirectories } from "./recent-directories.ts";
 import { keepRosterFeed } from "./rosterFeed.ts";
@@ -93,23 +93,17 @@ export function useRosterState(desktopDrive = false) {
   useEffect(() => () => machineSessions.closeAll(), [machineSessions]);
   const [roster, setMachines] = useState<Machine[]>([]);
   const { others, pagePc } = useOtherPcRows();
-  // Keep the wire roster intact. Every view in the own desktop window sees these PCs as driving.
+  const { own, desktopAccountVisible } = useDesktopRoster(roster, desktopDrive);
   const allMachines = useMemo<Machine[]>(() => {
-    const own: Machine[] = desktopDrive && roster.some((pc) => pc.own_window_drives === true && pc.view_only === true)
-      ? roster.map((pc) => {
-        if (pc.own_window_drives !== true || pc.view_only !== true) return pc;
-        const { view_only, ...driving } = pc;
-        return driving;
-      }) : roster;
     // a PC the page's PC only lets this device watch is listed once, as the tree this device opens itself
     if (others.length === 0) return withOtherPcs(own, others, pagePc);
     const trees = new Set(others.map((pc) => pc.server_id));
     return withOtherPcs(own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), others, pagePc);
-  }, [desktopDrive, roster, others, pagePc]);
+  }, [own, others, pagePc]);
   // the one place hidden agents leave the roster the app reads (fork/hidden/hiddenAgents.ts)
   const machines = useHiddenLens(allMachines);
   const [machineRosterLoaded, setMachineRosterLoaded] = useState(false);
-  return { machineSessions, machines, allMachines, setMachines, machineRosterLoaded, setMachineRosterLoaded };
+  return { machineSessions, machines, allMachines, setMachines, machineRosterLoaded, setMachineRosterLoaded, desktopAccountVisible };
 }
 
 /**
@@ -323,7 +317,7 @@ function shownAfter(previous: Machine[], answer: RosterAnswer): Machine[] {
   return sameData(previous, next) ? previous : next;
 }
 
-export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRosterStream, receivePreferencesRef, ledger, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef }: {
+export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRosterStream, receivePreferencesRef, ledger, recovery, onRoster, reorderCoordinator, setMachines, rosterIn, setMachineRosterLoaded, machinesRef, onPaneStatus, onPaneExited, onTerminalsLost, followFocusRef, selectionRef, splitShownRef, splitRef, pendingLink, selectionHint, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, scheduleRefetch, preferencesResubscribedRef, preferencesDisconnectedRef, preferencesClosedRef, dropIn, chime, setPairedNotices, setRelayPairings, setRemotePairings, setRemovedNotices, setPendingKeys, getTakeNotificationTargetRef }: {
   machineSessions: MachineSessionRegistry;
   locked: boolean | null;
   onRosterStream: (update: RosterStreamUpdate) => void;
@@ -361,6 +355,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
   /** the devices waiting for this PC's screen (S2-34), as the PC lists them after each change */
   setPendingKeys: (pending: readonly PendingKey[]) => void;
   setRelayPairings: Dispatch<SetStateAction<readonly RelayPairingRequest[]>>;
+  setRemotePairings: (pairings: readonly RemotePairingRequest[]) => void;
   setRemovedNotices: Dispatch<SetStateAction<readonly DeviceRemovedEvent[]>>;
   getTakeNotificationTargetRef: () => RefObject<(target: NotificationTarget) => void>;
 }) {
@@ -462,7 +457,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       // another window of this PC saw it
       if (payload.type === "device-paired-seen") { setPairedNotices((list) => list.filter((item) => item.event_id !== payload.event_id)); return; }
       if (payload.type === "relay-pairings") { setRelayPairings(payload.pairings); return; }
-      if (payload.type === "remote-pairings") return;
+      if (payload.type === "remote-pairings") { setRemotePairings(payload.pairings); return; }
       if (payload.type === "device-removed") { setRemovedNotices((list) => withPairedNotice(list, payload)); return; }
       if (payload.type === "pending-redemptions") { setPendingKeys(payload.pending); return; }
       if (payload.type === "machines") {
@@ -501,8 +496,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
         onPaneExited(machine, message, takeNotificationTargetRef);
       }
       if (message.type === "terminals-lost") onTerminalsLost(machine);
-      // C3 pin 1 (#16): herdr's focus selects nothing of a PC new in the account here
-      if (message.type === "pane-focused" && !(machine.id === "local" && pcHeld()) && followsHerdrFocus({
+      if (message.type === "pane-focused" && followsHerdrFocus({
         enabled: followFocusRef.current, machineId: machine.id, paneId: message.pane_id, selection: selectionRef.current,
         splitOthers: splitShownRef.current ? otherTargets(splitRef.current) : [], linkPending: pendingLink.current !== null,
         busy: deviceInUse(selectionRef.current), ownMove: movingHerdrFocusOn(machine.id),
@@ -536,11 +530,11 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       ledger: ledger.current,
       opened: () => { flushPaneStatuses(); onRosterStream("opened"); preferencesResubscribedRef.current(); },
       // lost (the browser reconnects by itself): a shared-settings save waits for that instead of retrying
-      lost: () => { flushPaneStatuses(); onRosterStream("lost"); preferencesDisconnectedRef.current(); },
+      lost: () => { setRemotePairings([]); flushPaneStatuses(); onRosterStream("lost"); preferencesDisconnectedRef.current(); },
       // the browser gave up on it (a proxy's 502 during a restart): a save nobody refused stops waiting for
       // it while a new one is opened, and a refused one waits for that one's opening document (after a 401
       // the next poll locks the app, which ends this effect and its wait)
-      closed: () => { flushPaneStatuses(); onRosterStream("closed"); preferencesClosedRef.current(); },
+      closed: () => { setRemotePairings([]); flushPaneStatuses(); onRosterStream("closed"); preferencesClosedRef.current(); },
       message: onMessage,
       previous: (machineId) => {
         const base = machinesRef.current.find((machine) => machine.id === machineId);
@@ -566,7 +560,7 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       flushPaneStatuses();
-      stop(); stopOthers?.(); stopPushes?.(); onRosterStream("closed");
+      stop(); stopOthers?.(); stopPushes?.(); setRemotePairings([]); onRosterStream("closed");
     };
-  }, [machineSessions, locked, scheduleRefetch, dropIn, chime, reorderCoordinator, onRosterStream]);
+  }, [machineSessions, locked, scheduleRefetch, dropIn, chime, reorderCoordinator, onRosterStream, setRemotePairings]);
 }

@@ -14,18 +14,22 @@ import type { RelayDeviceStore, ShellDeviceStore } from "../lib/relay/device.ts"
 import type { createPcSweep as createPcSweepType } from "../lib/relay/pcSweep.ts";
 import type { PcOpenReason } from "../lib/relay/pcPick.ts";
 import type { RelayFailure } from "../lib/relay/shellState.ts";
+import { removedPairingPcs, useRemovals } from "../lib/relay/removedPcs.ts";
 import { pcOpenReasonText } from "./pcOpenReasonText.ts";
 import { pcWordText } from "./relayPcState.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
 import { StatusDot } from "./StatusDot.tsx";
 
 interface ShellPc { readonly server_id: string; readonly name: string | null; readonly relay?: string }
-interface Sweep { readonly status: ReadonlyMap<string, PcStatus>; readonly check: () => Promise<void>; readonly checkOne: (serverId: string, where?: "front" | "back") => Promise<void>; readonly stop: () => void }
+type Sweep = Pick<ReturnType<typeof createPcSweepType>, "status" | "display" | "check" | "checkOne" | "stop">;
 
 /** A list of other PCs: its rows, what this device's checks found of each, the ones the account has not heard from lately, and Check again. */
 export interface ShellPcsView {
   readonly pcs: readonly ShellPc[];
+  /** what each row says of its PC: this page's checks, and what another page of this browser found lately (pcSweep display) */
   readonly status: ReadonlyMap<string, PcStatus>;
+  /** this page's own checks only: what decides whether a PC is offered as a tree (OtherPcs.setCandidates) */
+  readonly found: ReadonlyMap<string, PcStatus>;
   readonly accountOff: ReadonlySet<string>;
   readonly recheck: (serverId: string) => void;
 }
@@ -55,29 +59,27 @@ export function shellPcRows<T extends { readonly server_id: string; readonly dev
   return devices.filter((device) => device.server_id !== here && device.device_id !== null && keyIdOf(device.server_public_key) === device.server_id);
 }
 
-/**
- * The rows left once the PCs this page's PC already lists (the account's, added through the relay) are its groups
- * above, and the account's PCs it is adding (`accountRows`, SidebarAccountPcs.tsx) are rows of their own there.
- */
-export function unlistedShellPcs<T extends { readonly server_id: string }>(pcs: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], accountRows: readonly string[] = []): readonly T[] {
+/** Links this device still needs after the roster's driveable trees are listed. */
+export function unlistedShellPcs<T extends { readonly server_id: string }>(pcs: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[]): readonly T[] {
   // A watched PC keeps this device's own link. The own desktop window's roster has already removed
   // view_only for its own_window_drives PCs, so it lists those in the tree instead.
-  const ids = new Set([...listed.filter((machine) => machine.view_only !== true).flatMap((machine) => [machine.relay?.server_id, machine.server_id]), ...accountRows]);
+  const ids = new Set(listed.filter((machine) => machine.view_only !== true).flatMap((machine) => [machine.relay?.server_id, machine.server_id]));
   return pcs.some((pc) => ids.has(pc.server_id)) ? pcs.filter((pc) => !ids.has(pc.server_id)) : pcs;
 }
 
 /**
  * The sidebar's other PCs: this device's own pairings (`saved`), then the PCs the desktop app's window opens with its
  * own key (`keyed`, account/desktopPcs.ts), leaving out the page's own PC (`here`), a PC shown twice, and what
- * unlistedShellPcs leaves out (a PC the page's PC drives, one being added).
+ * unlistedShellPcs leaves out (a PC the page's PC drives).
  */
-export function otherPcRows<T extends { readonly server_id: string }>(saved: readonly T[], keyed: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], accountRows: readonly string[], here: string | null): T[] {
-  const own = unlistedShellPcs(saved, listed, accountRows);
+export function otherPcRows<T extends { readonly server_id: string }>(saved: readonly T[], keyed: readonly T[], listed: readonly Pick<Machine, "server_id" | "relay" | "view_only">[], here: string | null): T[] {
+  const own = unlistedShellPcs(saved, listed);
   return pcOpenOrder(own, unlistedShellPcs(keyed, listed).filter((pc) => pc.server_id !== here));
 }
 
 /**
- * The other PCs of the hosted app's sidebar: this device's own pairings, then the account's PCs it has no pairing for
+ * The other PCs of the hosted app's sidebar: this device's own pairings (and the PCs that removed it, whose pairing is
+ * forgotten: removedPairingPcs), then the account's PCs it has no pairing for
  * (`account`, OtherPcs.accountPcs). Each opens on its own page, which connects with the key this device holds for it or
  * with the account's key, as a tap on it in the front page's list did. They are checked by the front page's own sweep
  * (pcSweep.ts: a minute apart across every tab of the app, a few at a time, so the relay never turns a real connection
@@ -95,8 +97,11 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
   const visible = useRef(shown);
   visible.current = shown;
   const forget = useRef<(serverId: string) => Promise<boolean>>(async () => false);
+  // a PC that removed this device and whose pairing that forgot: still listed, as a link row that says Removed
+  const removals = useRemovals();
+  const gone = useMemo(() => on ? removedPairingPcs(removals, (id) => id === here || saved.some((row) => row.server_id === id)).map((pc): ShellPc => ({ server_id: pc.server_id, name: pc.name })) : [], [on, removals, saved, here]);
   // a pairing here lists its PC already
-  const pcs = useMemo(() => pcOpenOrder(saved, (account ?? NO_ACCOUNT_PCS).filter((pc) => pc.server_id !== here)), [account, saved, here]);
+  const pcs = useMemo(() => pcOpenOrder([...saved, ...gone], (account ?? NO_ACCOUNT_PCS).filter((pc) => pc.server_id !== here)), [account, saved, gone, here]);
   const fromAccount = useMemo(() => pcs.filter((pc): pc is AccountOtherPc => "server_public_key" in pc), [pcs]);
   const accountTargets = useRef<readonly ProbeTarget[]>([]);
   accountTargets.current = fromAccount.map((pc) => ({ server_id: pc.server_id, server_public_key: pc.server_public_key, relay: pc.relay, name: pc.name }));
@@ -132,7 +137,7 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
   useEffect(() => { if (shown && ready && (accountRead || waited)) void sweep.current?.check(); }, [shown, ready, accountRead, waited, accountIds]);
   const accountOff = useMemo(() => new Set(fromAccount.flatMap((pc) => pc.off ? [pc.server_id] : [])), [fromAccount]);
   return {
-    pcs, status: sweep.current?.status ?? new Map(), accountOff,
+    pcs, status: sweep.current?.display ?? new Map(), found: sweep.current?.status ?? new Map(), accountOff,
     recheck: (serverId) => {
       // an account PC has no pairing here to have been forgotten: it is checked by the key and relay its row carries
       if (accountTargets.current.some((pc) => pc.server_id === serverId)) { void sweep.current?.checkOne(serverId); return; }
@@ -142,8 +147,8 @@ export function useShellPcs(on: boolean, shown: boolean, load: () => Promise<She
 }
 
 /** What a row of `view` says of its PC: this device's check of it and the account's word, as every list says it. */
-export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serverId: string, failure?: RelayFailure, openReason?: PcOpenReason): PcRow {
-  return pcRow({ probe: view.status.get(serverId), pc: { offline: view.accountOff.has(serverId) }, failure, openReason, canRecheck: true });
+export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff"> & { readonly removed?: (serverId: string) => boolean; readonly awaitingRegistration?: ReadonlySet<string> | undefined }, serverId: string, failure?: RelayFailure, openReason?: PcOpenReason): PcRow {
+  return pcRow({ probe: view.status.get(serverId), pc: { offline: view.accountOff.has(serverId) }, failure, openReason, awaitingRegistration: view.awaitingRegistration?.has(serverId), canRecheck: true, removed: view.removed?.(serverId) === true });
 }
 
 /**
@@ -153,9 +158,12 @@ export function rowReach(view: Pick<ShellPcsView, "status" | "accountOff">, serv
  * instead; a tap on the row still opens its page. `tails`: the start of a PC's relay ID by `pc:<server_id>`, where another PC
  * listed has its name (lib/pcNames.ts).
  */
-export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons }: ShellPcsView & {
+export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, reasons, removed, addBack, awaitingRegistration }: Omit<ShellPcsView, "found"> & {
+  readonly awaitingRegistration?: ReadonlySet<string> | undefined;
   readonly tails?: ReadonlyMap<string, string>; readonly failures?: ReadonlyMap<string, RelayFailure>;
-  readonly reasons?: ReadonlyMap<string, PcOpenReason>;
+  readonly reasons?: ReadonlyMap<string, PcOpenReason>; readonly removed?: (serverId: string) => boolean;
+  /** a PC removed here: its Add back (PagePcs.addBack) */
+  readonly addBack?: (serverId: string) => (() => void) | undefined;
 }) {
   const t = useT();
   if (pcs.length === 0) return null;
@@ -163,7 +171,7 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
     <ul className="shell-pcs" aria-label={t("Other PCs")}>
       {pcs.map((pc) => {
         const held = reasons?.get(pc.server_id);
-        const { word, dot, checking, actions, failure } = rowReach({ status, accountOff }, pc.server_id, failures?.get(pc.server_id), held);
+        const { word, dot, checking, actions, failure } = rowReach({ status, accountOff, removed, awaitingRegistration }, pc.server_id, failures?.get(pc.server_id), held);
         const name = pc.name ?? t("Unnamed PC");
         const text = pcWordText(word, t);
         const why = held !== undefined ? pcOpenReasonText(t, held, name) : failure ? relayFailureText(t, failure, name) : null;
@@ -176,11 +184,11 @@ export function ShellPcs({ pcs, status, accountOff, recheck, tails, failures, re
               {dot && why === null && <StatusDot state={dot} size="inline" />}
             </a>
             <span className="shell-pc-off">
-              {[
-                why?.title !== text && <span key="state">{text}</span>,
-                why !== null && <span key="why" className="shell-pc-reason" title={why.copy}>{why.title}</span>,
-                actions.recheck && <button key="check" type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>,
-              ].filter((part) => part !== false).flatMap((part, index) => index === 0 ? [part] : [<span key={`dot-${index}`} aria-hidden="true">·</span>, part])}
+              {why?.title !== text && <span>{text}</span>}
+              {why !== null && why.title !== text && <span aria-hidden="true">·</span>}
+              {why !== null && <span className="shell-pc-reason" title={why.copy}>{why.title}</span>}
+              {actions.recheck && <button type="button" className="btn shell-pc-check" aria-busy={checking || undefined} onClick={() => recheck(pc.server_id)}>{t("Check again")}</button>}
+              {word === "removed" && addBack?.(pc.server_id) !== undefined && <button type="button" className="btn shell-pc-check" onClick={addBack(pc.server_id)}>{t("Add back")}</button>}
             </span>
           </li>
         );

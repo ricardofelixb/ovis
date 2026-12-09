@@ -1,4 +1,5 @@
 import { NO_AGENT_MESSAGE } from "../../shared/submit-outcome.ts";
+import { pcLinks } from "../../shared/pc-links.ts";
 import { resolveHerdrKeys } from "../../shared/herdr-keys.ts";
 import type { AgentIntegration, AgentStatus, CommandForm, CommandOutcome, ConversationTurn, DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, Machine, MachineEvent, OmoActivity, OmoTask, PairedDevice, PairingCode, PaneBackgroundAgentDetail, PaneDirection, PaneFindMatch, PaneFindRequest, PaneMoved, PanePlan, PaneResized, PaneSplit, PaneSwapped, PaneZoomed, PendingMessage, PlanStep, PluginActionResult, PluginActions, PluginActionsResponse, PortalStatus, RelayStatus, SecuritySummary, ServerMessage, SessionSnapshot, SideQuestionAnswer, SlashCommand, TabMoved, TabMovedToWorkspace, UsageReport, WorkspaceCreated, WorkspaceInfo, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved, PullRequestEntry, PullRequestListing } from "../../shared/protocol.ts";
 import type { PushSubscriptionStatus, RepoBranchComparison, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffRepository, RepoDiffScope, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../shared/protocol.ts";
@@ -452,7 +453,7 @@ function readRoster(): Machine[] {
   return machines.map((machine) => {
     const order = orderOf(machine.id);
     const { source_boot_id: _proof, ...withoutId } = machine;
-    const rest = DEVICE_STATE !== null && machine.kind === "local" ? { ...withoutId, server_id: demoRelayServerId() } : withoutId;
+    const rest = machine.kind === "local" ? { ...withoutId, server_id: demoRelayServerId() } : withoutId;
     if (order.legacy) return { ...rest, snapshot: readSnapshot(machine) };
     if (order.epoch !== order.accepted) return { ...rest, snapshot: structuredClone(order.cached), source_boot_id: order.accepted };
     order.cached = readSnapshot(machine);
@@ -1415,6 +1416,7 @@ async function route(url: URL, method: string, init: RequestInit | undefined, in
       return json(demoDevices[index]);
     }
   }
+  if (path === "/api/pc-links") return method === "GET" ? noStore(pcLinks(machines, demoDevices)) : error("method_not_allowed", "use GET", 400);
   if (path === "/api/machines") {
     const asked = query.getAll("verify_source_boot");
     if (asked.length > 1) return error("invalid_query", "verify_source_boot names one PC", 400);

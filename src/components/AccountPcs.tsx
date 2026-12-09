@@ -13,7 +13,7 @@ import { pcRow, type PcRow } from "../lib/relay/pcRow.ts";
 import type { PcStatus } from "../lib/relay/pcStatus.ts";
 import { serverScopePath } from "../lib/shellMode.ts";
 import { ConnectionLine } from "./ConnectionLine.tsx";
-import { CheckOpenAgain, usePagePcRow } from "./PagePcs.tsx";
+import { CheckOpenAgain, AddBack, usePagePcRow, type PageAccountRow } from "./PagePcs.tsx";
 import { outOfReachReason, pcWordText } from "./relayPcState.tsx";
 import { StatusDot } from "./StatusDot.tsx";
 
@@ -137,7 +137,7 @@ export function AccountSignIn({
 function accountDescription(row: PcRow, pc: MyPc, pairing: string, t: ReturnType<typeof useT>): string {
   if (row.word === "unknown") return pairing;
   const word = pcWordText(row.word, t);
-  const detail = row.word === "seen" || row.word === "held" ? pairing : row.word === "off" ? outOfReachReason(row, pc.last_seen_at, t) : null;
+  const detail = row.word === "seen" ? pairing : row.word === "off" ? outOfReachReason(row, pc.last_seen_at, t) : null;
   return detail ? `${word} · ${detail}` : word;
 }
 
@@ -167,23 +167,23 @@ export function NameTail({ tail }: { readonly tail: string | undefined }) {
 }
 
 /** The account's PCs in a PC's own Settings list, one row each; an offline one is removed in Manage account. `tails`: by relay ID. */
-export function AccountPcRows({ pcs, onChanged, tails }: { readonly pcs: readonly MyPc[]; readonly onChanged: () => void; readonly tails?: ReadonlyMap<string, string> }) {
+export function AccountPcRows({ rows, onChanged, tails, selected }: { readonly rows: readonly PageAccountRow[]; readonly selected?: string | null; readonly onChanged: () => void; readonly tails?: ReadonlyMap<string, string> }) {
   const t = useT();
-  const pageRow = usePagePcRow();
   const refresh = useEffectEvent(onChanged);
   useEffect(() => {
     const changed = () => refresh();
     window.addEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
     return () => window.removeEventListener(ACCOUNT_PCS_CHANGED_EVENT, changed);
   }, []);
-  return pcs.map((pc) => {
-    const row = pageRow(pc.server_id, { pc });
-    return <li key={pc.server_id} className={row.word === "off" || row.word === "update" || row.word === "failed" ? "devices-row is-away" : "devices-row"} data-pc-state={row.word}>
+  return rows.map(({ pc, row }) => {
+    const word = pcWordText(row.word, t);
+    const description = "paired" in pc ? listedPcStateText(pc, t, row) : word;
+    return <li key={pc.server_id} className={`devices-row${row.word === "off" || row.word === "update" || row.word === "failed" ? " is-away" : ""}${selected === pc.server_id ? " is-orbit-selected" : ""}`} data-pc-state={row.word} data-account-pc={pc.server_id}>
       <div className="devices-name">
         <span className="settings-label">{pc.name}<NameTail tail={tails?.get(pc.server_id)} /><span className="devices-kind">PC</span></span>
-        <span className="settings-description">{listedPcStateText(pc, t, row)}</span>
+        <span className="settings-description">{row.word === "unknown" && "paired" in pc ? `${word} · ${description}` : description}</span>
       </div>
-      <CheckOpenAgain retry={row.retryOpen} />
+      <CheckOpenAgain retry={row.retryOpen} /><AddBack run={row.addBack} />
     </li>;
   });
 }
@@ -234,7 +234,7 @@ export function AccountPcList({ pcs, onJoin, status }: { readonly pcs: readonly 
         const body = (
           <span className="account-pc-text">
             <span className="relay-shell-pc-name">{pc.name}<NameTail tail={tails.get(pc.server_id)} /></span>
-            {probe && row.word !== "update" && row.word !== "held"
+            {probe && row.word !== "update"
               ? <PcStatusLine row={row} lastSeenAt={pc.last_seen_at} />
               : <span className="account-pc-state">{dot && <StatusDot state={dot} size="inline" />}{accountPcStateText(pc, t, row)}</span>}
           </span>
@@ -246,7 +246,7 @@ export function AccountPcList({ pcs, onJoin, status }: { readonly pcs: readonly 
               : pc.join && onJoin
                 ? <button type="button" className="relay-shell-pc account-pc-join" onClick={() => onJoin(pc)}>{body}<ChevronRight className="relay-shell-pc-glyph" aria-hidden="true" /></button>
                 : <div className="relay-shell-pc account-pc-waiting">{body}</div>}
-            <CheckOpenAgain retry={row.retryOpen} />
+            <CheckOpenAgain retry={row.retryOpen} /><AddBack run={row.addBack} />
           </li>
         );
       })}
