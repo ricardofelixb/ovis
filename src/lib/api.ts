@@ -4,7 +4,6 @@ import { CompactAgentsError, expandMachine, type WireMachine } from "../../share
 import { parsePreferencesConflict, type PreferencesConflict, type PreferencesPut, type SharedPreferences } from "../../shared/preferences.ts";
 import type { AlertWebhookSave, AlertWebhookView } from "../../shared/alert-webhook.ts";
 import type { SeenFinish, SeenPresentation } from "../../shared/seen.ts";
-import type { MemoryView } from "../../shared/memory.ts";
 import type { AgentCatalogResponse, AgentTabStarted } from "../../shared/agent-catalog.ts";
 import { AGENT_MODELS_MISSING_CODES, AGENT_MODELS_PATH, type AgentModels, type AgentModelsMissing } from "../../shared/agent-models.ts";
 import type { ConversationSearchResponse } from "../../shared/conversation-search.ts";
@@ -17,7 +16,7 @@ import type { EditableText, PaneDocuments, TextSaved, TextSaveRequest } from "..
 import { parseSystemReport } from "./systemReport.ts";
 import { TAILNET_NODE_ROUTES, type TailnetNodesAnswer } from "../../shared/tailnet-nodes.ts";
 import { otherPcServer } from "./relay/otherPcs.ts";
-import { LOCAL_MACHINE, machinePath, type OwnJoinRequest, type BridgeHealth, type HerdrCoreFacts, type HerdrIdentity, type HerdrRuntimeFacts, type Machine, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PendingKey, type RuntimeName, type SetupAction, type SetupJob, type SetupRequest } from "../../shared/machines.ts";
+import { LOCAL_MACHINE, MACHINE_ACTIONS, MACHINE_ACTIONS_QUERY, machinePath, type OwnJoinRequest, type BridgeHealth, type HerdrCoreFacts, type HerdrIdentity, type HerdrRuntimeFacts, type Machine, type MachineRoster, type PcInstallJob, type PcInstallRequest, type PendingKey, type RuntimeName, type SetupAction, type SetupJob, type SetupRequest } from "../../shared/machines.ts";
 import type {
   WorkspaceMoved,
   HerdrPane,
@@ -105,7 +104,6 @@ import type {
   WorktreeOpened,
   WorktreeRemoved,
   ZoomPaneRequest,
-  AcpHold,
 } from "../../shared/protocol.ts";
 import { SUPPORTED_AGENT_KINDS } from "../../shared/supported-agents.ts";
 import type { PaneScrollInfo } from "../../shared/herdr-api.generated.ts";
@@ -1095,51 +1093,6 @@ export async function focusPane(paneId: string, machineId = "local"): Promise<vo
   await sendJson(machinePath(machineId, "pane/focus"), "POST", { pane_id: paneId } satisfies FocusPaneRequest);
 }
 
-/** POST /api/pane/turn/cancel: a person's Stop on an ACP child. Its turn is cancelled and the agent that started it gets no new turn until it is handed back. */
-export async function holdAcpChild(paneId: string, machineId = "local"): Promise<void> {
-  await sendJson(machinePath(machineId, "pane/turn/cancel"), "POST", { pane_id: paneId });
-}
-
-/**
- * POST /api/fap `interrupt`: a person's Stop through the terminal driver (FAP design 2.5, step 2), which presses the
- * agent's stop key only while hc says its turn runs. Nothing more when FAP answered with an outcome, or `unavailable`
- * (hc may have pressed the key already). `refused` when it kept the key back on purpose: a dialog is open, where Esc
- * would answer it (Codex reads it as "No"), or a person holds the session; no key may go then. `press` on another
- * refusal, a failed request or an older PC, where the caller presses the Stop key itself as before.
- */
-export async function fapInterrupt(paneId: string, machineId: string, press: () => void, refused: (why: "waiting_human" | "taken_over") => void): Promise<void> {
-  let code: unknown;
-  try {
-    const answer = await (await sendJson(machinePath(machineId, "fap"), "POST", { contract: "fap/1", verb: "interrupt", args: { session: paneId } })).json() as { kind?: unknown; error?: { code?: unknown } };
-    if (answer.kind === "interrupted") return;
-    code = answer.error?.code;
-  } catch { return press(); }
-  if (code === "waiting_human" || code === "taken_over") refused(code);
-  else if (code !== "unavailable") press();
-}
-
-/** One of the owner's "Always allow" pairs: an agent (as its card named it) that starts on another PC with no card. */
-export interface AlwaysPair { readonly id: string; readonly caller: string; readonly pane: string; readonly machine: { readonly id: string; readonly name: string }; readonly by: string; readonly at: number }
-/** GET /api/agent-tools/always: this PC's pairs; none where agent tools do not run (an older PC, the demo). */
-export async function alwaysPairs(): Promise<readonly AlwaysPair[]> {
-  try { return (await getJson<{ pairs: AlwaysPair[] }>("/api/agent-tools/always")).pairs; } catch { return []; }
-}
-/** DELETE /api/agent-tools/always: takes a pair back at once; its agent asks again for its next start there. */
-export async function revokeAlwaysPair(id: string): Promise<void> {
-  await sendJson(`/api/agent-tools/always?id=${encodeURIComponent(id)}`, "DELETE", {});
-}
-
-/** POST /api/pane/turn/release: hands a stopped ACP child back, for the hold its pane reports (HerdrPane `acp_hold`). */
-export async function releaseAcpChild(paneId: string, hold: AcpHold, machineId = "local"): Promise<void> {
-  await sendJson(machinePath(machineId, "pane/turn/release"), "POST", { pane_id: paneId, ...hold });
-}
-
-/** POST /api/pane/turn/cancel-children: the same Stop on every ACP child the pane started; `failed` names the panes that did not take it. */
-export async function holdAcpChildren(paneId: string, machineId = "local"): Promise<{ failed: string[] }> {
-  const answer = await (await sendJson(machinePath(machineId, "pane/turn/cancel-children"), "POST", { pane_id: paneId })).json() as { failed?: unknown };
-  return { failed: Array.isArray(answer.failed) ? answer.failed.filter((pane): pane is string => typeof pane === "string") : [] };
-}
-
 /** GET /api/pane/model: the models and efforts the pane's agent offers and runs; 404 where it cannot be changed from here. */
 export async function fetchPaneModel(paneId: string, machineId = "local", signal?: AbortSignal): Promise<PaneModelState> {
   return getJson<PaneModelState>(machinePath(machineId, `pane/model?${new URLSearchParams({ pane_id: paneId }).toString()}`), { cache: "no-store", ...(signal ? { signal } : {}) });
@@ -1578,7 +1531,7 @@ export async function fetchPushSubscriptionStatus(subscription: PushSubscription
 
 export function fetchBridgeHealth(): Promise<BridgeHealth> { return getJson("/api/health?scope=bridge"); }
 export async function fetchMachines(signal?: AbortSignal, full = false): Promise<Machine[]> {
-  const response = await apiFetch(full ? "/api/machines" : "/api/machines?compact_agents=1", { signal });
+  const response = await apiFetch(full ? `/api/machines?${MACHINE_ACTIONS_QUERY}` : `/api/machines?compact_agents=1&${MACHINE_ACTIONS_QUERY}`, { signal });
   if (!response.ok) throw await errorFrom("/api/machines", response);
   if (full) return ((await response.json()) as { machines: Machine[] }).machines;
   const { machines } = (await response.json()) as { machines: WireMachine[] };
@@ -1593,7 +1546,7 @@ export async function fetchMachines(signal?: AbortSignal, full = false): Promise
  * refusal, or an older server that ignored the query.
  */
 export async function verifySourceBoot(machineId: string, signal: AbortSignal): Promise<{ machines: Machine[]; boot_id: string } | null> {
-  const path = `/api/machines?verify_source_boot=${encodeURIComponent(machineId)}`;
+  const path = `/api/machines?verify_source_boot=${encodeURIComponent(machineId)}&${MACHINE_ACTIONS_QUERY}`;
   const bounded = new AbortController();
   const end = () => bounded.abort();
   const timer = setTimeout(end, 20_000);
@@ -1641,7 +1594,7 @@ export const findSshCandidates = () => machineRequest<{ pcs: SshCandidate[] }>("
 export interface TailnetPc { readonly name: string; readonly url: string; readonly relay: string | null; readonly outdated: boolean; readonly server_id?: string | null }
 export const findTailnetPcs = () => machineRequest<{ pcs: TailnetPc[] }>("/tailnet");
 /** POST /api/machines/address: pairs with another PC's Ovis at that https address by the six-digit code it shows, and adds it. */
-export const addAddressPc = (address: string, code: string) => machineRequest<{ machine: Machine }>("/address", "POST", { address, code });
+export const addAddressPc = (address: string, code: string) => machineRequest<{ machine: Machine }>("/address", "POST", { address, code, actions: MACHINE_ACTIONS });
 /** Another PC of the account as the page read it from the account's directory: its key checked against its id here too. */
 export interface AccountPcEntry { readonly server_id: string; readonly server_public_key: string; readonly relay: string; readonly name: string }
 const ACCOUNT_PC_RELAY = "/api/machines/relay/account";
@@ -1649,7 +1602,7 @@ const ACCOUNT_PC_RELAY = "/api/machines/relay/account";
 export function openAccountPc(pc: Omit<AccountPcEntry, "name"> & { readonly direct?: readonly string[]; readonly name?: string }, publicKey: string, signal: AbortSignal, refusedPairing?: string): Promise<{ machine: Machine }> {
   return getJson(`${ACCOUNT_PC_RELAY}/open`, {
     method: "POST", headers: { "content-type": "application/json", "x-herdr-machine": "1" },
-    body: JSON.stringify({ pc, public_key: publicKey, refused_pairing: refusedPairing }), signal,
+    body: JSON.stringify({ pc, public_key: publicKey, refused_pairing: refusedPairing, actions: MACHINE_ACTIONS }), signal,
   });
 }
 
@@ -1766,15 +1719,6 @@ export async function removeAlertWebhook(): Promise<void> {
 export async function testAlertWebhook(): Promise<void> {
   const response = await apiFetch("/api/alerts/webhook/test", { method: "POST" });
   if (!response.ok) throw await errorFrom("/api/alerts/webhook/test", response);
-}
-
-/** Settings → Memory (server/memory/routes.ts): the notes, and a person's change to them */
-export function fetchMemory(folder: string | null): Promise<MemoryView> {
-  return getJson<MemoryView>(folder === null ? "/api/memory" : `/api/memory?${new URLSearchParams({ folder }).toString()}`, { cache: "no-store" });
-}
-
-export async function memoryRequest<T>(action: "add" | "edit" | "confirm" | "remove" | "discard" | "discard-run", body: unknown): Promise<T> {
-  return (await (await sendJson(`/api/memory/${action}`, "POST", body)).json()) as T;
 }
 
 /** PUT /api/voice/config: ApiError 409 `key_from_env` when the key comes from OVIS_OPENAI_API_KEY. */

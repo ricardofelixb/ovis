@@ -15,11 +15,11 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { compareAdmission, isRowOrigin, legacyOrigin, type RowOrigin } from "./account/admission-order.ts";
 import { type AccountBinding, type AccountClear, type ClearReason, PcAccountState } from "./account/pc-binding.ts";
-import { isAccountId } from "../shared/pc-invite.ts";
+import { isAccountId } from "../shared/account-records.ts";
 import { blockMade, saveLocalRevokes } from "./account/legacy-state.ts";
 import { RevokeAllIntent } from "./account/revoke-all-intent.ts";
 import type { AccessAnswer, AccountRow, AccountRowSource, ListCommit } from "./account/account-devices.ts";
-import { accountOpensAll } from "../shared/account-devices-api.ts";
+import { accountOpensAll, OVIS_ACCOUNT_OPENS_ALL } from "../shared/account-devices-api.ts";
 import { accountDeviceId, AccountRecordError, isIsoTime, parseAccountRecord, type AddRecord, type RemoveRecord } from "../shared/account-records.ts";
 import { verifyRelayProof } from "./relay/auth-proof.ts";
 import { logAccess } from "./connection-diagnostics.ts";
@@ -28,7 +28,7 @@ import { type AccountPairing, type AccountPairingEnd, type AccountPairingState, 
 import type { MuxClock } from "../shared/relay-mux-engine.ts";
 import { ownerAccess, type Access } from "./access.ts";
 import { listedDevices, managesDevices } from "./listed-devices.ts";
-import { CLEAR_LEGACY_DEVICE_COOKIE, COOKIE_MAX_AGE_SECONDS, DEVICE_COOKIE_CLEARED, deviceCookie, isSecureRequest, noContent, parseCookies } from "./auth.ts";
+import { COOKIE_MAX_AGE_SECONDS, DEVICE_COOKIE_CLEARED, deviceCookie, isSecureRequest, noContent, parseCookies } from "./auth.ts";
 import { badRequest, isJsonObject, jsonResponse, setRequestRoute } from "./http.ts";
 import { sameOrigin } from "./machine-security.ts";
 import { privateStateRefusal, writePrivateState } from "./private-state.ts";
@@ -393,7 +393,7 @@ export function isDeviceRole(value: unknown): value is DeviceRole {
  */
 export type DeviceRegistry = { kind: "missing" } | { kind: "ok"; gateClosedAt: string | null; devices: StoredDevice[]; placeholder: boolean } | { kind: "bad" };
 
-export function readDeviceRegistry(path: string, opensAll = accountOpensAll()): DeviceRegistry {
+export function readDeviceRegistry(path: string, opensAll = accountOpensAll(process.env[OVIS_ACCOUNT_OPENS_ALL])): DeviceRegistry {
   // one another account could write is as unreadable as a damaged one: the gate stays closed
   const refused = privateStateRefusal(path);
   if (refused !== null) {
@@ -3328,7 +3328,7 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
       if (lanHttps) store.noteRelayFailure("lan");
       return jsonResponse({ error: { code: "invalid_code", message: "the code is wrong, spent or expired; start a new pairing on the PC" } }, 401);
     }
-    const cookies = [deviceCookie(paired.token, isSecureRequest(request)), CLEAR_LEGACY_DEVICE_COOKIE];
+    const cookies = [deviceCookie(paired.token, isSecureRequest(request))];
     if (!acceptsJson(request)) return noContent(...cookies);
     // a script asked for the token itself, to send as `Authorization: Device <token>` (#2744); a
     // browser never asks, so its page never reads the credential its HttpOnly cookie keeps. A first
@@ -3405,7 +3405,6 @@ export async function handleDeviceRequest(request: Request, pathname: string, st
     // the caller's own device cookie, if it holds one, names a device that is gone, under either name
     const answer = jsonResponse({ revoked: revoked.length } satisfies DevicesRevokedAll, 200, { "cache-control": "no-store" });
     answer.headers.append("set-cookie", DEVICE_COOKIE_CLEARED);
-    answer.headers.append("set-cookie", CLEAR_LEGACY_DEVICE_COOKIE);
     return answer;
   }
   const id = pathname.slice("/api/devices/".length);

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLEAR_LEGACY_DEVICE_COOKIE, DEVICE_COOKIE, DEVICE_COOKIE_CLEARED } from "./auth.ts";
+import { DEVICE_COOKIE, DEVICE_COOKIE_CLEARED } from "./auth.ts";
 import { DeviceStore } from "./devices.ts";
 import { handleRequest, type ServerContext } from "./dispatch.ts";
 import { privateStateFs } from "./private-state.ts";
@@ -46,8 +46,8 @@ it.each([false, true])("pairs a relay device, authenticates its key, and dispatc
       expect(roster).toEqual({ devices: [expect.objectContaining({ id: device.id, role, current: true, via_relay: true })] });
       expect(roster.devices[0]).not.toHaveProperty("remote_revoke");
       if (role === "watch") {
-        for (const prefix of ["/api", "/api/machines/other"]) for (const action of ["cancel", "release"]) {
-          const res = await handleRequest(new Request(`https://relay.ovis.invalid${prefix}/pane/turn/${action}`, { method: "POST", headers: guard, body: "{}" }), ctx);
+        for (const prefix of ["/api", "/api/machines/other"]) for (const route of ["pane/focus", "pane/move"]) {
+          const res = await handleRequest(new Request(`https://relay.ovis.invalid${prefix}/${route}`, { method: "POST", headers: guard, body: "{}" }), ctx);
           expect(res?.status).toBe(403);
           expect(await res?.json()).toMatchObject({ error: { code: "read_only" } });
         }
@@ -523,7 +523,7 @@ it.each([false, true])("revoking every device closes each paired client's stream
     const revoked = await revokeAll(accountOpensAll ? admin : driver);
     expect(revoked.status).toBe(200);
     expect((await revoked.json()) as DevicesRevokedAll).toEqual({ revoked: 5 });
-    expect(revoked.headers.getSetCookie()).toEqual([DEVICE_COOKIE_CLEARED, CLEAR_LEGACY_DEVICE_COOKIE]);
+    expect(revoked.headers.getSetCookie()).toEqual([DEVICE_COOKIE_CLEARED]);
     const [closedA, closedB] = await closures;
     expect([closedA.code, closedB.code]).toEqual([1008, 1008]);
     for (const cookie of [cookieA, cookieB, cookieC, cookieD, watchCookie]) expect((await fetch(`${base}/api/session`, { headers: { ...stranger, cookie } })).status).toBe(401);

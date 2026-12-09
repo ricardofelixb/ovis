@@ -1,5 +1,6 @@
 import type { Translate } from "../lib/i18n.ts";
 import { lastSeen } from "../lib/lastSeen.ts";
+import { pcWayWord, type PcWay } from "../lib/pcWay.ts";
 import { pcRow, type PcRow, type PcRowWord } from "../lib/relay/pcRow.ts";
 
 export function pcWordText(word: PcRowWord | "in-use", t: Translate): string {
@@ -15,9 +16,25 @@ export function pcWordText(word: PcRowWord | "in-use", t: Translate): string {
     case "connecting": return t("Connecting…");
     case "reconnecting": return t("Reconnecting…");
     case "failed": return t("Could not reach this machine");
+    case "pairing-refused": return t("Pairing refused");
     case "approval": return t("Waiting for your approval|pc state");
     case "in-use": return t("In use now|pc state");
   }
+}
+
+/**
+ * A route of this host's to a PC, where it says other than the PC (PcRow `route`): its way, then its own word, which for
+ * a route that failed says only that it could not connect (the PC itself may well be on).
+ */
+export function pcRouteText(route: PcRowWord | undefined, way: PcWay | null, t: Translate): string | null {
+  if (route === undefined || way === null) return null;
+  const named = pcWayWord(way, t);
+  return route === "failed" ? t("{way}: could not connect", { way: named }) : t("{way}: {state}", { way: named, state: pcWordText(route, t) });
+}
+
+/** Why a Removed row is removed, where that is known beyond the word: one sentence on every surface that gives a reason. */
+export function pcRemovalReason(row: Pick<PcRow, "removedBy">, t: Translate): string | null {
+  return row.removedBy === "account" ? t("This device was removed from your account. Sign in again to connect to your other PCs.") : null;
 }
 
 function checkedAt(at: number | undefined, t: Translate, now?: number): string | null {

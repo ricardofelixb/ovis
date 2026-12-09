@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { AcpChildren } from "../acp/children.ts";
 import { chmodSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { startHerdrCoreAdapter, type HerdrCoreAdapter } from "./adapter.ts";
 import { HcConnection, HcReplyError } from "./connection.ts";
@@ -32,8 +31,8 @@ export function runtime(): Runtime {
   if (chosen !== null) return chosen;
   const value = process.env["OVIS_RUNTIME"];
   if (value === undefined || value === "" || value === "herdr") return "herdr";
-  if (value === "herdr-core" || value === "alt-runtime") return value;
-  throw new Error(`OVIS_RUNTIME=${value} is not a runtime Ovis knows: use herdr (the default), herdr-core or alt-runtime`);
+  if (value === "herdr-core") return value;
+  throw new Error(`OVIS_RUNTIME=${value} is not a runtime Ovis knows: use herdr (the default) or herdr-core`);
 }
 
 let found: string | null = null;
@@ -74,13 +73,6 @@ export class NoHerdrCoreError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "NoHerdrCoreError";
-  }
-}
-
-export class NoAltRuntimeError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "NoAltRuntimeError";
   }
 }
 
@@ -142,12 +134,6 @@ function coreAnswers(path: string): Promise<boolean> {
 let herdrSocketBefore: { HERDR_SOCKET: string | undefined } | null = null;
 let adapterSocket: string | null = null;
 let reached: { socket: string; pid: number } | null = null;
-let children: AcpChildren | null = null;
-
-/** The registry of this runtime only, never a terminal with the same address on another core. */
-export function coreAcp(): AcpChildren | null {
-  return process.env["HERDR_SOCKET"] === adapterSocket ? children : null;
-}
 
 let terminalEnvironment: Record<string, string> = {};
 /** a running core's environment is fixed once per server (fixCoreEnvironment), never again after its restart */
@@ -193,7 +179,6 @@ export async function coreRestoreScreen(on: boolean): Promise<void> {
 
 export async function startRuntime(stateDir: string, find: (onRefused?: (bin: string, reason: string) => void) => Promise<FoundHc | null> = (onRefused) => findHc(onRefused ? { onRefused } : {}),
   terminalEnv: () => Promise<Record<string, string>> = () => userTerminalEnv(hcEnv() ?? process.env)): Promise<HerdrCoreAdapter | null> {
-  if (runtime() === "alt-runtime") throw new NoAltRuntimeError("this Ovis cannot start alt-runtime yet");
   if (runtime() !== "herdr-core") return null;
   const platform = process.platform;
   if (platform !== "linux" && platform !== "darwin" && platform !== "win32") {
@@ -251,17 +236,15 @@ export async function startRuntime(stateDir: string, find: (onRefused?: (bin: st
     }).catch((error: unknown) => console.warn(`[herdr-core] the running core's environment could not be fixed: ${error instanceof Error ? error.message : String(error)}`));
   }
   // on Windows the pipe is named after the folder itself: a junction or a short (8.3) spelling of it names the same pipe
-  const acp = hcMachine() === null ? new AcpChildren(join(stateDir, "acp"), { hc }) : null;
   const adapter = await startHerdrCoreAdapter(hc, adapterAddress(unix ? stateDir : realpathSync.native(stateDir), platform), (address, turn, labels) => coreSeenMarker().observe(address, turn, labels),
     // another machine's OpenCode keeps its sessions there: none of its panes is bound to one here
-    hcMachine() !== null ? { otherMachine: true } : { acp, opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title), opencodeRoots: (ids, pid) => opencodeTabsOn((pid === null ? null : processEnvironment(pid)) ?? process.env) ? [] : opencodeRootSessions(opencodeDatabasePath(), ids), terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env, coreEnvironment, unix ? join(stateDir, "shell") : undefined) });
+    hcMachine() !== null ? { otherMachine: true } : { opencodeTitled: (title) => opencodeSessionsTitled(opencodeDatabasePath(), title), opencodeRoots: (ids, pid) => opencodeTabsOn((pid === null ? null : processEnvironment(pid)) ?? process.env) ? [] : opencodeRootSessions(opencodeDatabasePath(), ids), terminalEnv: terminalEnvFor(hc, reading, hcEnv() ?? process.env, coreEnvironment, unix ? join(stateDir, "shell") : undefined) });
   if (unix) chmodSync(adapter.socketPath, 0o600);
   // how its Claude or Codex comes back after hc lost a kept terminal, read off this PC's processes: another machine's are not here
   const processes = hcMachine() === null ? platformProcesses(platform) : null;
   const resumes = processes === null ? null : new ResumeReports({ hc, processes });
   if (herdrSocketBefore === null || process.env["HERDR_SOCKET"] !== adapterSocket) herdrSocketBefore = { HERDR_SOCKET: process.env["HERDR_SOCKET"] };
   adapterSocket = adapter.socketPath;
-  children = acp;
   process.env["HERDR_SOCKET"] = adapter.socketPath;
   // before the server reads its first snapshot: what it names the herdr by is fixed for the run
   reached = unix && hcMachine() === null ? await reachedCore(hc) : null;
@@ -272,8 +255,6 @@ export async function startRuntime(stateDir: string, find: (onRefused?: (bin: st
     socketPath: adapter.socketPath,
     stop: (options) => {
       resumes?.stop();
-      children?.close();
-      children = null;
       const drained = adapter.stop(options);
       if (drained) return drained.finally(finish);
       finish();

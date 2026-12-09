@@ -13,7 +13,7 @@ import { codeIsFilePath, OpenFileContext, splitFilePaths } from "../lib/filePath
 import { CodeFileName, FilePathLink, linkFilePaths } from "./FilePathLink.tsx";
 import { fileUriPath } from "../../shared/fileUri.ts";
 import { shouldOpenWebPage, WebPanelContext } from "../lib/webPanel.ts";
-import { MachineContext, MachineRosterContext } from "../lib/machineContext.tsx";
+import { MachineContext } from "../lib/machineContext.tsx";
 import { CHAT_HIGHLIGHT_LIMIT, languageForFence } from "../lib/highlight.ts";
 import { HighlightedCode } from "./HighlightedCode.tsx";
 import { showFoldedBlock, useFindableTail } from "../lib/textFold.ts";
@@ -35,7 +35,7 @@ import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettingsRef } from "../lib/settings.ts";
 import { openPullLink } from "../fork/github/pullLinks.ts";
 import { drawFadePiece, drawFadeText, MarkdownTextContext } from "../fork/chat/wordFade.ts";
-import { ExternalLink, isWebLink, openExternal, openRemoteLoopbackLink } from "../lib/externalLink.ts";
+import { ExternalLink, isWebLink, openExternal } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
 
@@ -337,19 +337,13 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const images = useContext(InlineImagesContext);
   const openWebPage = useContext(WebPanelContext);
   const machineId = useContext(MachineContext);
-  const roster = useContext(MachineRosterContext);
   const settingsRef = useSettingsRef();
   const webClick = (href: string) => (event: MouseEvent<HTMLAnchorElement>): void => {
     if (openPullLink(event, href, settingsRef.current.pullRequests)) return;
     if (shouldOpenWebPage(event, href, openWebPage, machineId)) event.preventDefault();
-    else if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && isWebLink(href)) {
-      const machine = roster?.current.find((candidate) => candidate.id === machineId);
-      const forwarded = openRemoteLoopbackLink(href, machine);
-      if (forwarded) event.preventDefault();
-      else if (settingsRef.current.reuseExternalLinkTab) {
-        event.preventDefault();
-        openExternal(href, "link", true);
-      }
+    else if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && isWebLink(href) && settingsRef.current.reuseExternalLinkTab) {
+      event.preventDefault();
+      openExternal(href, "link", true);
     }
   };
   return <>{nodes.map((node, index) => {
@@ -764,6 +758,7 @@ function imagesOutOfCode(blocks: MarkdownBlock[], held: ImageTokens): MarkdownBl
         : { ...node, children: run.nodes });
       case "strong": case "em": case "del": return [{ ...node, children: inline(node.children) }];
       case "image": return [{ ...node, fallback: inline(node.fallback) }];
+      case "text":
       default: return [node];
     }
   });
@@ -795,6 +790,7 @@ function imagesOutOfCode(blocks: MarkdownBlock[], held: ImageTokens): MarkdownBl
       case "list": return { ...block, items: block.items.map((item) => ({ ...item, content: inline(item.content), ...(item.blocks && { blocks: imagesOutOfCode(item.blocks, held) }) })) };
       case "blockquote": return { ...block, blocks: imagesOutOfCode(block.blocks, held) };
       case "table": return { ...block, header: block.header.map(inline), rows: block.rows.map((row) => row.map(inline)) };
+      case "code": case "hr": case "math": case "visualization":
       default: return block;
     }
   });
@@ -806,6 +802,7 @@ function withoutLinks(nodes: InlineNode[]): InlineNode[] {
       case "link": case "file": return withoutLinks(node.children);
       case "image": return node.alt === "" ? [] : [{ type: "text", value: node.alt }];
       case "strong": case "em": case "del": return [{ ...node, children: withoutLinks(node.children) }];
+      case "code": case "math": case "text":
       default: return [node];
     }
   });

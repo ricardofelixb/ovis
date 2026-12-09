@@ -22,7 +22,6 @@ import { PALETTE_JA } from "./i18n/palette.ja.ts";
 import { RELAY_JA } from "./i18n/relay.ja.ts";
 import { DASHBOARD_JA } from "./i18n/dashboard.ja.ts";
 import { RUNTIME_MOVE_JA } from "./i18n/runtime-move.ja.ts";
-import { MEMORY_JA } from "./i18n/memory.ja.ts";
 import { APP_NAMES_JA } from "./i18n/app-names.ts";
 
 /**
@@ -47,9 +46,6 @@ const BASE: Record<string, string> = {
   "Update bridge…": "ブリッジを更新…",
   "Rename {name}": "{name} の名前を変更",
   "Permissions": "権限",
-  "Choose…": "選ぶ…",
-  "Apply": "適用",
-  "None": "なし",
   "this PC": "このPC",
   "Skip confirmations for every agent": "すべてのエージェントで確認をスキップ",
   "Reconnect / setup": "再接続 / セットアップ",
@@ -209,6 +205,7 @@ const BASE: Record<string, string> = {
   "The last health check failed. Last seen: herdr-core {version} · protocol {protocol}": "直近の状態確認に失敗しました。最後に確認した状態: herdr-core {version} · プロトコル {protocol}",
   "The health check failed": "状態確認に失敗しました",
   "Start herdr on this PC, or check HERDR_SOCKET.": "この PC で herdr を起動するか、HERDR_SOCKET を確認してください。",
+  "That PC removed this PC's access. Add it again with a new pairing link.": "相手の PC がこの PC のアクセスを取り消しました。新しいペアリングリンクで追加し直してください。",
   "The other PC's answer was larger than this app accepts": "別の PC の応答が、このアプリで受け取れるサイズを超えています",
   "The other PC's answer could not be read": "別の PC の応答を読み取れませんでした",
   "Can't add a PC right now. Try again in a moment.": "今は PC を追加できません。しばらくしてからもう一度お試しください。",
@@ -455,7 +452,6 @@ const BASE: Record<string, string> = {
   "{n} background task": "バックグラウンドタスク {n} 件",
   "{n} background tasks": "バックグラウンドタスク {n} 件",
   "Try again": "再試行",
-  "Installing…": "インストール中…",
   "Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.": "リレーをオンにするとデバイスゲートが閉じます。以後、新しいブラウザーにはペアリングコードかアクセストークンが必要です。",
   "New tab": "新しいタブ",
   "New tab with agent…": "エージェントで新しいタブ…",
@@ -561,7 +557,6 @@ const BASE: Record<string, string> = {
   "Default": "既定",
   "One model name, without spaces.": "空白を含まないモデル名を一つ指定してください。",
   "Effort": "推論レベル",
-  "Browser tool": "ブラウザツール",
   "Sandbox and approvals": "サンドボックスと承認",
   "Add this PC to my account": "このPCをアカウントに追加",
   "Signed in. Adding this PC to your account…": "サインインしました。このPCをアカウントに追加しています…",
@@ -727,30 +722,7 @@ const BASE: Record<string, string> = {
   "Pick a folder to start in.": "始めるフォルダーを選びます。",
   "Show QR code": "QR コードを表示",
   "Address": "アドレス",
-  "Agent's tab": "エージェントのタブ",
-  "An agent is using this tab": "エージェントが使用中",
-  "Take control": "操作を引き継ぐ",
-  "You have control · the agent waits": "自分が操作中 · エージェントは待機",
-  "Forward": "進む",
-  "Type an address": "アドレスを入力",
-  "This address can't be opened in the built-in browser.": "このアドレスは内蔵ブラウザーで開けません。",
-  "Pick element": "要素を選択",
-  "Pick an element to attach to the chat": "要素を選択してチャットに添付",
-  "Click an element on the page to attach it to the chat.": "ページ上の要素をクリックしてチャットに添付します。",
-  "The message box is full.": "メッセージ入力欄がいっぱいです。",
-  "Type an address to open it in a tab of your own. Its cookies stay apart from the agents' tabs.": "アドレスを入力すると自分のタブで開きます。Cookie はエージェントのタブとは別に保存されます。",
-  "Browser": "ブラウザー",
-  "Ovis built-in browser": "Ovis 内蔵ブラウザー",
-  "Your {browser}": "あなたの {browser}",
-  "Reload page": "ページを再読み込み",
-  "Stop": "停止",
   "Disconnect": "切断",
-  "Confirm": "確認",
-  "Project": "プロジェクト",
-  "Add a note": "メモを追加",
-  "Note": "メモ",
-  "Memory|notes": "メモリー",
-  "Stopped by you. The agent that called it cannot give it new work.": "あなたが停止 · 呼び出したエージェントは新しい作業を渡せません。",
   "History": "履歴",
   "Paste": "貼り付け",
   "Not pasted: the terminal is not ready.": "未貼り付け: ターミナルの準備ができていません。",
@@ -787,7 +759,6 @@ export const JA_PARTS: Record<string, Record<string, string>> = withForkI18n({
   relay: RELAY_JA,
   dashboard: DASHBOARD_JA,
   "runtime-move": RUNTIME_MOVE_JA,
-  memory: MEMORY_JA,
 }, FORK_JA);
 
 export const JA: Record<string, string> = Object.assign({}, ...Object.values(JA_PARTS));

@@ -21,7 +21,6 @@
  *   token and any overrides are read from `env` and `.env` in HERDR_PLUGIN_CONFIG_DIR.
  */
 
-import { mergeEnvLayers } from "../server/legacy-env.ts";
 import { sameSocket } from "../server/herdr/test-session.ts";
 import { acquireOwnerDirectory, guardPath, type OwnerLease } from "../server/owner-guard.ts";
 import { parseBirth, readProcessBirth } from "../server/process-owner.ts";
@@ -50,12 +49,17 @@ import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
 import { isBareTui, runBareTui, runTui } from "./plugin-tui.ts";
 import { parseCommand, shortAccount, unknownCommand, type CliContext } from "./plugin-cli.ts";
 import { discardTyped } from "./libc.ts";
-import { desktopCommandRecord, ENV_FILES, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile } from "./plugin-settings.ts";
+import { desktopCommandRecord, ENV_FILES, fileSettings, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile, renameLegacySettings } from "./plugin-settings.ts";
+import { adoptLegacyEnv, logRenamed } from "../server/legacy-env.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../server/static.ts";
 import { herdrStateDir } from "./plugin-state.ts";
 import { HTTPS_PORT_VARIABLE, HTTPS_PORTS, httpsPorts, parseTailscale, parseTailscaleIp, parseTailscaleOwner, readTailscale, tailscaleBinary } from "../server/tailscale.ts";
 import { descendantProcesses, terminateWindowsTree, windowsArgv, windowsProcessTable } from "../server/windows-processes.ts";
 
+// a setting the shell still holds under its name from before the rename: this run reads it under its name now, and nothing it
+// starts (`ovis tui`'s terminals, the server) is handed the old one; renameLegacySettings below writes it to the settings files
+const startedWith = { ...process.env };
+adoptLegacyEnv(process.env);
 // `ovis tui` comes first: the screen needs nothing of this install's state, so it starts before the work below reads the
 // state dirs or copies an old install's settings (adoptLegacyConfig).
 const words = process.argv.slice(2);
@@ -65,8 +69,6 @@ if (early.kind === "help" && (words[0] === "tui" || words[1] === "tui")) {
   process.stdout.write(early.text);
   process.exit(0);
 }
-if (early.kind === "run" && early.command === "agent") process.exit(await (await import("./plugin-agent.ts")).runAgent(early.args));
-if (early.kind === "run" && early.command === "browser") process.exit(await (await import("./plugin-browser.ts")).runBrowser(early.args));
 if (early.kind === "run" && early.command === "tui") process.exit(await runTui(early.args));
 if (import.meta.main || COMPILED) {
   const opened = await runBareTui(words);
@@ -96,6 +98,9 @@ if (process.env["OVIS_DESKTOP_COMMAND"] === "1" && early.kind !== "help" && earl
   };
 }
 
+const CONFIG_DIR = pluginConfigDir(process.env, homedir());
+adoptLegacyConfig(CONFIG_DIR);
+logRenamed(renameLegacySettings(CONFIG_DIR, startedWith));
 const ROOT = resolve(process.env["HERDR_PLUGIN_ROOT"] ?? SERVER_ROOT);
 const DEFAULT_STATE_DIR = ownDir(join(homedir(), ".local", "state"));
 const HERDR_PLUGIN_STATE = join(herdrStateDir(process.env, platform(), homedir()), "plugins");
@@ -105,8 +110,6 @@ const MANAGED_STATE_DIR = [PLUGIN_ID, LEGACY_PLUGIN_ID].map((id) => join(HERDR_P
 const REQUESTED_STATE_DIR = process.env["HERDR_PLUGIN_STATE_DIR"]
   ?? (pidIn(join(DEFAULT_STATE_DIR, "server.pid")) !== null || !existsSync(MANAGED_STATE_DIR) ? DEFAULT_STATE_DIR : MANAGED_STATE_DIR);
 let STATE_DIR = runningStateDir(REQUESTED_STATE_DIR);
-const CONFIG_DIR = pluginConfigDir(process.env, homedir());
-adoptLegacyConfig(CONFIG_DIR);
 let PID_FILE = join(STATE_DIR, "server.pid");
 let LOG_FILE = join(STATE_DIR, "server.log");
 let OWNER_FILE = join(STATE_DIR, "server.owner");
@@ -160,7 +163,8 @@ function adoptLegacyConfig(dir: string): void {
 const CONFIG_FILES = ENV_FILES.map((name) => join(CONFIG_DIR, name)).filter((file) => existsSync(file));
 const fileVars = CONFIG_FILES.map(readEnvFile);
 const shadowed = fileVars.length === 2 ? Object.keys(fileVars[0]!).filter((key) => key in fileVars[1]! && fileVars[0]![key] !== fileVars[1]![key]) : [];
-const env = mergeEnvLayers([process.env, ...fileVars]);
+// under the names now, as renameLegacySettings wrote them, or would have where a file could not be written
+const env: Record<string, string | undefined> = Object.assign({}, process.env, fileSettings(fileVars, startedWith));
 if (desktopPort !== null) {
   env["PORT"] = String(desktopPort);
   env["HOST"] = "127.0.0.1";
@@ -170,12 +174,12 @@ if (desktopPort !== null) {
  * to the release Settings installed (handOn) is told it apart: its own environment is the merged one.
  */
 const GIVEN_STATE_DIR_VARIABLE = "OVIS_PLUGIN_GIVEN_STATE_DIR";
-const givenStateDir = process.env[GIVEN_STATE_DIR_VARIABLE] ?? mergeEnvLayers([process.env])["OVIS_STATE_DIR"] ?? "";
+const givenStateDir = process.env[GIVEN_STATE_DIR_VARIABLE] ?? process.env["OVIS_STATE_DIR"] ?? "";
 // resolved where the command was run: a handed-on release runs in the plugin's root. And told this process alone: a server
 // or command it starts reads its own
 const GIVEN_STATE_DIR = givenStateDir === "" ? "" : resolve(givenStateDir);
 delete env[GIVEN_STATE_DIR_VARIABLE];
-const configuredSocketValue = mergeEnvLayers(fileVars)["HERDR_SOCKET"] ?? "";
+const configuredSocketValue = Object.assign({}, ...fileVars)["HERDR_SOCKET"] ?? "";
 const configuredSocket = configuredSocketValue !== "";
 /** The default session's socket, from the one herdr handed this plugin: a named session's is sessions/<name>/herdr.sock beside it */
 function defaultSocket(own: string): string {
@@ -255,7 +259,7 @@ function stateDirWayOut(): string {
   const given = GIVEN_STATE_DIR;
   if (!machineProfile || given === "" || serverDoor() !== null || sameDir(given, APP_STATE_DIR)) return "";
   // the last file that sets it is the one that wins
-  const setting = CONFIG_FILES.filter((_, index) => "OVIS_STATE_DIR" in mergeEnvLayers([fileVars[index]!]));
+  const setting = CONFIG_FILES.filter((_, index) => "OVIS_STATE_DIR" in fileVars[index]!);
   const file = setting[setting.length - 1];
   if (file === undefined) return "";
   return `${file} sets OVIS_STATE_DIR to ${APP_STATE_DIR}, which wins over ${given}. Run it with that profile's HERDR_PLUGIN_CONFIG_DIR, or set the same OVIS_STATE_DIR in the file.\n`;
@@ -413,7 +417,7 @@ async function appOnPort(): Promise<boolean> {
 }
 
 function isNonHerdrRuntime(runtime: string | null | undefined): boolean {
-  return runtime === "herdr-core" || runtime === "alt-runtime";
+  return runtime === "herdr-core";
 }
 
 function defaultHerdrSocket(vars: Readonly<Record<string, string | undefined>>): string | null {
@@ -1579,45 +1583,6 @@ async function linkCommand(args: readonly string[]): Promise<number> {
   });
 }
 
-/** `ovis join` (scripts/plugin-join.ts): this PC joins an account with an invite, through the same add as `ovis add`. */
-async function joinCommand(args: readonly string[]): Promise<number> {
-  const [{ absoluteInviteFile, join: joinPc, INVITE_READ_MAX, readInviteFile }, { linkSettings }] = await Promise.all([import("./plugin-join.ts"), import("./plugin-link.ts")]);
-  const active = activePluginScript(ROOT, port, APP_STATE_DIR);
-  // the release runs in its own folder: a relative invite file is named from here
-  if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(import.meta.filename)) return await handOn(active, ["join", ...absoluteInviteFile(args, process.cwd())]);
-  // Ctrl+C ends the run from here on, while the invite is read too (handOn passes signals on to a release instead)
-  const signal = stopOnSignals();
-  const running = await health();
-  const headers: Record<string, string> = {};
-  if ((env["OVIS_TOKEN"] ?? "") !== "") headers["authorization"] = `Bearer ${env["OVIS_TOKEN"]}`;
-  const json = args.includes("--json");
-  return joinPc(args, {
-    ...ownerCalls(), headers, signal, running,
-    accountService: accountServiceOrigin(env["OVIS_ACCOUNT_SERVICE_URL"] ?? DEFAULT_ACCOUNT_SERVICE),
-    ...linkSettings(env),
-    out: (text) => process.stdout.write(text),
-    err: (text) => process.stderr.write(text),
-    lines: console[Symbol.asyncIterator](),
-    terminal: process.stdin.isTTY === true,
-    discard: discardTyped,
-    // what a person reads goes to stderr with --json: that is where the question is asked
-    isTty: (json ? process.stderr : process.stdout).isTTY === true,
-    // the caller's own environment only: an invite belongs in no settings file
-    ...process.env["OVIS_INVITE"] === undefined ? {} : { inviteEnv: process.env["OVIS_INVITE"] },
-    readFile: readInviteFile,
-    readStdin: async () => {
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      for await (const chunk of Bun.stdin.stream()) {
-        chunks.push(chunk);
-        size += chunk.length;
-        if (size > INVITE_READ_MAX) break;
-      }
-      return Buffer.concat(chunks).toString("utf8");
-    },
-  });
-}
-
 /**
  * When Tailscale runs on this PC but does not yet serve the app, this is the one place that changes it:
  * `tailscale serve` of the app's port on the first free HTTPS port, or only on the one
@@ -1943,14 +1908,11 @@ export async function runPlugin(): Promise<void> {
   // a HERDR_PLUGIN_ROOT naming the release would make the checkout's run take the release for its root again
   if (checkout !== null) process.exit(await handOn(join(checkout, "scripts", "plugin.ts"), words, process.env["HERDR_PLUGIN_ROOT"] === undefined ? {} : { HERDR_PLUGIN_ROOT: checkout }));
   switch (command) {
-    case "agent": process.exit(await (await import("./plugin-agent.ts")).runAgent(args));
-    case "browser": process.exit(await (await import("./plugin-browser.ts")).runBrowser(args));
     case "start": process.exit(await start());
     case "stop": process.exit(await stop(stopDependencies, { ifDown: args.includes("--if-down") }));
     case "status": process.exit(await status(args));
     case "pair": process.exit(await pair(args));
     case "link": process.exit(await linkCommand(args));
-    case "join": process.exit(await joinCommand(args));
     case "logout": process.exit(await logout());
     case "phone": process.exit(await phone());
     case "phone-setup": process.exit(await phoneSetup());

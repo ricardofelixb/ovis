@@ -18,8 +18,13 @@ export const WINDOW_PC_GRACE_MS = 15_000;
 /** The roster ID of an account PC the own window opened: the same each time it opens it again (no other PC's starts so). */
 export const windowPcId = (serverId: string): string => `account-${serverId}`;
 export const isWindowPc = (machineId: string): boolean => machineId.startsWith("account-");
+/**
+ * Whether the page reading this roster drives `pc`: a PC it does not only watch, or one the own desktop window opened
+ * with its sign-in key and drives (`own_window_drives`; every other device watches it, and only that window is shown it).
+ */
+export const drivenHere = (pc: Pick<Machine, "view_only" | "own_window_drives">): boolean => pc.view_only !== true || pc.own_window_drives === true;
 export const BRIDGE_PROTOCOL = 1;
-export const REMOTE_BUNDLE_VERSION = "59";
+export const REMOTE_BUNDLE_VERSION = "60";
 export interface PaneTarget { machine_id: string; pane_id: string }
 export type MachineState = "connecting" | "connected" | "reconnecting" | "disconnected" | "error";
 export interface SshTarget {
@@ -278,11 +283,6 @@ export interface MachineForwardResponse { readonly url: string }
 export function isForwardBind(host: string): boolean {
   return host === "[::1]" || /^127(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/.test(host);
 }
-
-/** A hostname a browser uses for loopback. `localhost` names use the default listener. */
-export function isForwardLoopbackHost(host: string): boolean {
-  return isForwardBind(host) || /^(?:[a-z0-9-]+\.)*localhost$/i.test(host);
-}
 /**
  * The herdr behind a PC, as its bridge can serve it. terminal_attach is false on a Windows
  * host: herdr has no `terminal attach` there yet (herdrdev/herdr#4821), and it is false on
@@ -329,11 +329,9 @@ export interface HerdrCoreLayout {
 }
 export const HC_OTHER_WORKSPACE_ID = "hc-other";
 /**
- * A runtime a server can be asked to serve: herdr's TUI server, herdr-core (the Herdr app's core), or
- * `alt-runtime`. `alt-runtime` is never picked from what the PC has, only by OVIS_RUNTIME or a choice
- * saved from Settings, and a saved choice of it that cannot start falls back to herdr.
+ * A runtime a server can be asked to serve: herdr's TUI server or herdr-core (the Herdr app's core).
  */
-export type RuntimeName = "herdr" | "herdr-core" | "alt-runtime";
+export type RuntimeName = "herdr" | "herdr-core";
 /** where this server's runtime came from: OVIS_RUNTIME, the choice saved from Settings, or what the PC has */
 export type RuntimeSource = "env" | "saved" | "detected";
 /** why Settings cannot switch the runtime: the desktop app always serves its own herdr-core, OVIS_RUNTIME decides, the server was not started by Ovis's launcher, or herdr-core is not served on this OS */
@@ -341,8 +339,8 @@ export type RuntimeLock = "desktop" | "env" | "unmanaged" | "platform";
 /**
  * Which runtime this server serves and what Settings may switch it to (GET /api/health, a driving
  * owner only). `switch_to`: the other runtime when this PC has it and nothing locks the choice.
- * `fallback`: the saved choice was herdr-core, but no herdr-core answered (`no_herdr_core`), or it was
- * alt-runtime, which could not start (`no_alt_runtime`), so herdr is served.
+ * `fallback`: the saved choice was herdr-core, but no herdr-core answered (`no_herdr_core`), so herdr
+ * is served.
  */
 export interface HerdrRuntimeFacts {
   serving: RuntimeName;
@@ -351,7 +349,7 @@ export interface HerdrRuntimeFacts {
   app_installed: boolean;
   switch_to: RuntimeName | null;
   locked: RuntimeLock | null;
-  fallback?: "no_herdr_core" | "no_alt_runtime";
+  fallback?: "no_herdr_core";
 }
 /**
  * What this PC has of herdr-core, the Herdr app's runtime, whichever runtime the server serves
@@ -377,7 +375,23 @@ export interface FoundOvis { socket_path: string; runtime: "herdr-core"; port?: 
  * `install_ovis`: an account add over SSH found no Ovis of that PC's own there; installing Ovis there (PcInstallJob) is the way on.
  * `tailscale_check`: Tailscale SSH in check mode holds the PC's login until the person approves it in a browser.
  */
-export type MachineAction = "connect" | "update_bridge" | "setup" | "bridge_conflict" | "windows_login" | "windows_start_failed" | "choose_herdr" | "install_ovis" | "tailscale_check";
+const LEGACY_MACHINE_ACTIONS = ["connect", "update_bridge", "setup", "bridge_conflict", "windows_login", "windows_start_failed", "choose_herdr", "install_ovis"] as const;
+export const MACHINE_ACTIONS = [...LEGACY_MACHINE_ACTIONS, "tailscale_check"] as const;
+export type MachineAction = typeof MACHINE_ACTIONS[number];
+/** A roster read's `actions=`: the actions this client words (a client that names none knows LEGACY_MACHINE_ACTIONS). A POST
+ * whose answer carries a PC row takes MACHINE_ACTIONS as its body's `actions` instead: a managing POST takes no query. */
+export const MACHINE_ACTIONS_QUERY = `actions=${MACHINE_ACTIONS.join(",")}`;
+
+/**
+ * The actions a client named (`actions=` of a roster read, a POST body's or the machine-events frame's `actions`). One
+ * that names none, or an empty list, is from before the list (0.5.15 and older) and words any other action as "needs web
+ * access setup".
+ */
+export function knownMachineActions(named: unknown): ReadonlySet<MachineAction> {
+  const listed: readonly unknown[] = typeof named === "string" ? named.split(",").filter(Boolean) : Array.isArray(named) ? named : [];
+  if (listed.length === 0) return new Set(LEGACY_MACHINE_ACTIONS);
+  return new Set(MACHINE_ACTIONS.filter((action) => listed.includes(action)));
+}
 /** `ovis`: the PC's own Ovis updates itself (Machine.remote_ovis); absent for a bridge this app installs */
 export interface MachineUpdate {
   /** what cancels it: DELETE /api/machines/:id/update (any update), or a setup job's cancel; empty while `queued` */

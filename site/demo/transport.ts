@@ -26,7 +26,6 @@ import { demoNotes } from "../../src/fork/notes/notesDemo.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
 import { agentSkillRows, CHATS, DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_IMPORTED_THEME, DEMO_PUSH, PROMPT, resumedSession, SESSION_HISTORY_AGENTS, sessionHistoryRows, SIDE_QUESTION_ANSWER, SPECS, type DemoSpec } from "./fixtures.ts";
 import { DemoHistory } from "./history.ts";
-import { memoryRoute } from "./memory.ts";
 import { screenAgent, screenCommand, screenFrame } from "./agentScreens.ts";
 import machinesFixture from "./fixtures/machines.json";
 import agentsFixture from "./fixtures/agents.json";
@@ -1558,9 +1557,6 @@ async function route(url: URL, method: string, init: RequestInit | undefined, in
   }
   if (path === "/api/push" || path.startsWith("/api/push/")) return pushRoute(path, method, init);
   if (path === "/api/alerts/webhook" || path === "/api/alerts/webhook/test") return alertWebhookRoute(path, method, init);
-  if (path === "/api/memory" || path.startsWith("/api/memory/")) return memoryRoute(path, method, init);
-  // the demo's PC runs no browser of its own for its agents (server/browser-host/routes.ts)
-  if (path === "/api/browser" || path.startsWith("/api/browser/")) return error("no_server_browser", "This PC runs no browser of its own", 404);
   if (path.startsWith("/api/machines/")) return error("demo", "remote PCs need a real machine", 404);
 
   if (path === "/api/sessions/history") {

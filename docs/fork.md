@@ -1,6 +1,25 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `9ac8407b4c864e1a10c174085895b7c9db87198f`. The starting-file inventory and older verification entries below describe earlier syncs.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `080b2f83301980d0939a79e0abbc9d25c82f55d2`. The starting-file inventory and older verification entries below describe earlier syncs.
+
+## Upstream sync to 080b2f833
+
+| Conflicts | Resolution |
+| --- | --- |
+| `.claude/skills/verify-status-collector/README.md` | Keep the fork's pane-move coverage note and upstream's instructions for diagnosing a break. Leave old run results out. |
+| `AGENTS.md`, `DESIGN.md`, `docs/guide.md`, `docs/native-app.md` | Use upstream's shorter docs. Keep the deployment notes, phone tabs and drawer behavior, and hc deduplication and hidden terminals. Move the Android window and microphone notes here. |
+| `bun.lock`, `scripts/build-remote-bundle.ts`, `scripts/source-scan.ts` | Regenerate from upstream's lock with the Notes dependencies. Keep source bundle identity and ignored-file filtering alongside upstream's slimmer bundling and empty-glob guard. |
+| `scripts/built-in-browser-demo-regression.ts`, `scripts/film/capture.ts`, `scripts/omp-question-compat.ts` | Follow upstream's removals. The fork edits were regression or capture steps for a browser group or a lens menu, not features of these scripts. |
+| `server/core/input-receipt.test.ts`, `server/core/status.ts` | Keep the Escape settle regression, the moved pane's workspace on alerts and the inbox widget shutdown. Remove ACP, browser tokens and sidebar-turn state. |
+| `server/dispatch.ts`, `server/index.ts`, `server/machine-api.ts` | Keep fork services, Pane Views, Omarchy themes, device-scoped Open, hidden-page event throttling, Pi voice and worktree PRs. Use upstream's roster encoding and account-status proxy admission. Remove routes for ACP, the built-in browser and Memory. |
+| `server/herdr-core/adapter.ts`, `server/herdr-core/snapshot.ts`, `server/herdr-core/snapshot.test.ts`, `shared/protocol.ts` | Keep fork pane labels and roles, the synthetic hidden workspace and the detached watch budget. Drop ACP child holds and built-in browser messages. |
+| `src/App.tsx`, `src/components/AgentSidebar.tsx`, `src/components/MachineSidebar.tsx`, `src/components/SidebarSplit.tsx` | Keep Computer, the footer and Hidden agents slots, office faces, helper folds, the full-height office and the fork's divider minimum. Drop ACP row state and the built-in Browser group. |
+| `src/components/Markdown.tsx`, `src/lib/useTerminalMount.ts` | Keep PR link routing, word fades, external SSH-host links through the fork's pane-link opener, and terminal drag pass-through. Drop upstream's removed native forwarding helper. |
+| `src/components/SettingsDialog.tsx`, `src/lib/i18n.ja.ts`, `src/lib/i18n.ko.ts`, `src/lib/i18n.zh.ts`, `src/lib/paletteSettings.ts`, `src/lib/settings.legacy-fixture.ts` | Keep Fork settings, translations, search entries, the assistant roster and legacy fork fixture coverage. Drop options and labels for upstream's retired pages. |
+
+`4b8212f4c` and `83f9ab076` retire the built-in browser, its native loopback forwarding and related fixtures. The fork's separate SSH-host link opener and Computer view stay. `34220e9e3` retires FAP and ACP, including the fork's former access to ACP row state. `f694ba611` removes Memory; it is separate from the fork's Notes. `8034d001a` retires the old film and OMP compatibility scripts; `077b0eb55` removes the standalone native app guide. No independent fork feature was replaced.
+
+Android windows remain separate tasks. Each remembers its own PC, and changing one leaves the others alone. A live call belongs to the window that started it. `LiveCallService` holds the microphone with a foreground notification while the app is hidden or the screen is locked. Reloading, destroying the activity or swiping away the app stops it. Android 12 and later uses the loudspeaker when no headset is connected. The main manifest declares `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MICROPHONE` for calls; Google Play requires the microphone service declaration.
 
 ## Upstream sync to 9ac8407b4
 
@@ -187,6 +206,7 @@ Upstream's root lockfile is unchanged from the merge base. Bun validated the ret
 - `bun run generate:types --check`
 - `bun run generate:themes --check`
 - `bun run typecheck`
+- `bun run lint`
 - `bun run build`
 
 ## Upstream sync to 8a0aa6072
@@ -728,7 +748,7 @@ The following inventory is a static record of this refactor, not a release manif
 | A | Retained | `app/android/app/src/main/AndroidManifest.xml`<br>`app/android/app/src/main/java/sh/ovis/app/HerdrShellPlugin.java`<br>`app/android/app/src/main/java/sh/ovis/app/MainActivity.java`<br>`app/android/ovis-push/build.gradle`<br>`app/android/ovis-push/src/main/java/sh/ovis/push/OvisMessagingService.java` |
 | A | Retained | `app/android/ovis-push/src/main/res/values/strings.xml`<br>`app/web/error.html`<br>`app/web/index.html`<br>`index.html`<br>`public/sw.js` |
 | A | Retained | `scripts/background-agent-detail-demo-run.ts`<br>`scripts/ci-browser-timings.json`<br>`scripts/ci-browser.sh`<br>`scripts/ci-browser.test.ts` |
-| A | Retained | `scripts/film/capture.ts`<br>`scripts/omp-question-compat.ts`<br>`scripts/pane-mute-demo-run.ts`<br>`scripts/plugin.test.ts`<br>`scripts/plugin.ts` |
+| A | Retained | `scripts/pane-mute-demo-run.ts`<br>`scripts/plugin.test.ts`<br>`scripts/plugin.ts` |
 | A | Retained | `scripts/release-guards.ts`<br>`scripts/server-artifact.ts`<br>`scripts/source-scan.ts`<br>`server/auth.ts` |
 | A | Retained | `server/bridge.ts`<br>`server/compiled-server.contract.test.ts`<br>`server/conventions.test.ts`<br>`server/conversation-metadata.test.ts`<br>`server/conversation-metadata.ts` |
 | A | Retained | `server/conversation-monitor.ts`<br>`server/conversation.ts`<br>`server/core/connections.test.ts`<br>`server/core/status.ts`<br>`server/core/terminals.ts` |
@@ -761,7 +781,7 @@ The following inventory is a static record of this refactor, not a release manif
 | A+B+C | Restored | `src/lib/settings.hook.test.ts`<br>`src/styles.css` |
 | A+B+C | Retained | `src/App.tsx`<br>`src/components/Sidebar.tsx`<br>`src/lib/settings.test.ts`<br>`src/lib/settings.ts`<br>`src/lib/i18n.ja.ts`<br>`src/lib/i18n.ko.ts`<br>`src/lib/i18n.zh.ts` |
 | A+C | Retained | `DESIGN.md`<br>`THIRD_PARTY_NOTICES.md`<br>`app/android/ovis-push/README.md`<br>`docs/guide.md`<br>`docs/herdr-core-layout.md` |
-| A+C | Retained | `docs/native-app.md`<br>`docs/remote-pcs.md` |
+| A+C | Retained | `docs/fork.md`<br>`docs/remote-pcs.md` |
 | B | Restored | `src/components/AccountApprovalPrompt.css`<br>`src/components/AgentSetupCard.css`<br>`src/components/AgentsSettings.css`<br>`src/components/Droplet.css`<br>`src/components/FilesDialog.css` |
 | B | Restored | `src/components/Machines.css`<br>`src/components/PromptCard.css`<br>`src/components/RowMenu.css`<br>`src/components/SettingsControls.css`<br>`src/components/SetupGuide.css` |
 | B | Restored | `src/components/Sidebar.css`<br>`src/components/UsageSettings.css`<br>`src/components/VoiceInput.css` |

@@ -791,13 +791,6 @@ it("keeps a Codex pane's drag Ovis's until this device hands it to Codex, and ke
   expect(SHARED_SETTING_KEYS as readonly string[]).not.toContain("codexDrag");
 });
 
-it("keeps the Memory page out of Settings until this device turns it on", () => {
-  expect(DEFAULT_SETTINGS.memoryNotes).toBe(false);
-  expect(sanitizeSettings({ memoryNotes: true }).memoryNotes).toBe(true);
-  expect(sanitizeSettings({ memoryNotes: "true" }).memoryNotes).toBe(false);
-  expect(SETTING_SCOPE.memoryNotes).toBe("device");
-});
-
 it("keeps the sidebar's hover peek off until this device turns it on, and keeps that choice its own", () => {
   expect(DEFAULT_SETTINGS.sidebarPeek).toBe(false);
   expect(sanitizeSettings({}).sidebarPeek).toBe(false);
@@ -1835,13 +1828,6 @@ it("keeps each agent's permission only where its launch takes it, and none by de
   expect(sanitizeSettings({ agentPermissions: { copilot: "on", devin: "smart", grok: "yolo", gjc: "on", omo: 1, kiro: "off" } }).agentPermissions).toEqual({ copilot: "on", devin: "smart" });
   expect(sanitizeSettings({ agentPermissions: ["copilot"] }).agentPermissions).toEqual({});
   expect(sanitizeSettings({}).agentPermissions).toEqual({});
-});
-
-it("keeps a known browser tool only for an agent that takes one, none by default", () => {
-  expect(DEFAULT_SETTINGS.agentBrowserTools).toEqual({});
-  expect(sanitizeSettings({ agentBrowserTools: { claude: "playwright", copilot: "chrome-devtools", grok: "playwright", codex: "npx evil" } }).agentBrowserTools)
-    .toEqual({ claude: "playwright", copilot: "chrome-devtools" });
-  expect(sanitizeSettings({ agentBrowserTools: "playwright" }).agentBrowserTools).toEqual({});
 });
 
 it("keeps pi's approvals on unless turned off", () => {

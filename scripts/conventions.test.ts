@@ -272,7 +272,7 @@ describe("fixed sleeps", () => {
  */
 const KILLS_BY_NAME = /\b(pkill|killall|pgrep)\b/g;
 /** They run these commands only inside a container they start. */
-const IN_A_CONTAINER = ["scripts/fresh-install-docker.ts", "scripts/join/join.contract.test.ts"];
+const IN_A_CONTAINER = ["scripts/fresh-install-docker.ts"];
 
 /** One argument of the command, quoted or bare, or what ends the command (`]`, `)`, `;`, `||`, a redirection …). */
 const ARGUMENT = /`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\|\||&&|[)\];|<>]|(?:\$\{[^}]*\}|[^\s"'`,[\]();|&<>])+(?:\([^()]*\))?/g;
@@ -482,6 +482,18 @@ describe("the tools typecheck", () => {
   });
 });
 
+describe("the browser typecheck", () => {
+  const config = JSON.parse(read("tsconfig.web.json")) as { include?: unknown; exclude?: unknown; files?: unknown; compilerOptions?: { types?: string[] } };
+
+  it("checks all of src/ without Bun's or Node's types, leaving out only test code", () => {
+    expect([config.include, config.files], "tsconfig.web.json checks src/ whole and names no files.").toEqual([["src"], undefined]);
+    expect(config.exclude, "tsconfig.web.json leaves out only test code (tests, fixtures, fakes, test helpers): fix a browser file's type errors instead of excluding it.")
+      .toEqual(["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.fixture.ts", "src/**/*.fake.ts", "src/**/*test-helpers.ts"]);
+    expect(config.compilerOptions?.types?.filter((name) => /^(?:bun|bun-types|node)$/.test(name)), "Browser code runs without Bun and Node: keep their types out of tsconfig.web.json.").toEqual([]);
+    expect(read("scripts/typecheck.ts"), "bun run typecheck runs the browser program.").toContain('["-p", "tsconfig.web.json"]');
+  });
+});
+
 describe("the demo app's file server", () => {
   const OWN_SERVER: Record<string, string> = {
     "scripts/boot-loading-demo-regression.ts": "sends the page's CSP header",
@@ -491,8 +503,6 @@ describe("the demo app's file server", () => {
     "scripts/diff-find-demo-regression.ts": "serves /icons/ beside the app",
     "scripts/diff-line-notes-demo-regression.ts": "serves /icons/ beside the app",
     "scripts/droplet-demo-regression.ts": "rewrites the CSS safe-area inset",
-    "scripts/film/capture.ts": "serves the built site, not the demo app",
-    "scripts/film/render.ts": "serves the film's stage page and footage",
     "scripts/old-safari-demo-regression.ts": "sends the page's CSP header",
     "scripts/pages-static.ts": "serves the built Pages site as GitHub Pages does",
     "scripts/pane-mute-demo-run.ts": "answers /fixture/preferences",
@@ -535,9 +545,6 @@ describe("demo transport", () => {
   const answered = (route: string) => exact.has(route) || prefixes.some((prefix) => route.startsWith(prefix));
 
   const DEMO_404: Record<string, string> = {
-    "/api/pane/turn/cancel": "only a live ACP keeper has a turn a person can cancel",
-    "/api/pane/turn/release": "only a live ACP keeper can be handed back",
-    "/api/pane/turn/cancel-children": "only a pane that started live ACP keepers has children a person can stop",
     "/api/worktree/create-checked": "Only the terminal screen sends checkout mutations bound to a herdr-core identity.",
     "/api/worktree/remove-checked": "Only the terminal screen sends checkout mutations bound to a herdr-core identity.",
     "/api/account/confirm": "a PC-local screen confirmation (the PC's own confirm page); a browser over the demo never answers one",
@@ -584,15 +591,10 @@ describe("demo transport", () => {
     "/api/workspace/git/branches": "a repository's history, for API clients: no screen of the app asks for it yet",
     "/api/workspace/git/log": "a repository's history, for API clients: no screen of the app asks for it yet",
     "/api/workspace/git/show": "a repository's history, for API clients: no screen of the app asks for it yet",
-    "/api/agent-tools/always": "Always allow pairs exist only where agent tools run: Settings lists none for the demo",
-    "/api/fap": "FAP for a device: the chat's Stop asks it only of a PC that lists the fap-events feature, which the demo does not",
   };
   const DEMO_IGNORES: Record<string, string> = {
     "pty-ack": "the demo has no output flow control to release; its switch's default branch drops it",
     "prompt-watch": "the demo does not advertise the prompt-watch feature, and the browser never sends it; its switch's default branch drops it",
-    "browser-control": "the demo does not advertise the browser-control feature (it runs no browser of its own), so the browser never sends it; its switch's default branch drops it",
-    "browser-input": "sent only while holding a tab, which takes browser-control, which the demo never advertises; its switch's default branch drops it",
-    "fap-events": "the demo does not advertise the fap-events feature, and the browser never sends it; its switch's default branch drops it",
   };
 
   it("answers every /api route the server handles", () => {
@@ -620,25 +622,14 @@ describe("demo transport", () => {
 
 describe("names from before Ovis", () => {
   const CARRY_OVER: Record<string, string> = {
-    "server/legacy-env.ts": "maps each old setting to its new name",
-    "server/legacy-env.test.ts": "tests that mapping",
-    "src/lib/legacyStorage.ts": "moves old browser storage keys",
-    "src/lib/legacyStorage.test.ts": "tests that move",
-    "server/auth.ts": "still accepts and clears the old cookies",
-    "server/auth.test.ts": "tests the old cookies",
-    "server/pty/session.ts": "keeps the token from the PTY host under either name",
-    "crates/pty-sidecar/src/pty.rs": "keeps the token from the attach under either name",
-    "server/pty/host.test.ts": "tests that the PTY host keeps the token from the command under either name",
-    "server/remote-host.ts": "a remote bundle published before the rename reads the old name",
-    "install.sh": "reads the old settings of an earlier install",
-    "scripts/plugin-tui.ts": "withholds the old token name from ovis tui too, as a shell set up for an earlier install may export it",
-    "scripts/plugin-tui.test.ts": "tests that ovis tui gets the old token name no more than the new one",
+    "server/legacy-env.test.ts": "tests that a setting under its old name moves to its new one",
+    "scripts/plugin-settings.test.ts": "tests that Ovis's settings files and a shell's old names move once, the token above all",
+    "docs/guide.md": "tells users their old names are renamed on the first start",
+    "install.sh": "an install the plugin has not started since the rename still names its state dir, ref and runtime under the old names",
+    "install.ps1": "an install the plugin has not started since the rename still names its state dir, ref, runtime and hc under the old names",
     "scripts/install-herdr-core.test.ts": "tests that install.sh replaces an earlier install's runtime under its old name",
-    "scripts/install-ovis-command.test.ts": "tests that the ovis command reads an earlier install's state dir setting under its old name",
-    "install.ps1": "reads the old settings of an earlier install",
-    "app/windows/src/Setup.cs": "reads the token of an earlier install's settings, as install.ps1 does",
-    "app/windows/tests/SetupTests.cs": "tests that read",
-    "docs/guide.md": "tells users the old names still work",
+    "scripts/install-ovis-command.test.ts": "tests that the ovis command reads an earlier install's state dir under its old name",
+    "crates/pty-sidecar/src/pty.rs": "keeps the old token name out of the attach environment (prebuilt crate binary is unchanged)",
     "shared/telemetry.ts": "pinned to the deployed telemetry Worker, so not even a comment changes",
   };
   // released notes keep the names they shipped with; telemetry/ is the deployed Worker's source

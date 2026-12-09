@@ -610,7 +610,7 @@ export class MachineManager {
         }
       }
       const delay = Math.min(300_000, intervalMs * 2 ** Math.min(failures, 10));
-      if (!this.stopped) { this.discoveryTimer = setTimeout(poll, delay); this.discoveryTimer.unref(); }
+      if (!this.stopped) { this.discoveryTimer = setTimeout(() => void poll(), delay); this.discoveryTimer.unref(); }
     };
     void poll();
   }
@@ -691,7 +691,7 @@ export class MachineManager {
         if (!this.stopped && previousError !== message) console.error("herdr-core's machines could not be read:", message);
         previousError = message; failures++;
       }
-      if (!this.stopped) { this.hcTimer = setTimeout(poll, Math.min(60_000, intervalMs * 2 ** Math.min(failures, 4))); this.hcTimer.unref(); }
+      if (!this.stopped) { this.hcTimer = setTimeout(() => void poll(), Math.min(60_000, intervalMs * 2 ** Math.min(failures, 4))); this.hcTimer.unref(); }
     };
     void poll();
   }
@@ -2454,6 +2454,8 @@ export class MachineManager {
     if (!runtime.windowKey && runtime.machine.kind === "relay" && keyRefused(cause)) runtime.machine.pairing_refused = true;
     // the other PC turned this one away for good (revoked it, say): trying again could only fail the same way
     if (error instanceof RelayPcRefused || error instanceof AddressPcRefused) {
+      // an end for another reason (a version or identity the PC cannot take) replaces an earlier refusal of its key
+      if (!keyRefused(cause)) this.clearPairingRefusal(runtime);
       runtime.machine.state = "error"; runtime.machine.action_required = null;
       this.emit();
       return;
@@ -3246,21 +3248,21 @@ export class MachineManager {
 }
 
 export function paneAfterStatus(p: HerdrPane, message: Extract<ServerMessage, { type: "pane-status" }>): HerdrPane {
-  const { background_tasks: before, background_wait: _waited, turn_failed: _failed, plan: planBefore, context: contextBefore, finish_id: _finish, copilot_processing: processing, fap_working: _hint, core_status_time: oldTime, ...pane } = p;
+  const { background_tasks: before, background_wait: _waited, turn_failed: _failed, plan: planBefore, context: contextBefore, finish_id: _finish, copilot_processing: processing, core_status_time: oldTime, ...pane } = p;
   const tasks = message.background_tasks === undefined ? before : message.background_tasks > 0 ? message.background_tasks : undefined;
   const plan = message.plan === undefined ? planBefore : message.plan ?? undefined;
   const context = message.context === undefined ? contextBefore : message.context ?? undefined;
   const started = message.agent_status === "working" && p.agent_status !== "working";
   const sample = started && processing === false ? undefined : processing;
   const time = message.core_status_time ?? (message.agent_status === p.agent_status ? oldTime : undefined);
-  return { ...pane, agent_status: message.agent_status, ...(time ? { core_status_time: time } : {}), ...(message.fap_working && { fap_working: true }), ...(sample === undefined ? {} : { copilot_processing: sample }), ...(message.finish_id === undefined ? {} : { finish_id: message.finish_id }), ...(tasks === undefined ? {} : { background_tasks: tasks }), ...(message.background_wait ? { background_wait: true } : {}), ...(message.turn_failed ? { turn_failed: true } : {}), ...(plan === undefined ? {} : { plan }), ...(context === undefined ? {} : { context }) };
+  return { ...pane, agent_status: message.agent_status, ...(time ? { core_status_time: time } : {}), ...(sample === undefined ? {} : { copilot_processing: sample }), ...(message.finish_id === undefined ? {} : { finish_id: message.finish_id }), ...(tasks === undefined ? {} : { background_tasks: tasks }), ...(message.background_wait ? { background_wait: true } : {}), ...(message.turn_failed ? { turn_failed: true } : {}), ...(plan === undefined ? {} : { plan }), ...(context === undefined ? {} : { context }) };
 }
 
 function snapshotAfterStatus(snapshot: SessionSnapshot, message: Extract<ServerMessage, { type: "pane-status" }>): SessionSnapshot {
   return { ...snapshot, finish_epoch: message.finish_epoch, panes: snapshot.panes.map((pane) => {
     if (pane.pane_id === message.pane_id) return paneAfterStatus(pane, message);
     if (snapshot.finish_epoch === message.finish_epoch) return pane;
-    const { finish_id: _finish, fap_working: _hint, ...rest } = pane;
+    const { finish_id: _finish, ...rest } = pane;
     return rest;
   }) };
 }
