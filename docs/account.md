@@ -78,12 +78,6 @@ A PC that's already in the account can add another over SSH (**PCs & devices →
 SSH**). The new PC is set up over SSH, then takes its admission into this PC's account
 (`POST /api/account/ssh-add`). The account comes from this PC's own binding, never from the request.
 
-### PC invites
-
-`ovis join` still redeems an invite line (`ovis-join:1:`, [shared/pc-invite.ts](../shared/pc-invite.ts))
-made through `POST /v1/pc-invites`. An invite works once, for 15 minutes. No Ovis app makes one any
-more: a new PC is added with one press or `ovis add`.
-
 ## Pairing without an account
 
 Local pairing is separate and unchanged: scan the PC's QR code, type its pairing code, or compare
@@ -127,7 +121,7 @@ relay too. Mutations need the app's mutation guard. Routes marked "own window" a
 
 | route | what it does |
 |---|---|
-| `GET /api/account/status` | `{ "account", "members", … }`: the account this PC is in (`null` for none), and `mailbox` (`last_pull_at`, `error`). `?fresh=1` pulls the mailbox first. Disconnect adds `reason=disconnect`: nearby hints share a later read and may wait up to four seconds for its slot. Enrollment does not wait for that slot. `waiting_for_add` is true while this PC's own window or CLI waits for an Add |
+| `GET /api/account/status` | `{ "account", "members", … }`: the account this PC is in (`null` for none), and `mailbox` (`last_pull_at`, `error`). `?fresh=1` pulls the mailbox first. Disconnect adds `reason=disconnect`: nearby hints share a later read and may wait up to four seconds for its slot. Enrollment does not wait for that slot. A PC passes this read on to a PC it holds at `GET /api/machines/<id>/account/status`, never for a device that only watches, and with `fresh=1` only beside `reason=disconnect` (it drops `fresh` otherwise): that is how a Disconnect in the desktop app reaches its other PCs at once. `waiting_for_add` is true while this PC's own window or CLI waits for an Add |
 | `POST /api/account/one-press` | own window. `{ "account" }`: takes the account service's admission of this PC into `account` (one press, `ovis add`) |
 | `POST /api/account/ssh-add` | own window. `{ "job_id", "server_id" }`: has the PC reached over SSH take its admission into this PC's account |
 | `POST /api/account/pc-proof` | own window. `{}` → `{ "server_id", "challenge_id", "proof" }`: a fresh proof sent with `PUT /v1/pcs/{server_id}`; it lapses after a minute |
@@ -243,4 +237,3 @@ key's rule.
 - [`shared/account-records.ts`](../shared/account-records.ts): record types, signing and verification.
 - [`shared/account-service-fake.ts`](../shared/account-service-fake.ts): the account service in memory,
   for tests.
-- [`shared/pc-invite.ts`](../shared/pc-invite.ts): a PC invite's join line.

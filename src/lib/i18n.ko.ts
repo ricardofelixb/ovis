@@ -22,7 +22,6 @@ import { PALETTE_KO } from "./i18n/palette.ko.ts";
 import { RELAY_KO } from "./i18n/relay.ko.ts";
 import { DASHBOARD_KO } from "./i18n/dashboard.ko.ts";
 import { RUNTIME_MOVE_KO } from "./i18n/runtime-move.ko.ts";
-import { MEMORY_KO } from "./i18n/memory.ko.ts";
 import { APP_NAMES_KO } from "./i18n/app-names.ts";
 
 /**
@@ -45,9 +44,6 @@ const BASE: Record<string, string> = {
   "Update bridge…": "PC 연결 프로그램 업데이트…",
   "Rename {name}": "{name} 이름 바꾸기",
   "Permissions": "권한",
-  "Choose…": "고르기…",
-  "Apply": "적용",
-  "None": "없음",
   "this PC": "이 PC",
   "Skip confirmations for every agent": "모든 에이전트를 확인 건너뛰기로",
   "Reconnect / setup": "연결 설정…",
@@ -207,6 +203,7 @@ const BASE: Record<string, string> = {
   "The last health check failed. Last seen: herdr-core {version} · protocol {protocol}": "마지막 상태 확인에 실패했습니다. 마지막으로 확인한 상태: herdr-core {version} · 프로토콜 {protocol}",
   "The health check failed": "상태 확인에 실패했습니다",
   "Start herdr on this PC, or check HERDR_SOCKET.": "이 PC에서 herdr를 시작하거나 HERDR_SOCKET을 확인하세요.",
+  "That PC removed this PC's access. Add it again with a new pairing link.": "상대 PC가 이 PC의 접근을 해제했습니다. 새 페어링 링크로 다시 추가하세요.",
   "The other PC's answer was larger than this app accepts": "다른 PC의 응답이 이 앱이 받을 수 있는 크기보다 큽니다",
   "The other PC's answer could not be read": "다른 PC의 응답을 읽을 수 없습니다",
   "Can't add a PC right now. Try again in a moment.": "PC를 지금 추가할 수 없어요. 잠시 후 다시 시도하세요.",
@@ -453,7 +450,6 @@ const BASE: Record<string, string> = {
   "{n} background task": "백그라운드 작업 {n}개",
   "{n} background tasks": "백그라운드 작업 {n}개",
   "Try again": "다시 시도",
-  "Installing…": "설치하는 중…",
   "Turning on the relay closes the device gate: a new browser then needs a pairing code or the access token.": "릴레이를 켜면 기기 게이트가 닫힙니다. 그 뒤 새 브라우저는 페어링 코드나 접속 토큰이 필요합니다.",
   "New tab": "새 탭",
   "New tab with agent…": "에이전트로 새 탭…",
@@ -559,7 +555,6 @@ const BASE: Record<string, string> = {
   "Default": "기본값",
   "One model name, without spaces.": "띄어쓰기 없는 모델 이름 하나를 적으세요.",
   "Effort": "노력 수준",
-  "Browser tool": "브라우저 도구",
   "Sandbox and approvals": "샌드박스와 승인",
   "Add this PC to my account": "이 PC를 내 계정에 추가",
   "Signed in. Adding this PC to your account…": "로그인했습니다. 이 PC를 계정에 추가하는 중…",
@@ -725,30 +720,7 @@ const BASE: Record<string, string> = {
   "Pick a folder to start in.": "시작할 폴더를 골라요.",
   "Show QR code": "QR 코드 보기",
   "Address": "주소",
-  "Agent's tab": "에이전트 탭",
-  "An agent is using this tab": "에이전트가 쓰는 중",
-  "Take control": "제어 가져오기",
-  "You have control · the agent waits": "내가 제어 중 · 에이전트는 멈춤",
-  "Forward": "앞으로",
-  "Type an address": "주소 입력",
-  "This address can't be opened in the built-in browser.": "이 주소는 내장 브라우저에서 열 수 없습니다.",
-  "Pick element": "요소 집기",
-  "Pick an element to attach to the chat": "요소를 집어 채팅에 첨부",
-  "Click an element on the page to attach it to the chat.": "페이지에서 요소를 클릭하면 채팅에 첨부됩니다.",
-  "The message box is full.": "메시지 입력칸이 가득 찼습니다.",
-  "Type an address to open it in a tab of your own. Its cookies stay apart from the agents' tabs.": "주소를 입력하면 내 탭으로 열립니다. 쿠키는 에이전트 탭과 따로 보관됩니다.",
-  "Browser": "브라우저",
-  "Ovis built-in browser": "Ovis 내장 브라우저",
-  "Your {browser}": "내 {browser}",
-  "Reload page": "페이지 새로고침",
-  "Stop": "중지",
   "Disconnect": "연결 끊기",
-  "Confirm": "확인",
-  "Project": "프로젝트",
-  "Add a note": "메모 추가",
-  "Note": "메모",
-  "Memory|notes": "메모리",
-  "Stopped by you. The agent that called it cannot give it new work.": "직접 멈춤 · 이 에이전트를 부른 에이전트는 새 일을 줄 수 없습니다.",
   "History": "기록",
   "Paste": "붙여넣기",
   "Not pasted: the terminal is not ready.": "붙여넣지\u00a0못했습니다: 터미널이\u00a0아직\u00a0준비되지\u00a0않았습니다.",
@@ -785,7 +757,6 @@ export const KO_PARTS: Record<string, Record<string, string>> = withForkI18n({
   relay: RELAY_KO,
   dashboard: DASHBOARD_KO,
   "runtime-move": RUNTIME_MOVE_KO,
-  memory: MEMORY_KO,
 }, FORK_KO);
 
 export const KO: Record<string, string> = Object.assign({}, ...Object.values(KO_PARTS));

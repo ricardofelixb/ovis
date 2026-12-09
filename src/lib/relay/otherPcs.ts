@@ -79,6 +79,8 @@ export interface AccountOtherPc {
   readonly server_public_key: string;
   readonly open: boolean;
   readonly off: boolean;
+  /** The mailbox observation for this joined PC; null means it has not checked in. */
+  readonly lastSeenAt?: string | null;
   /** why it does not open by the account key (pcOpenability), on a row that does not */
   readonly reason?: PcOpenReason;
 }
@@ -719,8 +721,11 @@ export function useAccountPcsSettled(pcs: OtherPcs | null): boolean {
   return useSyncExternalStore(pcs?.subscribe ?? noSubscription, pcs?.accountSettled ?? (() => false));
 }
 
+/** What a row's word reads of the check-in: none read, none yet, or one (its time changes no word: `off` carries lateness). */
+const checkInOf = (pc: AccountOtherPc): "unread" | "never" | "seen" => pc.lastSeenAt === undefined ? "unread" : pc.lastSeenAt === null ? "never" : "seen";
+
 function sameAccountPc(a: AccountOtherPc, b: AccountOtherPc): boolean {
-  return a.server_id === b.server_id && a.name === b.name && a.relay === b.relay && a.server_public_key === b.server_public_key && a.open === b.open && a.off === b.off && a.reason === b.reason;
+  return a.server_id === b.server_id && a.name === b.name && a.relay === b.relay && a.server_public_key === b.server_public_key && a.open === b.open && a.off === b.off && checkInOf(a) === checkInOf(b) && a.reason === b.reason;
 }
 
 function sameRow(a: Machine, b: Machine): boolean {
@@ -764,9 +769,6 @@ export function routedTransport(base: Transport, pcs: Pick<OtherPcs, "transportO
   };
   const socketTarget = (input: string): { transport: Transport; target: string } => {
     const url = new URL(input, "https://ovis.invalid");
-    // a socket that names its PC in the path (the agent browser's live view), as a request does
-    const byPath = routedPath(url.pathname + url.search);
-    if (byPath !== null) return { transport: pick(byPath.machineId), target: `${url.protocol}//${url.host}${byPath.path}` };
     const machineId = routedQuery(url);
     return machineId === null ? { transport: base, target: input } : { transport: pick(machineId), target: url.href };
   };

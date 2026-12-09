@@ -1,4 +1,4 @@
-import { LOCAL_MACHINE, type Machine } from "../../../shared/machines.ts";
+import { LOCAL_MACHINE, MACHINE_ACTIONS_QUERY, type Machine } from "../../../shared/machines.ts";
 import type { TelemetryOpenWay } from "../../../shared/telemetry.ts";
 import { usageCounters } from "../usageCounters.ts";
 import { collapsedKey } from "../../components/MachineHeader.tsx";
@@ -108,7 +108,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
         // a pushed roster this page could not read in full: that PC's own full read takes its place
         unreadable: () => {
           const ticket = ledger.begin();
-          void transport.fetch("/api/machines").then(async (response) => {
+          void transport.fetch(`/api/machines?${MACHINE_ACTIONS_QUERY}`).then(async (response) => {
             const read = response.ok ? ((await response.json()) as { machines: Machine[] }).machines : null;
             const answer = read === null ? null : ledger.answer(read, ticket);
             if (read === null) ledger.end(ticket);
@@ -144,7 +144,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
           const view = account?.state, signedIn = account?.signedInAs, key = account?.openKey ?? null;
           if (mine !== reads) return false;
           const directory = view?.kind === "signed-in" && view.pcs !== null && signedIn !== undefined
-            ? { pcs: view.pcs, account: signedIn.account } : null;
+            ? { pcs: view.pcs, account: signedIn.account, unread: view.error !== null } : null;
           // Discard signed-out rows even if reading this device's pairing next fails.
           if (directory === null) clear();
           const devices = pageId !== null || directory !== null ? await indexedDeviceStore.list() : [];
@@ -164,7 +164,7 @@ export function shellOtherPcs({ label, directSocket, directTailnet, account, ope
           // A failed read can keep this account’s verified routes; the PC still decides whether the key opens it.
           const { pcs } = directory;
           byAccount = new Map(key === null ? [] : accountOpenablePcs(pcs).map((target) => [target.server_id, { target, account: directory.account }]));
-          accountRows = accountOtherRows(pcs, { devices, keyed: key !== null });
+          accountRows = accountOtherRows(pcs, { devices, keyed: key !== null, unread: directory.unread });
           rowsFor = directory.account;
           return true;
         },

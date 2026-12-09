@@ -40,7 +40,7 @@ export function reportedModelName(id: string, offered: readonly PaneModelChoice[
   return spelled.length === 1 ? { text: spelled[0]!.label, named: spelled[0]!.label !== id } : known;
 }
 
-/** The id a conversation will give the model an agent answered with: OmO and a plain pi name a model `<provider>/<id>` (server/agent-tools/drivers/omo-model.ts, pi-model.ts) and their conversation reports that id alone; any other agent's id is the same in both. */
+/** The id a conversation will give the model an agent answered with: OmO and a plain pi name a model `<provider>/<id>` (server/pane-models/omo-model.ts, pi-model.ts) and their conversation reports that id alone; any other agent's id is the same in both. */
 const conversationId = (via: PaneModelVia, id: string | null): string | null => (via === "omo" || via === "pi") && id !== null && id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
 type Phase = { kind: "idle" } | { kind: "changing"; of: "model" | "effort" } | { kind: "failed"; reason: string };
 /**
@@ -57,10 +57,10 @@ export const CHANGE_DEADLINE_MS = 15_000;
 /**
  * The model controls of the pane's agent (GET /api/pane/model), read again whenever what the pane reports of it may
  * have moved, and the model and effort the pill shows: what the agent answered a change with, until the conversation
- * reports something else or the pane runs another agent, then the conversation's, else the agent's own answer (an ACP
- * child's conversation names none). What the agent answered is held by the id the conversation gives that model, which
- * OmO's agent spells another way (`<provider>/<id>`), and a change of level answers for the level alone: one model
- * then has one name on the pill, before the conversation reports the change and after.
+ * reports something else or the pane runs another agent, then the conversation's, else the agent's own answer. What
+ * the agent answered is held by the id the conversation gives that model, which OmO's agent spells another way
+ * (`<provider>/<id>`), and a change of level answers for the level alone: one model then has one name on the pill,
+ * before the conversation reports the change and after.
  *
  * An agent that takes no change says so (404 `no_model_control`), and its pill is words alone; one picked in its own
  * terminal says why (`model_in_terminal`), and the pill opens that reason. A read that failed says nothing of the pane:

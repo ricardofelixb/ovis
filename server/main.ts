@@ -10,8 +10,6 @@ const RUN: Record<EntryName, () => Promise<unknown>> = {
   plugin: () => import("../scripts/plugin.ts").then((entry) => entry.runPlugin()),
   askpass: () => import("./ssh-askpass.ts"),
   "windows-launch": () => import("./windows-launch.ts"),
-  "browser-cdp": () => import("./browser-cdp.ts").then((entry) => entry.runBrowserCdp()),
-  "agent-mcp": () => import("./agent-tools/mcp.ts").then((entry) => entry.runAgentMcp()),
   "approval-hook": () => import("./approvals/relay.ts").then((entry) => entry.runApprovalRelay()),
   tui: () => import("../scripts/tui-entry.ts"),
 };
@@ -27,8 +25,6 @@ if (name === undefined || !Object.hasOwn(ENTRIES, name)) {
   process.exit(2);
 }
 const rest = process.argv.slice(3);
-// an entry that does not read -h or --help would run instead: `serve --help` started a listening server. Only serve,
-// which takes no value, is asked anywhere; the others only first, where no option's value can be (`--token-file --help`)
 if (!OWN_HELP.has(name) && (name === "serve" ? rest.some(isHelp) : isHelp(rest[0]))) {
   console.log(USAGE);
   process.exit(0);

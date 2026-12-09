@@ -316,14 +316,6 @@ describe("herdr-core adapter", () => {
     });
   }
 
-  it("refuses legacy prompts before writing to a terminal owned by an ACP keeper", async () => {
-    const { socket, cores } = await setup([terminal("t1", {
-      labels: { "ovis.acp": "child" }, status: { app: "codex", state: "idle" },
-    })], { "terminal.send": () => ({ turn: 1 }) });
-    await expect(agentPrompt("t1", "do not silently drop this", socket)).rejects.toMatchObject({ code: "acp_prompt_required" });
-    expect(cores.flatMap(core => core.calls).some(call => call.method === "terminal.send")).toBeFalse();
-  });
-
   it("tells agy's plan review at rest in its status events as in the snapshot, done on the turn that counts it with nothing new to draw, and its question blocked", async () => {
     let channel = 0;
     const working = { app: "antigravity", state: "working" };
@@ -1762,7 +1754,7 @@ describe("herdr-core adapter, new and closed terminals", () => {
     expect(tab.tab).toMatchObject({ workspace_id: "s1", label: "logs" });
     expect(tab.root_pane.pane_id).toBe("t2");
     await tabCreate({ workspaceId: "hc-other" }, socket);
-    expect(runs[1]!["labels"]).toEqual({ "herdr.seen": "0", "ovis.owner": "user" });
+    expect(runs[1]!["labels"]).toEqual({ "herdr.seen": "0" });
     await expect(tabCreate({ workspaceId: "nope" }, socket)).rejects.toMatchObject({ code: "workspace_not_found" });
   });
 
@@ -1868,19 +1860,6 @@ describe("herdr-core adapter, agents", () => {
     await agentStart({ name: "claude-1", kind: "claude", paneId: "t1", args: ["--model", "m"], agentProgram: "/Users/me/.claude/local/claude" }, socket);
     expect(cores[0]!.typed.map((write) => write.text).join("")).toBe("\u0015'/Users/me/.claude/local/claude' '--model' 'm'\r");
     await expect(agentStart({ name: "claude-1", kind: "claude", paneId: "t1", agentProgram: "claude" }, socket)).rejects.toMatchObject({ code: "invalid_params" });
-  });
-
-  it("starts an agent given the built-in browser with its endpoint and token file in its environment, and refuses another address", async () => {
-    const shell = { pid: 10, name: "zsh" };
-    const record = terminal("t1", { cols: 90, rows: 20, pid: 10, argv: ["-zsh"], foreground: shell });
-    const { socket, cores } = await posix([record], {
-      "terminal.get": () => ({ ...record, foreground: cores[0]!.typed.length > 0 ? { pid: 12, name: "claude", argv: ["claude"] } : shell }),
-    });
-    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1", browserDoor: { url: "http://127.0.0.1:4321", tokenFile: "/state/browser-tokens/claude-k.token" } }, socket);
-    expect(cores[0]!.typed.map((write) => write.text).join("")).toBe("\u0015'/usr/bin/env' 'OVIS_BROWSER_CDP_URL=http://127.0.0.1:4321' 'OVIS_BROWSER_TOKEN_FILE=/state/browser-tokens/claude-k.token' 'claude'\r");
-    for (const url of ["http://192.168.1.4:4321", "http://127.0.0.1:4321/token"]) {
-      await expect(agentStart({ name: "claude-1", kind: "claude", paneId: "t1", browserDoor: { url, tokenFile: "/state/t.token" } }, socket)).rejects.toMatchObject({ code: "invalid_params" });
-    }
   });
 
   it("counts an agent run through its interpreter as started, and a shell's command-not-found handler as a failed start", async () => {

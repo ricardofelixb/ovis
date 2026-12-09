@@ -76,8 +76,6 @@ interface AgentRowBodyProps {
   /** a job agent's role (fork: its icon stands in for the mark) */
   role?: HerdrPane["agent_role"];
   since?: string | null;
-  /** a person stopped this ACP child (HerdrPane `acp_hold`) */
-  held?: boolean;
 }
 
 /** How long a row has been in its state, as herdr-app's agent rows say it: under a minute, minutes, hours, days. */
@@ -104,7 +102,7 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
 }
 
 /** The picture, words and state of an agent row; the fork's Hidden agents draw theirs with it. */
-export function AgentRowBody({ mark, markKind, officePane, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, held = false, role, forkFolded = 0, forkSpeaks }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
+export function AgentRowBody({ mark, markKind, officePane, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, role, forkFolded = 0, forkSpeaks }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
   const t = useT();
   const showProgress = progress !== undefined && (status === "working" || status === "blocked");
   return <>
@@ -117,7 +115,6 @@ export function AgentRowBody({ mark, markKind, officePane, title, name, context,
           <ForkFoldCount count={forkFolded} />
           {status === "blocked" && blockedShort && <span className="agent-blocked" aria-hidden={blocked !== null && blocked !== blockedShort ? "true" : undefined}>{blockedShort}</span>}
           {status === "blocked" && blocked !== null && blocked !== blockedShort && <span className="visually-hidden">{blocked}</span>}
-          {held && <span className="agent-held" title={t("Stopped by you. The agent that called it cannot give it new work.")}>{t("Stopped")}</span>}
           {/* how far the agent says it is, while it works or waits: its percent after the title, and in words for a
               screen reader (a role inside the row's button would not be read) */}
           {showProgress && <>
@@ -788,7 +785,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
         }}>
         {missingContext && <span className="visually-hidden">{missingContext} · </span>}
         {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-        <AgentRowBody mark={mark} markKind={markKind} officePane={{ paneId: pane.pane_id, machineId: machine.id }} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted?.includes(paneMuteKey(machine.id, pane.pane_id)) === true} locked={locked.has(pinKey)} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} held={online && pane.acp_hold !== undefined} role={pane.agent_role} forkFolded={forkFace ? forkHelpers.filter((helper) => foldedHelpers.has(helper)).length : 0} forkSpeaks={pinKey} />
+        <AgentRowBody mark={mark} markKind={markKind} officePane={{ paneId: pane.pane_id, machineId: machine.id }} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted?.includes(paneMuteKey(machine.id, pane.pane_id)) === true} locked={locked.has(pinKey)} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} role={pane.agent_role} forkFolded={forkFace ? forkHelpers.filter((helper) => foldedHelpers.has(helper)).length : 0} forkSpeaks={pinKey} />
       </button>
       <div className="agent-actions">
         <button type="button" className="sidebar-row-action row-menu-toggle" aria-label={t("More for {title}", { title })} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={menuOpen} onClick={(event) => toggleMenu(event.currentTarget)}>
@@ -928,7 +925,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
       <span>{t("Agents")}</span>
       {allRows.length > 0 && !compact && <span className="agent-section-count">{allRows.length}</span>}
     </button>}
-    {/* the list's sort, the choices of Settings → Agents order with Name and a direction: at the end of the list's head (DESIGN.md) */}
+    {/* the list's sort, the choices of Settings → Agents order with Name and a direction: at the end of the list's head */}
     {!fullOffice && !alone && <button type="button" className="sidebar-row-action agent-sort-toggle" aria-label={t("Sort agents")} title={t("Sort agents")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={sortMenu !== null}
       onClick={(event) => setSortMenu(sortMenu === null ? event.currentTarget : null)}><ArrowDownUp aria-hidden="true" /></button>}
     <div ref={listRef} className="agent-list-contents" id={listId} hidden={folded}>
@@ -965,7 +962,6 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
     {closingPicks !== null && <ConfirmDialog title={t(closingPicks.length === 1 ? "Close {n} agent?" : "Close {n} agents?", { n: closingPicks.length })}
       body={pickedCloseBody(closingPicks)}
       confirmLabel={t("Close")} onClose={() => setClosingPicks(null)} onConfirm={closePicked} />}
-    {ownMenu.stopError !== null && <p className="sidebar-inline-error" role="alert">{ownMenu.stopError}</p>}
     {sortMenu && <RowMenu anchor={sortMenu} title={t("Sort agents")} items={agentSortItems(settings, updateSettings, t)} onClose={closeSortMenu} />}
     {menu?.workspaces && menuRow && tabActions && <RowMenu key="workspaces" anchor={menu.anchor} point={menu.point} restoreFocusTo={menu.previousFocus} title={t("Move {tab} to", { tab: describe(menuRow).title })} onClose={closeMenu}
       header={<span className="row-menu-target"><span className="row-menu-target-name">{t("Move {tab} to", { tab: describe(menuRow).title })}</span></span>}

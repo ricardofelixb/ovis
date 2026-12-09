@@ -29,9 +29,10 @@ export function AssistantSettings({ machines }: { machines: readonly Machine[] }
   const refresh = () => callNative<Choice>(ASSISTANT_PLUGIN, "state").then(setChoice, () => undefined);
   useEffect(() => {
     if (!hasAssistantPlugin()) return;
-    void refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    const onFocus = () => { void refresh(); };
+    onFocus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
   if (!choice?.available) return null;
   const targets = assistantTargets(machines);

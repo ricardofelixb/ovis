@@ -1,8 +1,7 @@
 import { homedir } from "node:os";
 import type { AgentModelChoice, AgentModels, AgentModelsMissing } from "../shared/agent-models.ts";
-import { record } from "./acp/messages.ts";
 import { modelPage } from "./approvals/codex-models.ts";
-import { cliModelList, type CliModelList } from "./agent-model-cli.ts";
+import { cliModelList, record, type CliModelList } from "./agent-model-cli.ts";
 import { hcMachine } from "./herdr-core/runtime.ts";
 
 /**
@@ -86,9 +85,9 @@ async function probeCodex(executable: string, signal: AbortSignal): Promise<Agen
   const reader = child.stdout.getReader();
   const decoder = new TextDecoder();
   let buffered = "", bytes = 0, nextId = 0;
-  const send = (message: Json) => {
+  const send = async (message: Json) => {
     if (signal.aborted) return;
-    child.stdin.write(`${JSON.stringify(message)}\n`);
+    await child.stdin.write(`${JSON.stringify(message)}\n`);
     return child.stdin.flush();
   };
   const rpc: Rpc = {

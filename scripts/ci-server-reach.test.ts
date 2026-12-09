@@ -20,7 +20,7 @@ describe("a pull request's reach into the server-side jobs", () => {
     ["the server", ["server/index.ts"]],
     ["the wire contract", ["shared/protocol.ts"]],
     ["the terminal client", ["tui/core/pane.ts"]],
-    ["the PTY host and the ACP keeper", ["crates/pty-sidecar/src/main.rs"], ["crates/acp-keeper/src/main.rs"]],
+    ["the PTY host and the Ovis launcher", ["crates/pty-sidecar/src/main.rs"], ["crates/ovis-launcher/src/main.rs"]],
     ["a script", ["scripts/install-herdr-core.ts"]],
     ["a dependency", ["bun.lock"], ["package.json"]],
     ["ci.yml and the action its jobs set up with", [".github/workflows/ci.yml"], [".github/actions/setup-ci/action.yml"]],
@@ -97,7 +97,7 @@ describe("a pull request's reach into the server-side jobs", () => {
 
   it("leaves out no file that the jobs' tests load", () => {
     const files = filesTheJobsTestsLoad();
-    expect(files.has("server/fixtures/acp/keeper.jsonl"), "a fixture a test reads through new URL(..., import.meta.url) is counted").toBe(true);
+    expect(files.has("server/remote-entry.ts"), "a file a test reads through new URL(..., import.meta.url) is counted").toBe(true);
     expect(files.size).toBeGreaterThan(300);
     for (const id of SERVER_JOBS) expect([...files.values()].some((by) => by === `ci.yml ${id}`), `found no bun test of ${id} in ci.yml`).toBe(true);
     const result = spawnSync("bash", ["-c", "while IFS= read -r path; do printf '%s\\n' \"$path\" | bash \"$0\" | grep -q server=false && echo \"$path\"; done; true", join(root, "scripts/ci-server-reach.sh")], { input: [...files.keys()].map((path) => `${path}\n`).join(""), encoding: "utf8" });
@@ -109,7 +109,7 @@ describe("a pull request's reach into the server-side jobs", () => {
 
 describe("ci.yml and the server-side jobs a change cannot reach", () => {
   it("gives bun test only paths from the repository's root, which match no file of the client's", () => {
-    // bun test's bare filter (server/acp) also selects src/lib/server/acp-view.test.ts: ./server/acp does not
+    // bun test's bare filter (server/x) also selects a client test such as src/lib/server/x-view.test.ts: ./server/x does not
     const bare = SERVER_JOBS.flatMap((id) => (ci.jobs[id]!.steps ?? []).flatMap((step) => (step.run ?? "").split("\n")))
       .flatMap((line) => line.split(/[\s"()]+/)).filter((word) => /^(server|shared|scripts|tui|src)\//.test(word));
     expect(bare).toEqual([]);

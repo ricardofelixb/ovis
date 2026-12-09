@@ -8,7 +8,6 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { COMMAND_ALIASES } from "./plugin-runtime.ts";
 import { herdrStateDir } from "./plugin-state.ts";
 import { savedPort } from "./plugin-port.ts";
-import { mergeEnvLayers } from "../server/legacy-env.ts";
 import { quietPort, REAL_PORTS } from "./quiet-port.ts";
 import { readProcessBirth } from "../server/process-owner.ts";
 import { updateStateDir } from "../server/update-state.ts";
@@ -17,7 +16,6 @@ import { exportPublicKey, generateKeyPair } from "../shared/relay-e2ee.ts";
 import { trustRefusal } from "../server/herdr-core/discovery.ts";
 import { profileGroups } from "../server/herdr-discovery.ts";
 import { decodeOffer, encodeOffer } from "../shared/relay-offer.ts";
-import { newInvite } from "../shared/pc-invite.ts";
 import { writeSaved } from "../app/electron/src/children.ts";
 import { processStartSync } from "../shared/desktop-process.ts";
 import { recordDesktopListener } from "../server/desktop-listener.ts";
@@ -39,6 +37,17 @@ async function run(command: string, extra: Record<string, string | undefined> = 
 /** Preloaded into each command and the Bun processes it starts: stops them at a real port (scripts/real-ports-guard.ts). */
 const GUARD = join(import.meta.dir, "real-ports-guard.ts");
 
+/**
+ * Gone, or exited and not yet reaped by whatever adopted it: stop counts a zombie as gone, and signal 0
+ * still reaches one; without /proc (macOS) signal 0 is all there is.
+ */
+function expectGone(pid: number): void {
+  if (existsSync("/proc/self/stat")) {
+    const stat = (() => { try { return readFileSync(`/proc/${pid}/stat`, "utf8"); } catch { return null; } })();
+    expect(stat === null ? "gone" : stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]).toMatch(/^(gone|Z)$/);
+  } else expect(() => process.kill(pid, 0)).toThrow();
+}
+
 /** KEY=VALUE lines, as scripts/plugin.ts reads its settings files. */
 const settingsIn = (file: string): Record<string, string> => !existsSync(file) ? {} : Object.fromEntries(readFileSync(file, "utf8").split("\n")
   .map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#") && line.indexOf("=") > 0)
@@ -51,7 +60,7 @@ const settingsIn = (file: string): Record<string, string> => !existsSync(file) ?
  */
 function portFor(env: Record<string, string | undefined>): string | null {
   const dir = env["HERDR_PLUGIN_CONFIG_DIR"] ?? configDir;
-  const merged = mergeEnvLayers([env, ...["env", ".env"].map((name) => settingsIn(join(dir, name)))]);
+  const merged: Record<string, string | undefined> = Object.assign({}, env, ...["env", ".env"].map((name) => settingsIn(join(dir, name))));
   if ((merged["PORT"] ?? "") !== "") return merged["PORT"]!;
   const config = merged["XDG_CONFIG_HOME"] || join(scratch, ".config");
   const kept = savedPort(join(merged["OVIS_STATE_DIR"] || join(config, "ovis"), "plugin-port")) ?? savedPort(join(config, "herdr-web-ui", "plugin-port"));
@@ -628,7 +637,7 @@ describe.skipIf(process.platform === "win32")("the Rust launcher", () => {
     expect(readFileSync(join(scratch, "state", "server.log"), "utf8")).toContain(`The Rust launcher (pid ${launcherPid}) runs Ovis in place of the TypeScript launcher`);
     const stopped = await run("stop", { HERDR_PLUGIN_ROOT: root, PORT: port });
     expect([stopped.exitCode, stopped.out]).toEqual([0, `stopped Ovis (pid ${launcherPid})\n`]);
-    expect(() => process.kill(launcherPid, 0)).toThrow();
+    expectGone(launcherPid);
   });
 
   it("leaves no launcher running, and records none, in place of a server the plugin does not record", async () => {
@@ -762,12 +771,7 @@ describe("starts at the same moment", () => {
       const stopped = await run("stop", { HERDR_PLUGIN_ROOT: root, PORT: port });
       expect(stopped.exitCode, stopped.err).toBe(0);
       expect(stopped.out).toContain(`stopped Ovis (pid ${pid})`);
-      // gone, or exited and not yet reaped by whatever adopted it: stop counts a zombie as gone, and
-      // signal 0 still reaches one; without /proc (macOS) signal 0 is all there is
-      if (existsSync("/proc/self/stat")) {
-        const stat = (() => { try { return readFileSync(`/proc/${pid}/stat`, "utf8"); } catch { return null; } })();
-        expect(stat === null ? "gone" : stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]).toMatch(/^(gone|Z)$/);
-      } else expect(() => process.kill(pid, 0)).toThrow();
+      expectGone(pid);
     } finally {
       for (const { pid } of servers) try { process.kill(-pid, "SIGKILL"); } catch {}
       listener.stop(true);
@@ -1274,7 +1278,7 @@ function recordStarted(dir: string, pid: number): void {
 }
 
 describe("the state dir when run by hand", () => {
-  const legacy = () => join(scratch, ".local", "state", "herdr-web-ui");
+  const legacy = () => join(scratch, ".local", "state", "ovis");
   const managed = (base = join(scratch, ".local", "state")) => join(base, "herdr", "plugins", "devswha.ovis");
   const pidFile = (dir: string, pid: number) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "server.pid"), `${pid}\n`); };
   const byHand = (extra: Record<string, string | undefined> = {}) => run("status", { HERDR_PLUGIN_STATE_DIR: undefined, PORT: "1", ...extra });
@@ -1309,38 +1313,6 @@ describe("the state dir when run by hand", () => {
     expect(herdrStateDir({}, "darwin", "/h")).toBe(join("/h", ".local", "state", "herdr"));
     expect(herdrStateDir({ LOCALAPPDATA: "C:/L" }, "win32", "/h")).toBe(join("C:/L", "herdr"));
     expect(herdrStateDir({ USERPROFILE: "C:/U" }, "win32", "/h")).toBe(join("C:/U", "AppData", "Local", "herdr"));
-  });
-});
-
-describe("ovis join, as the command runs it", () => {
-  const env = () => ({ HOST: "127.0.0.1", PORT: "1", OVIS_STATE_DIR: join(scratch, "app-state") });
-
-  it("reads the invite from a file or standard input, checks it before anything else, and answers --json with one object and its exit code", async () => {
-    // a line for the account service the command uses by default
-    const line = (await newInvite("https://account.ovis.sh", "acct_1", null)).line;
-    const payload = line.slice("ovis-join:1:".length);
-    const file = join(scratch, "invite");
-    writeFileSync(file, `${line}\n`, { mode: 0o600 });
-    for (const [args, stdin] of [[["--invite-file", file, "--json"], undefined], [["-", "--json"], ` ${line}\n`]] as const) {
-      const result = await run("join", env(), { args: [...args], ...stdin === undefined ? {} : { stdin } });
-      // the invite's form is good; nothing answers at this PC's port
-      expect([args, result.exitCode]).toEqual([args, 13]);
-      expect(JSON.parse(result.out)).toMatchObject({ ok: false, error: "not_running" });
-      expect(result.err).toContain("Ovis is not running on this PC.");
-      for (const text of [result.out, result.err]) expect(text).not.toContain(payload.slice(-60));
-    }
-    writeFileSync(file, `ovis-invite:1:acct_1:${"Q".repeat(42)}w\n`);
-    const wrong = await run("join", env(), { args: ["--invite-file", file] });
-    expect(wrong.exitCode).toBe(3);
-    expect(wrong.out).toContain("That is not an Ovis invite");
-    // a line for another account service than this PC's
-    writeFileSync(file, `${(await newInvite("https://account.test", "acct_1", null)).line}\n`);
-    const elsewhere = await run("join", env(), { args: ["--invite-file", file, "--json"] });
-    expect([elsewhere.exitCode, (JSON.parse(elsewhere.out) as { error: string }).error]).toEqual([3, "invite_invalid"]);
-    const none = await run("join", env(), { args: [] });
-    expect(none.exitCode).toBe(2);
-    const fromEnv = await run("join", { ...env(), OVIS_INVITE: line }, { args: ["--json"] });
-    expect(fromEnv.exitCode).toBe(13);
   });
 });
 

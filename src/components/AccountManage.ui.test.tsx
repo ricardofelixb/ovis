@@ -17,6 +17,8 @@ import { DEVICES_REREAD_MS } from "./RegisteredDevices.tsx";
 import { HostedAccountGroup } from "./AccountHead.tsx";
 import { RelayShell } from "./RelayShell.tsx";
 import { keepShellAccount } from "../lib/account/hostedSignIn.ts";
+import { reportRead } from "../lib/relay/pcLinksReach.ts";
+import { pcLinksDeviceKey } from "../../shared/pc-links.ts";
 
 const NOW = Date.now();
 const ago = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOString();
@@ -194,6 +196,20 @@ describe("Manage account's devices and PCs", () => {
     expect(names[0]?.textContent).toContain("Ovis Desktop (Mac) · This device");
   });
 
+  it("dates a device from any source that has its day, the newest, when the account's own list has none", async () => {
+    // the account's list has no day for the phone yet; this PC's row of it and another PC's answer do
+    registered = [{ key: MY_KEY, no: 1, label: "Desk", os: "linux", lastUse: null, current: true },
+      { key: "phone-key", no: 2, label: "Phone", os: "android", lastUse: null, current: false },
+      { key: "tablet-key", no: 3, label: "Tablet", os: "android", lastUse: "2026-12-01", current: false }];
+    devices = [...devices.filter(d => d.account_key !== "phone-key"), device("Lost phone", { account: "acct", account_key: "phone-key", through_account: true, last_seen_at: "2026-12-07T00:00:00.000Z" })];
+    reportRead({ byPc: new Map(), connectedDevices: new Set(), deviceDays: new Map([[pcLinksDeviceKey("tablet-key"), "2026-12-08"], [pcLinksDeviceKey("phone-key"), "2026-12-06"]]) });
+    try {
+      const root = await mount();
+      const metas = [...one(root, '[data-testid="account-devices"]').querySelectorAll(".account-device-meta")].map(el => el.textContent);
+      expect(metas).toEqual(["Linux · In use now", "Android · Last used 2026-12-07", "Android · Last used 2026-12-08"]);
+    } finally { reportRead(null); }
+  });
+
   describe("a My devices list left open", () => {
     // the minute's timer, run by the test; every other timer runs as it would
     const minute = new Map<number, () => void>();
@@ -303,7 +319,7 @@ describe("Manage account's devices and PCs", () => {
       expect(rows(root, "account-pcs")).toEqual(["Seen recentlyDesk", "OffDead boxRemove", "Stranger · Not added: listed with a sign-in codeRemove"]);
       await act(async () => { one(one(root, "[data-unconfirmed-pc-row]"), "button").click(); });
       expect(textOf(dialog(root))).toContain("Stranger was listed in your account with a sign-in code and never added.");
-      await act(async () => { await press(root, "Remove"); });
+      await act(async () => { press(root, "Remove"); });
       expect(calls).toEqual([`remove ${"c".repeat(32)} listing l1`]);
     } finally { inShell = false; }
   });

@@ -4,7 +4,7 @@ import { shellRoute, setShellRoute } from "./shellRoute.ts";
 import { afterEach, beforeEach, expect, it, jest } from "bun:test";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { openPage as openDomPage } from "../page.fixture.ts";
+import { openPage as openDomPage, reactProps } from "../page.fixture.ts";
 import { FakeAccountService, WEB_REDIRECT } from "../../../shared/account-service-fake.ts";
 import type { HoldState } from "../../../shared/account-devices-api.ts";
 import { accountDeviceId } from "../../../shared/account-records.ts";
@@ -46,12 +46,33 @@ const store: ShellDeviceStore = {
   removeRow: async () => false, update: async (_id, change) => change(undefined),
 };
 
+/**
+ * What a press on the screen's `action` button runs: the click handler React rendered on that button for `props`. The
+ * screen is drawn on a page of its own, whose window the shell under test does not share, so the press runs after it.
+ */
+async function onScreen(props: RelayShellProps, action: string): Promise<() => unknown> {
+  const page = openDomPage(APP);
+  const element = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
+  try {
+    await page.render(createElement(SettingsProvider, null, createElement(RelayShell, props)));
+    const press = reactProps(page.one(`button[data-action="${action}"]`))["onClick"];
+    if (typeof press !== "function") throw new TypeError(`The ${action} button runs nothing`);
+    return press as () => unknown;
+  } finally {
+    try { await page.close(); } finally {
+      if (element) Object.defineProperty(globalThis, "HTMLElement", element);
+      else Reflect.deleteProperty(globalThis, "HTMLElement");
+    }
+  }
+}
+
 let browser: ReturnType<typeof createShellTestPage>;
 beforeEach(() => { browser = createShellTestPage(); browser.setVisibility("hidden"); });
 afterEach(() => { jest.useRealTimers(); setTransport(nativeTransport); browser.dispose(); });
 
-async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, off = false, completed = false, addedAt = new Date().toISOString(), label, phoneSheet = false, admits = false, saved, legacyAdmission = false, peerKey, countOpen, open, checkPc }: {
-  legacyAdmission?: boolean; release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
+async function accountPc({ release = true, loseRegistrationReply = false, newUntil = null, seen = true, off = false, completed = false, addedAt = new Date().toISOString(), label, phoneSheet = false, admits = false, saved, peerKey, countOpen, open, checkPc }: {
+  release?: boolean; loseRegistrationReply?: boolean; seen?: boolean; completed?: boolean;
   /** a pairing with the PC saved on this device: one that finished (its device id), or one that never did */
   saved?: "finished" | "unfinished" | "mismatch" | "pending";
   off?: boolean;
@@ -190,7 +211,6 @@ async function accountPc({ release = true, loseRegistrationReply = false, newUnt
   const leave = (): void => {
     for (const { type, load, listener } of pageListeners) if (type === "pagehide" && load === loads) listener(new Event("pagehide"));
   };
-  if (legacyAdmission) localStorage.setItem("ovis:seen-pcs:acct_1", JSON.stringify({ v: 1, account: "acct_1", pcs: { [entry.public_key]: { since: 1, last: 1, how: "none" } } }));
   await mountAt(`${APP}/${new URL(returned).hash}`);
   const current = (): RelayShellProps => { if (props === undefined) throw new TypeError("Missing shell props"); return props; };
   // what the account's row lets this device do with the PC: open it by the account's key, or ask to join it
@@ -412,47 +432,15 @@ it("a launch's existing pairing handoff asks to join and never opens by the acco
   expect({ attempts, apps: run.apps() }).toEqual({ attempts: [false], apps: 0 });
 });
 
-it("clearing every cache leaves an imported join restriction waiting for a press", async () => {
-  const attempts: string[] = [];
-  const run = await accountPc({ open: async (offer) => { attempts.push(offer.server_id); throw new RangeError("Unexpected open"); } });
-  sessionStorage.setItem("ovis-launch-join", run.serverId);
-  for (const clear of [false, true]) {
-    if (clear) { localStorage.clear(); sessionStorage.clear(); }
-    await run.openPage();
-    await run.follow(run.navigations.at(-1)!);
-    await run.sheetRead();
-    expect(run.current().state.kind).toBe("confirm");
-    expect(attempts).toEqual([]);
-  }
-}, 5000);
-
-it.each(["legacy", "signed out"] as const)("keeps a prior admission as a restriction on refusal (%s)", async (source) => {
-  const run = await accountPc({ legacyAdmission: source === "legacy", open: async () => { throw new MuxProtocolError("auth_failed", ""); } });
-  if (source === "legacy") localStorage.clear();
-  else {
-    const session = await run.accountStore.get("session"), key = await run.accountStore.get("signin_key");
-    await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
-    await run.accountStore.clear();
-    await run.accountStore.set("session", session); await run.accountStore.set("signin_key", key);
-  }
+it("keeps a prior admission as a restriction on refusal after sign-out", async () => {
+  const run = await accountPc({ open: async () => { throw new MuxProtocolError("auth_failed", ""); } });
+  const session = await run.accountStore.get("session"), key = await run.accountStore.get("signin_key");
+  await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
+  await run.accountStore.clear();
+  await run.accountStore.set("session", session); await run.accountStore.set("signin_key", key);
   await run.openPage();
   expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
   expect(run.navigations).toEqual([]);
-}, 5000);
-
-it("shows removed when an older tab records admission after the new page starts opening", async () => {
-  const waiting = Promise.withResolvers<void>(), refuse = Promise.withResolvers<void>();
-  const run = await accountPc({ open: async () => { waiting.resolve(); await refuse.promise; throw new MuxProtocolError("auth_failed", ""); } });
-  const opening = run.openPage();
-  await waiting.promise;
-  // The old tab records its completed session while the new tab is waiting for the PC's reply.
-  localStorage.setItem("ovis:seen-pcs:acct_1", JSON.stringify({ v: 1, account: "acct_1", pcs: { [run.endpoint]: { since: 1, last: 2, how: "paired" } } }));
-  refuse.resolve(); await opening;
-  expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
-  expect(run.navigations).toEqual([]);
-  localStorage.clear();
-  await run.openPage();
-  expect(run.current().state).toMatchObject({ kind: "failed", failure: "revoked" });
 }, 5000);
 
 it("records an admission for the account that opened the channel, not a later sign-in", async () => {
@@ -784,7 +772,7 @@ it("D5: Cancel during the wait ends it: no second try comes after the minute", a
   expect({ attempts, navigations: run.navigations }).toEqual({ attempts: [true], navigations: ["/"] });
 });
 
-it("Ask again on the line that says this device was removed asks that PC to let it join, at once: it does not open the PC by the account key again", async () => {
+it("a PC that removed this account device keeps Ask again on its page, Add back's reload included, and Ask again asks it to approve a join instead of trying the account key again", async () => {
   const attempts: boolean[] = [];
   const run = await accountPc({ open: async (_offer, options) => {
     attempts.push(options?.accountOpensAll === true);
@@ -794,13 +782,19 @@ it("Ask again on the line that says this device was removed asks that PC to let 
   await run.accountStore.set("admitted_pcs", { acct_1: [run.endpoint] });
   await run.openPage();
   expect(run.current().state).toEqual(expect.objectContaining({ kind: "failed", failure: "revoked" }));
-  await run.current().onAskAgain?.();
+  // Add back on the PC's Removed row loads its page again (PagePcs.addBack): the PC refuses the account key as before,
+  // and the page says so with the same way back, never a screen whose only way leads here again
+  await run.openPage();
+  await run.settled(() => attempts.length === 2 && run.current().state.kind === "failed");
+  expect(run.current().state).toEqual(expect.objectContaining({ kind: "failed", failure: "revoked" }));
+  (await onScreen(run.current(), "ask-again"))();
+  await run.settled(() => run.navigations.length > 0);
   // the PC's join, on its own page, asked at once as a launch asks it (#16): no second press
   expect(run.navigations).toEqual([expect.stringContaining(`/s/${run.serverId}/#offer=`)]);
   expect(shellRoute().join).toBe(run.serverId);
   run.land(run.navigations[0]!);
-  await run.settled(() => attempts.length === 2);
-  expect(attempts).toEqual([true, false]);
+  await run.settled(() => attempts.length === 3);
+  expect(attempts).toEqual([true, true, false]);
 });
 
 it("a new PC that ends an account session with auth_failed says the device was removed without trying to pair", async () => {

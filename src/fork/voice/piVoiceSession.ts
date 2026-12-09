@@ -222,7 +222,7 @@ function onFrame(frame: PiToPhoneFrame): void {
     // Acknowledgements must not override a newer local choice or touch the track.
     return;
   }
-  call?.media?.receive(frame);
+  void call?.media?.receive(frame);
   switch (frame.type) {
     case "activate":
       // A call started muted may never get a listening phase until the user unmutes.

@@ -1,8 +1,7 @@
 import type { ForkPaneFields } from "./fork/pane.ts";
 import type { HerdrKeys } from "./herdr-keys.ts";
 import type { ACCOUNT_OPENS_ALL_CAPABILITY, BlockReceipt, DeviceNotice, NoticeAnswer, NoticeReplay, NoticeSeen, SignInMethod } from "./account-devices-api.ts";
-import type { MachineEvent } from "./machines.ts";
-import type { BrowserInput } from "./browser-input.ts";
+import type { MachineAction, MachineEvent } from "./machines.ts";
 export type { PcLinks } from "./pc-links.ts";
 /**
  * Ovis's own HTTP/WebSocket contract, shared by the Bun server and the React client.
@@ -98,21 +97,15 @@ export type PaneContext = { used: number; window: number | null };
  * agent waits for (`permission`, `question`, `auth`), its message in its own words (never
  * translated), and how far it is, 0 to 100.
  */
-/** Display hint only: a confirmed terminal send has not yet received an hc report. */
-export interface SidebarWorkHint { fap_working?: true }
 /** The core's own status and the source machine's epoch time when it last changed. */
 export interface CoreStatusTime { state: AgentStatus; status_ms: number }
 
-export type HerdrPane = PaneInfo & SidebarWorkHint & ForkPaneFields & {
+export type HerdrPane = PaneInfo & ForkPaneFields & {
   core_status_time?: CoreStatusTime;
   /** Latest verified Copilot UI activity sample, for badges only. */
   copilot_processing?: boolean;
   background_tasks?: number; background_wait?: true; turn_failed?: true; plan?: PlanSummary; context?: PaneContext;
   parent_pane_id?: string;
-  /** Stop on this pane cancels a keeper session rather than interrupting a TUI. */
-  acp_child?: true;
-  /** A person stopped this ACP child: the agent that started it gets no new turn until a person hands it back (POST /api/pane/turn/release with these). */
-  acp_hold?: AcpHold;
   own_tab?: true;
   agent_kind?: string;
   agent_message?: string;
@@ -170,6 +163,9 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  * mutually exclusive with herdr_socket/start_new_herdr. choose_herdr offers found_ovis beside sessions.
  * Machine/SetupJob.runtime names the verified runtime (herdr or herdr-core); absent until known.
  * GET /api/machines -> MachineRoster { machines: Machine[] }; GET /api/machines/events -> MachineEvent SSE
+ *   `actions=` (MACHINE_ACTIONS_QUERY) names the actions the client words; an action it did not name, or every one past
+ *   0.5.15's when it names none, comes as `action_required: null`, the PC then read by its state and `error` alone. A POST
+ *   answering with one PC row (account open, address, relay, tailnet) takes the list as its body's `actions`.
  * GET /api/machines?verify_source_boot=:id -> MachineRoster with verified_source_boot { machine_id, boot_id }:
  *   the boot id of the server behind that PC, asked for during this request (the local one directly,
  *   a remote one by the manager's authenticated GET /api/health over its connection), never a cached
@@ -206,10 +202,10 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *                                          owner only: docs/account.md, "How a device joined") } (boot_id: this server
  *                                          lifetime's id, the supervisor's when managed; older servers sent null unmanaged)
  *  GET    /api/session                   -> { snapshot: SessionSnapshot }
- *  POST   /api/runtime                   -> 202 { accepted: true }; body { runtime: "herdr" | "herdr-core" | "alt-runtime" }, X-Herdr-Update: 1,
+ *  POST   /api/runtime                   -> 202 { accepted: true }; body { runtime: "herdr" | "herdr-core" }, X-Herdr-Update: 1,
  *         a driving owner only (not watch, not an open install's stranger): saves the choice (runtime-<port>.json) and has
  *         the launcher restart the server on it (server/herdr-core/runtime-choice.ts); 409 runtime_locked (the desktop app,
- *         OVIS_RUNTIME, no launcher, the OS), runtime_unavailable (this PC lacks it, or serves it already; alt-runtime until this Ovis can start it), runtime_switching
+ *         OVIS_RUNTIME, no launcher, the OS), runtime_unavailable (this PC lacks it, or serves it already), runtime_switching
  *  GET    /api/herdr-ui                  -> HerdrUiConfig (this server PC's herdr [ui] copy_on_select and
  *         [keys] prefix bindings, for local and remote panes alike), no-store
  *  GET    /api/access                    -> RemoteAccess (how a phone can reach this server: what
@@ -463,8 +459,8 @@ export type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Pair
  *         asked at once, 410 side_question_gone for a thread thrown away)
  *  POST   /api/pane/side-question/close { thread } -> { ok: true } (the card closed: its copy is thrown away)
  *  GET    /api/pane/model?pane_id=      -> PaneModelState (shared/pane-model.ts: the models and reasoning efforts
- *         the pane's agent offers and runs, read from it as data: an ACP child, a Codex on Ovis's own server, an
- *         OmO terminal; 404 no_model_control for any other pane)
+ *         the pane's agent offers and runs, read from it as data: a Codex on Ovis's own server, an OmO terminal;
+ *         404 no_model_control for any other pane)
  *  POST   /api/pane/model { pane_id, model } | { pane_id, effort } -> PaneModelChanged (one of the choices the
  *         GET listed, else 400 invalid_model_choice; what the agent reports after it; 409 model_change_failed when
  *         the agent refused it or did not answer)
@@ -976,9 +972,6 @@ export interface SideQuestionAnswer {
 }
 
 /** How far a pane's plan has got, for the sidebar: `current` names the step in progress. */
-/** The keeper's hold a person's Stop set on an ACP child, as the release route takes it back. */
-export interface AcpHold { child_id: string; generation: number }
-
 export interface PlanSummary {
   done: number;
   total: number;
@@ -1000,7 +993,7 @@ export interface ConversationResponse {
    * fallback and from older bridges. A 200 and a 304 also carry it as the `x-server-time` header.
    */
   server_time?: string;
-  source: "acp" | "dsh-transcript" | "kiro-transcript" | "copilot-transcript" | "grok-transcript" | "agy-transcript" | "muse-transcript" | "letta-transcript" | "kimi-transcript" | "claude-transcript" | "omp-transcript" | "omo-transcript" | "gjc-transcript" | "pi-transcript" | "cmd-transcript" | "codex-transcript" | "devin-transcript" | "opencode-transcript" | "hermes-transcript" | "scrollback";
+  source: "dsh-transcript" | "kiro-transcript" | "copilot-transcript" | "grok-transcript" | "agy-transcript" | "muse-transcript" | "letta-transcript" | "kimi-transcript" | "claude-transcript" | "omp-transcript" | "omo-transcript" | "gjc-transcript" | "pi-transcript" | "cmd-transcript" | "codex-transcript" | "devin-transcript" | "opencode-transcript" | "hermes-transcript" | "scrollback";
   turns: ConversationTurn[];
   metadata?: ConversationMetadata;
   /**
@@ -1361,8 +1354,6 @@ export type ClientRole = "interact" | "observe";
  * (`receipt_resume_id`) that sent it, for its exact id; it settles a saved copy and never sends input. */
 export interface PendingRemoval {
   id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed"; resumed?: true;
-  /** a message sent from the queue: the FAP turn it became and its receipt, as a message typed at once gets in `submit-result` */
-  turn_id?: string; receipt?: Record<string, unknown>;
 }
 
 /** A follow-up accepted by this bridge, scoped to the connection that submitted it. */
@@ -1388,8 +1379,9 @@ export type ClientMessage =
    * Subscribe to this connection server's authorized machine document; requires machine-events. `notify` (feature
    * "machine-events-notify"): each roster comes as its revision (machines-changed) for the client to read with GET
    * /api/machines, never whole; the other documents still come whole. An older server ignores it and sends the roster.
+   * `actions`: the PC actions this client words (MACHINE_ACTIONS, as a roster read's `actions=`); an older server ignores it.
    */
-  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean; notify?: boolean }
+  | { type: "machine-events"; enabled: boolean; compact_agents?: boolean; notify?: boolean; actions?: readonly MachineAction[] }
   /** keep_size: the grid is covered (the chat lens), so the attach leaves the shared pty's size as it is */
   | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; /** Output of this stream may come zstd-compressed (shared/terminal-zstd.ts); an older server ignores it. */ compress?: "zstd"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string }
   | { type: "detach"; pane_id: string }
@@ -1404,11 +1396,6 @@ export type ClientMessage =
    * (the pane closed, or its screen could not be read 10 times in a row); at most 32 per connection
    * (`too_many_prompt_watches`). GET /api/pane/prompt stays authoritative. */
   | { type: "prompt-watch"; pane_id: string; enabled: boolean }
-  /**
-   * FAP's events on this connection (servers listing "fap-events"): every session's facts, never text, as the agent tool's
-   * stream gives them (docs/harness-contract.md). `after` is the last `{epoch, seq}` seen, for what was missed since.
-   */
-  | { type: "fap-events"; enabled: boolean; after?: { epoch: string; seq: number } }
   /** a pane another web bridge holds (`attach_held`): take herdr's attach slot from it, here, now */
   | { type: "take-over"; pane_id: string }
   /** `stop`: the composer's Stop (text a lone ESC). The bridge sends it in the pane's turn, after typing
@@ -1508,14 +1495,6 @@ export type ClientMessage =
    * and drops a socket that stays silent: a half-open one still reads OPEN in the browser. A remote
    * PC's socket relays it unchanged, so the remote server's snapshot decides whether it is sent. */
   | { type: "ping"; id: number }
-  /** feature "browser-control": take an agent's tab of the browser this PC runs for its agents from its agent, or give
-   * it back; its agent's commands wait meanwhile. A tab not given back goes back after a minute without input, or when
-   * this connection ends. Every connection hears a `browser-control` when its holder changes; refused with an error
-   * `browser_busy` (someone else holds it), `browser_tab_gone`, or `browser_refused` (a connection that may not type,
-   * or one the open LAN or Portal let in) */
-  | { type: "browser-control"; tab: string; action: "take" | "give" }
-  /** feature "browser-control": the holder's input in the tab (shared/browser-input.ts); `browser_not_held` without the tab */
-  | { type: "browser-input"; tab: string; input: BrowserInput }
   /** device table T57 (feature "account-opens-all/1"): this row has seen the notices up to `seq`; it decides nothing */
   | NoticeSeen
   /** device table T51, T53 (feature "account-opens-all/1"): "It's me", or "Not me" with its signed blocks, for one notice */
@@ -1572,58 +1551,7 @@ export interface ClientConnectionTrace {
  * table P10, P15, T57). Only then may the server send `device-notice` and `device-notice-replay`, and only then does a
  * client send `notice-seen` and `notice-answer`.
  */
-/** Detached conversation interests share this budget on each socket. */
-export const DETACHED_CONVERSATION_WATCHES = 32;
-
-export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3" | "fap-events"
-  | ServerBrowserFeature
-  | "server-browser-off"
-  /** a person may take an agent's tab of that browser: `browser-control` and `browser-input` */
-  | "browser-control";
-
-/**
- * `server-browser`: the PC runs a browser of its own for its agents (server/browser-host/host.ts): Settings offers it as
- * the desktop app's built-in one. `server-browser-download`: it would, but has no Chrome or Edge, so Settings offers
- * its owner Chrome for Testing to download (POST /api/browser/chrome, server/browser-host/download.ts); once that is
- * in, the PC lists `server-browser` instead in a new `features` frame. `server-browser-off`, beside `server-browser`: its
- * setting is off, so it has no agents' tabs and a device asks it for none (no reads of /browser/*) until a new
- * `features` frame lists it no more.
- */
-export type ServerBrowserFeature = "server-browser" | "server-browser-download";
-
-/** how the download of Chrome for Testing goes (GET and POST /api/browser/chrome): idle again once it is in, or failed with why */
-export type ChromeDownloadState =
-  | { state: "idle" }
-  | { state: "downloading"; received: number; total: number }
-  | { state: "installing" }
-  | { state: "failed"; error: string };
-
-/** what a browser call did (`ovis_browser_<call>`), a tab call by its action (`tab_new`, `tab_select`, `tab_close`) */
-export type BrowserStepCall = "open" | "back" | "snapshot" | "click" | "hover" | "type" | "press" | "select" | "wait" | "screenshot" | "evaluate" | "tab_new" | "tab_select" | "tab_close";
-
-/**
- * One browser call an agent made that worked (server/agent-tools/browser-calls.ts), as the right panel tells it in a
- * line: `target`, the element's name in the agent's last outline of the page (a click's, a hover's, a field typed in or
- * chosen in) or a named key pressed (never a character, never the text typed); `title`, the page's title where it acted
- * (a page's own words, an address in it without its query); `address`, the page's address without its query and
- * fragment; `tab`, the browser's id of the tab it acted on (the target id the PC's own browser lists its tabs by), null
- * for a tab it closed. `at`: ms since the epoch.
- */
-export interface BrowserStep {
-  at: number;
-  call: BrowserStepCall;
-  target: string | null;
-  title: string;
-  address: string;
-  tab: string | null;
-}
-
-/** GET /api/browser/steps: each pane's latest browser steps, newest first, its pane's newest first; `agent` null for a shell's calls */
-export interface BrowserPaneSteps {
-  pane: string;
-  agent: string | null;
-  steps: BrowserStep[];
-}
+export type ServerFeature = typeof ACCOUNT_OPENS_ALL_CAPABILITY | "submit" | "pending-input" | "pending-hold" | "secret-input" | "input-ready" | "take-over" | "watch" | "conversation-watch" | "ping" | "terminal-insert" | "agent-only" | "machine-events" | "machine-events-notify" | "terminal-history" | "terminal-modes" | "input-receipt" | "conversation-search" | "conversation-watch-detached" | "prompt-watch" | "secret-prompts-2" | "secret-prompts-3";
 
 /** Where a connection's machine events go on once the PC ends them on its socket (machine-events-ended). */
 export type MachineEventsFallback = "sse" | "poll";
@@ -1677,9 +1605,7 @@ export type ServerMessage =
    * `sending_at`: on an ok for a message this request typed (an immediate send, or one with
    * `typed_now`), the PC's clock (ISO 8601) before it typed anything, as a queued row's `sending_at`:
    * the message's turn is written after it on that clock. An older server never sends it. */
-  | { type: "submit-result"; id: number; pane_id: string; ok: boolean; pending?: PendingMessage; replayed?: true; typed_now?: true; sending_at?: string; code?: string; message?: string; draft?: string; box?: string;
-    /** a message typed now into an agent's terminal: its FAP turn and receipt (docs/harness-contract.md), absent elsewhere */
-    turn_id?: string; receipt?: Record<string, unknown> }
+  | { type: "submit-result"; id: number; pane_id: string; ok: boolean; pending?: PendingMessage; replayed?: true; typed_now?: true; sending_at?: string; code?: string; message?: string; draft?: string; box?: string }
   | { type: "pending-result"; id: number; pane_id: string; pending_id: string; ok: boolean; code?: string; message?: string }
   /** ok once herdr accepted the inserted bytes (`pane.send_text` answered), never that the program
    * took or ran them; a refusal names why and nothing was typed, except `insert_failed`, whose bytes
@@ -1701,7 +1627,7 @@ export type ServerMessage =
   | { type: "secret-result"; id: number; pane_id: string; ok: boolean; code?: string }
   /** agent-status push for ANY pane, attached or not (server-side status collector) */
   | { type: "pane-status"; pane_id: string; agent_status: AgentStatus; finish_id?: number; finish_epoch?: string; /** a pane's running background tasks (OmO's, or a Claude Code pane's subagents and commands), when the frame is about them: it changes no status */ background_tasks?: number; /** every frame says it: absent, the pane does not wait on its turn's background work */ background_wait?: true; /** every frame says it: absent, the pane does not rest on a failed turn (HerdrPane.turn_failed) */ turn_failed?: true; /** a pane's plan, when the frame is about it (null: it keeps none now); it changes no status */ plan?: PlanSummary | null; /** a pane's context, when the frame is about it (null: none reported now); it changes no status */ context?: PaneContext | null; /** the hub's time of this status change (HerdrPane.changed_at), when the frame changes the status */ changed_at?: number }
-    & SidebarWorkHint & { core_status_time?: CoreStatusTime }
+    & { core_status_time?: CoreStatusTime }
   /** Native transcript invalidation for an interested attached pane; signature is opaque, not a REST ETag. Refetch the existing conversation endpoint. */
   | { type: "conversation-changed"; pane_id: string; signature: string }
   /** Ephemeral live text/thinking chunk pushed for a watched pane while an assistant turn streams
@@ -1711,8 +1637,6 @@ export type ServerMessage =
   /** the prompt on a watched pane's screen (`prompt-watch`) opened, closed or became another one: read GET /api/pane/prompt
    * again. The first comes with the watch's first read. `signature` is opaque, the same for the same prompt text */
   | { type: "prompt-changed"; pane_id: string; signature: string }
-  /** one line of the FAP events stream (`missed`, `event`, `heartbeat`, or a refusal), as its fap/1 envelope */
-  | { type: "fap"; line: Record<string, unknown> }
   /** a pane's process exited (pushed even when nobody is attached to it) */
   | { type: "pane-exited"; pane_id: string }
   /**
@@ -1750,18 +1674,9 @@ export type ServerMessage =
    * (device table T51, T60). Only `applied` and `already_applied` are done
    */
   | { type: "notice-answer-result"; id: string; receipts: readonly BlockReceipt[] }
-  /** feature "browser-control": who holds an agent's tab of this PC's own browser now, sent to every connection when it changes */
-  | { type: "browser-control"; tab: string; holder: "you" | "other" | null }
-  /** feature "browser-control": the tab's selected text, the answer to the holder's `copy` */
-  | { type: "browser-copied"; tab: string; text: string }
-  /** feature "browser-control": the tab's page opened a file chooser while this connection held it. The device picks
-   * files and sends them under `ticket` (server/browser-host/routes.ts), at most 200 MB in all */
-  | { type: "browser-file-chooser"; tab: string; ticket: string; multiple: boolean }
   /** `pane_id` names an affected pane; `operation` identifies the opening snapshot even when its fault code varies. */
   | { type: "error"; code: string; message: string; pane_id?: string; operation?: "session.snapshot" };
 
 export type { SessionHistoryAgent, SessionResumeSource, SessionHistoryRow, SessionResumeRequest, SessionResumeResponse, SessionHistoryResponse } from "./session-history.ts";
 
-/** herdr's default socket, under XDG_CONFIG_HOME when set, as herdr itself resolves it. */
-export const HERDR_SOCKET_PATH = `${process.env["XDG_CONFIG_HOME"] || `${process.env["HOME"] ?? ""}/.config`}/herdr/herdr.sock`;
 export const DEFAULT_PORT = 7317;
