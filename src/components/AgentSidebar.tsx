@@ -52,6 +52,7 @@ import { BackgroundBadge, compactWorktreeName, ContextBadge, displayPaneTitle, o
 import "./AgentSidebar.css";
 
 interface AgentRowBodyProps {
+  officePane?: { paneId: string; machineId: string };
   mark: string | null;
   markKind: string | null;
   title: string;
@@ -103,11 +104,11 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
 }
 
 /** The picture, words and state of an agent row; the fork's Hidden agents draw theirs with it. */
-export function AgentRowBody({ mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, held = false, role, forkFolded = 0, forkSpeaks }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
+export function AgentRowBody({ mark, markKind, officePane, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, held = false, role, forkFolded = 0, forkSpeaks }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
   const t = useT();
   const showProgress = progress !== undefined && (status === "working" || status === "blocked");
   return <>
-    <span className="sidebar-mark" aria-hidden="true"><ForkRolePicture role={role}>{mark === null ? <Terminal /> : <AgentFace agent={mark} size={18} status={status} />}</ForkRolePicture></span>
+    <span className="sidebar-mark" aria-hidden="true"><ForkRolePicture role={role}>{mark === null ? <Terminal /> : <AgentFace agent={mark} size={18} status={status} {...officePane} />}</ForkRolePicture></span>
     <span className="agent-copy">
       {markKind && <span className="visually-hidden">{markKind}: </span>}
       <span className="agent-main">
@@ -787,7 +788,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
         }}>
         {missingContext && <span className="visually-hidden">{missingContext} · </span>}
         {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-        <AgentRowBody mark={mark} markKind={markKind} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted?.includes(paneMuteKey(machine.id, pane.pane_id)) === true} locked={locked.has(pinKey)} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} held={online && pane.acp_hold !== undefined} role={pane.agent_role} forkFolded={forkFace ? forkHelpers.filter((helper) => foldedHelpers.has(helper)).length : 0} forkSpeaks={pinKey} />
+        <AgentRowBody mark={mark} markKind={markKind} officePane={{ paneId: pane.pane_id, machineId: machine.id }} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted?.includes(paneMuteKey(machine.id, pane.pane_id)) === true} locked={locked.has(pinKey)} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} held={online && pane.acp_hold !== undefined} role={pane.agent_role} forkFolded={forkFace ? forkHelpers.filter((helper) => foldedHelpers.has(helper)).length : 0} forkSpeaks={pinKey} />
       </button>
       <div className="agent-actions">
         <button type="button" className="sidebar-row-action row-menu-toggle" aria-label={t("More for {title}", { title })} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={menuOpen} onClick={(event) => toggleMenu(event.currentTarget)}>

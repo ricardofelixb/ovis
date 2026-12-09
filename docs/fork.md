@@ -269,6 +269,12 @@ agent face (inbox, sidebar, droplet) is its desk's harness pet with its laptop o
 there, resting too (each loop off screen or on a hidden page holds still), as Pixel HQ's rows draw `duckMood` (`PetFace.tsx`, `AgentFace`, drawn through `AgentAvatar.tsx`); tabs and the inbox's chat header keep upstream's
 harness marks, and push alerts keep their harness icons (pets there would need server work). Helper bots
 are left out: Ovis does not know a pane's shell jobs. Credit: THIRD_PARTY_NOTICES.md "Pixel HQ office".
+**Pi pets follow the model** is an opt-in under Settings → Fork → Agents. Pi keeps its sheep unless the
+current provider has a pet: OpenAI and Codex get the bot, Anthropic and Claude Bridge the crab,
+and Gemini and the Antigravity bridge the arch. `src/fork/office/piPets.tsx` shares the species across
+copies of a pane's pet. It uses the PC's existing detached conversation watch to reread Pi's provider on
+a model change, without attaching or opening the terminal. It stays within the socket's watch budget and
+does not watch when the setting or the office is off. Non-Pi agents keep their own species.
 While Speak replies reads an agent's reply, its pet shows a pixel speech bubble over its head and
 its desk label says Speaking. A speaking desk, and a speaking sub-agent's seat, paint above their
 neighbors so they don't hide the bubble. `useSpeaking` in `src/fork/voice/speech.ts` checks for active

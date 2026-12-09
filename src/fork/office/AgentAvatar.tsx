@@ -8,6 +8,7 @@ export interface AgentAvatarProps {
   size?: number;
   /** the running agent's pane: without it the agent's mark is drawn */
   paneId?: string | null;
+  machineId?: string;
   status?: KnownStatus;
 }
 
@@ -16,6 +17,6 @@ export interface AgentAvatarProps {
  * mark (the agent picker, the settings, the usage meters) stays an AgentMark: it names a harness, not
  * a running agent.
  */
-export function AgentAvatar({ agent, size = 16, paneId, status }: AgentAvatarProps) {
-  return paneId == null ? <AgentMark agent={agent} size={size} /> : <AgentFace agent={agent} size={size} status={status} />;
+export function AgentAvatar({ agent, size = 16, paneId, machineId, status }: AgentAvatarProps) {
+  return paneId == null ? <AgentMark agent={agent} size={size} /> : <AgentFace agent={agent} size={size} status={status} paneId={paneId} machineId={machineId} />;
 }

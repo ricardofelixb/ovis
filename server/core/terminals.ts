@@ -1,5 +1,5 @@
 import { checkedHerdrSocket, type HerdrFailureView } from "../herdr/client.ts";
-import type { ClientMessage, ServerMessage } from "../../shared/protocol.ts";
+import { DETACHED_CONVERSATION_WATCHES, type ClientMessage, type ServerMessage } from "../../shared/protocol.ts";
 import { RECEIPT_RESUME_ID } from "../../shared/receipt-resume.ts";
 import { ConversationMonitor } from "../conversation-monitor.ts";
 import { CoreAttachSession } from "../herdr-core/attach-session.ts";
@@ -11,7 +11,6 @@ import { backlog, broadcastMessage, type Client, connectionOf, send } from "./co
 import { ATTACH_HELD_MESSAGE, ATTACH_READ_RACE_RE, ATTACH_RETRY_MAX_MS, ATTACH_RETRY_MS, createSpawnAttachment, type MirrorAttachment, type PaneAttachment, type PtyAttachment } from "./terminal-process.ts";
 import { WindowsControl } from "../windows-control.ts";
 
-const DETACHED_CONVERSATION_WATCHES = 32;
 
 const REPAINT_COALESCE_MS = 50;
 const REPAINT_MIN_INTERVAL_MS = 1000;

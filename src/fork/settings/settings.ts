@@ -42,6 +42,7 @@ export interface ForkSettings {
   agentsView: AgentsView;
   officeThisWorkspace: boolean;
   officeFullHeight: boolean;
+  piPetsFollowModel: boolean;
 }
 
 export const FORK_DEFAULTS: ForkSettings = {
@@ -52,7 +53,7 @@ export const FORK_DEFAULTS: ForkSettings = {
   piLiveVoice: false, replyAnimation: "paragraph",
   computerView: false, pullRequests: false, navigation: "upstream", readAloud: false, speakingAgents: [],
   speakEveryone: false, mutedAgents: [],
-  muteSubAgents: true, notes: false, agentsView: "default", officeThisWorkspace: false, officeFullHeight: false,
+  muteSubAgents: true, notes: false, agentsView: "default", officeThisWorkspace: false, officeFullHeight: false, piPetsFollowModel: false,
 };
 
 export const FORK_SCOPE = {
@@ -105,15 +106,19 @@ export function migrateForkSettings(raw: unknown): unknown {
 
 /** Kept apart from the main record: an older upstream tab must not erase fork choices on save. */
 const STORAGE_KEY = "ovis:fork-settings";
+export const PI_PETS_STORAGE_KEY = "ovis:pi-pets-follow-model";
 export function loadForkSettings(fallback: ForkSettings): ForkSettings {
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
-    return typeof raw === "object" && raw !== null ? sanitizeForkSettings({ ...fallback, ...withNavigation(raw as Record<string, unknown>) }) : fallback;
+    const settings = typeof raw === "object" && raw !== null ? sanitizeForkSettings({ ...fallback, ...withNavigation(raw as Record<string, unknown>) }) : fallback;
+    return { ...settings, piPetsFollowModel: window.localStorage.getItem(PI_PETS_STORAGE_KEY) === "true" };
   } catch { return fallback; }
 }
 
 export function saveForkSettings(settings: ForkSettings): void {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitizeForkSettings({ ...settings })));
+  // An older fork tab still rewrites the whole fork record. The choice lives in a separate key.
+  const { piPetsFollowModel: _piPetsFollowModel, ...record } = sanitizeForkSettings({ ...settings });
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(record));
 }
 
 /** Attributes own all fork CSS; switching a feature off removes its styling immediately. */
