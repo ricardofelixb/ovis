@@ -17,7 +17,7 @@
  *    needs them too, then builds the client (`bun run build`) unless `--no-build` is set;
  * 2. updates the Ovis of every PC this server reaches over SSH (`~/.local/share/ovis/app`, install.sh's checkout)
  *    to the same commit and restarts it, since this Ovis refuses a PC whose Ovis is older, and those PCs only
- *    update themselves to a release tag. Each PC's source bundle identity (server/bundle-version.ts, what this
+ *    update themselves to a release tag. Each PC's source bundle identity (apps/host/fork/platform/bundle-version.ts, what this
  *    server compares) is computed after its build and must equal this checkout's, or that PC is reported as not
  *    updated: the same commit can differ by files on disk, so a matching commit alone proves nothing. The PC
  *    list comes from the server still running, before anything restarts. This comes before the VPS restart:
@@ -41,7 +41,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
-import { sourceBundleVersion } from "../server/bundle-version.ts";
+import { sourceBundleVersion } from "../apps/host/fork/platform/bundle-version.ts";
 import { machinesOf, onMainSteps, pullMainSteps, rollOut, settingOf, withSetting } from "./deploy-helpers.ts";
 
 const repo = join(import.meta.dir, "..");
@@ -131,7 +131,7 @@ const { pcs, stale, waiting } = await rollOut({
       installCommand.join(" "),
       "bun run build",
       // same function the servers compare; fail before restarting a PC this server would refuse anyway
-      `id=$(bun -e 'import { sourceBundleVersion } from "./server/bundle-version.ts"; console.log(sourceBundleVersion(process.cwd()))') && { test "$id" = ${identity} || { echo "deploy-vps: its bundle identity is $id, not ${identity}" >&2; exit 1; }; }`,
+      `id=$(bun -e 'import { sourceBundleVersion } from "./apps/host/fork/platform/bundle-version.ts"; console.log(sourceBundleVersion(process.cwd()))') && { test "$id" = ${identity} || { echo "deploy-vps: its bundle identity is $id, not ${identity}" >&2; exit 1; }; }`,
       "if systemctl --user cat ovis.service >/dev/null 2>&1; then systemctl --user restart ovis.service; elif launchctl print gui/$(id -u)/sh.ovis.server >/dev/null 2>&1; then HERDR_PLUGIN_STATE_DIR=$HOME/.local/state/ovis HERDR_PLUGIN_CONFIG_DIR=$HOME/.config/ovis bun scripts/plugin.ts stop && launchctl kickstart -k gui/$(id -u)/sh.ovis.server; else echo 'deploy-vps: no ovis.service or sh.ovis.server there' >&2; exit 1; fi",
       `port=$(sed -n 's/^PORT=//p' "$HOME/.config/ovis/env" 2>/dev/null | tail -1); for i in $(seq 90); do curl -s -m 2 "http://127.0.0.1:\${port:-7317}/api/updates" | grep -q '"current_revision":"${head}"' && exit 0; sleep 1; done; echo 'deploy-vps: its server does not run the new commit after 90s' >&2; exit 1`,
     ];

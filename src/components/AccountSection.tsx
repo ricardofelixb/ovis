@@ -7,7 +7,7 @@
 import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Check } from "lucide-react";
 
-import type { AccountLimits } from "../../shared/protocol.ts";
+import type { AccountLimits } from "../../packages/protocol/protocol.ts";
 import { PcNameForm } from "./PcNameForm.tsx";
 import { AddPcWaitOver, PcNameTaken, addInOnePress, closeAddWindow, keepAddPcWaiting, listedInAccount, listThisPc, onAddPcWaiting, pagePc, pcAnswers, readAddPcWaiting, reopenAddWindow, thisPcInNoAccount, thisPcMembership, type AddPcWaiting, type OnePress, type ListedPc } from "../lib/account/addThisPc.ts";
 import { deleteAccount, holdingSessionStore, installSignInAgain } from "../lib/account/deleteAccount.ts";
@@ -737,7 +737,7 @@ export function AddThisPc({ relayAbove = true, gateNote = true, relayOn, service
    * that may not start says why and nothing is listed; a start that does not answer within `ADDING_MS` gives
    * the button back. Turning the relay on closes a device gate still open, which would shut out a browser in
    * only because nothing is paired yet (auth via "open"). The PC refuses such a browser its account
-   * (server/dispatch.ts, owner_only), so this button is never offered to one; should how this browser is in
+   * (apps/host/routes/dispatch.ts, owner_only), so this button is never offered to one; should how this browser is in
    * have changed since, it pairs itself first, as the setup guide's relay button does (SetupGuide), and the relay
    * is not started when that, or reading how this browser is in, fails.
    */

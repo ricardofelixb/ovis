@@ -1,4 +1,4 @@
-import type { InteractivePrompt, PromptAnswer } from "../../shared/protocol.ts";
+import type { InteractivePrompt, PromptAnswer } from "../../packages/protocol/protocol.ts";
 import { CASE_FOLDING_DATA } from "./caseFolding.generated.ts";
 import { CONFUSABLES_DATA } from "./confusables.generated.ts";
 import { t } from "./i18n.ts";
@@ -94,7 +94,7 @@ export function answerFromText(prompt: InteractivePrompt, text: string): TypedAn
       if (ambiguous.length > 1) return null;
       const shown = only((index) => optionName(prompt, prompt.options[index]!).words, exact);
       if (shown !== undefined) return shown;
-      // gjc's recommended row as its terminal draws it, with the ` (Recommended)` the card shows as a tag (server/gjc-ask.ts)
+      // gjc's recommended row as its terminal draws it, with the ` (Recommended)` the card shows as a tag (apps/host/panes/gjc-ask.ts)
       return only(terminalName, exact);
     }
     const own = only((index) => prompt.options[index]!.label);

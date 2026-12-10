@@ -3,8 +3,8 @@ import { act, createElement, Fragment, type ComponentProps } from "react";
 import { openPage, type Page } from "../lib/page.fixture.ts";
 
 import * as i18n from "../lib/i18n.ts";
-import { paneStorageId } from "../../shared/machines.ts";
-import type { ConversationResponse } from "../../shared/protocol.ts";
+import { paneStorageId } from "../../packages/protocol/machines.ts";
+import type { ConversationResponse } from "../../packages/protocol/protocol.ts";
 import { readChatPosition } from "../lib/chatScrollMemory.ts";
 import { forgetWaitingSends, rememberWaitingSend, waitingKey } from "../lib/sentWaiting.ts";
 import type { ConversationDeltaFrame } from "../lib/conversationStream.ts";
@@ -273,6 +273,30 @@ test("a downward scrollbar track click stops where the browser scrolled after po
 
   expect(scroller.scrollTop).toBe(1342);
   expect(jumps()).toHaveLength(0);
+});
+
+test("releasing an upward thumb drag preserves the place through layout before its scroll event", async () => {
+  scroller.scrollTop = scroller.scrollHeight;
+  await mountVirtualChat("thumb-release-before-scroll");
+  await act(async () => { resize(box(), scroller.clientHeight); scroll(); });
+  expect(scroller.scrollTop).toBe(1242);
+
+  await act(async () => {
+    pointer("pointerdown", 600);
+    scroller.scrollTop -= 200;
+    pointer("pointerup", 400);
+    // The browser has moved the thumb, but has not delivered its scroll. Layout comes first: a narrower view rewraps,
+    // which keeps a reader still following at the end, as the Working line's layout did in the browser.
+    scroller.clientWidth -= 1;
+    scroller.scrollHeight += 28;
+    resize(box(), scroller.clientHeight);
+  });
+  expect(scroller.scrollTop).toBe(1042);
+
+  // the scroll the drag made, delivered late, leaves the place where the release read it
+  await act(async () => { scroll(); });
+  expect(scroller.scrollTop).toBe(1042);
+  expect(jumps()).toHaveLength(1);
 });
 
 test("a one-pixel browser trim does not stop following during selection", async () => {

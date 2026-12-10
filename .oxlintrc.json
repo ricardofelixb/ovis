@@ -13,17 +13,12 @@
   "rules": {
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
-    "typescript/await-thenable": "error"
+    "typescript/await-thenable": "error",
+    "typescript/switch-exhaustiveness-check": "error"
   },
   "ignorePatterns": [
     "**/node_modules/**",
     "**/dist/**",
-    "shared/vendor/**",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/*.fixture.ts",
-    "**/*.fake.ts",
-    "**/*test-helpers.ts",
-    "**/testing/**"
+    "packages/crypto/vendor/**"
   ]
 }

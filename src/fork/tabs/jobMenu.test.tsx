@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { Terminal } from "lucide-react";
-import type { HerdrPane } from "../../../shared/protocol.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { forkJobCount, forkJobItems } from "./jobMenu.tsx";
 
 const pane = (id: string, fields: Partial<HerdrPane> = {}) => ({ pane_id: id, tab_id: "job", ...fields }) as HerdrPane;

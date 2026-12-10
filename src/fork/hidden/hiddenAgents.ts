@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { onlyHidden, withoutHidden } from "../../../shared/fork/pane.ts";
-import type { Machine } from "../../../shared/machines.ts";
-import type { SessionSnapshot } from "../../../shared/protocol.ts";
+import { onlyHidden, withoutHidden } from "../../../packages/protocol/fork/pane.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
+import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 
 /**
  * Hidden terminals (`ovis.view=hidden` → `ovis_hidden`, shared/fork/core-terminals.ts; they alert like any agent) reach the browser in every snapshot, in a workspace of

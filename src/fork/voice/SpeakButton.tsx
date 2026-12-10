@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { LoaderCircle, Pause, Play, Square, Volume2, VolumeX } from "lucide-react";
-import type { ConversationTurn } from "../../../shared/protocol.ts";
+import type { ConversationTurn } from "../../../packages/protocol/protocol.ts";
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
 import { replyToSpeak } from "./speakReplies.tsx";

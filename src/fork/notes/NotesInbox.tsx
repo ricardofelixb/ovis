@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ChevronRight, Plus, Search, Trash2, X } from "lucide-react";
 
-import { noteTitle, type Note, type NoteFile } from "../../../shared/fork/notes.ts";
+import { noteTitle, type Note, type NoteFile } from "../../../packages/protocol/fork/notes.ts";
 import { ConfirmDialog } from "../../components/ConfirmDialog.tsx";
 import { ApiError } from "../../lib/api.ts";
 import { useT } from "../../lib/i18n.ts";

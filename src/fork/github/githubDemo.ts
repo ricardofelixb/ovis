@@ -1,5 +1,5 @@
-import type { GithubFilePatch, GithubPull, GithubPullDetail, GithubPulls } from "../../../shared/github.ts";
-import type { WorkspaceInfo } from "../../../shared/protocol.ts";
+import type { GithubFilePatch, GithubPull, GithubPullDetail, GithubPulls } from "../../../packages/protocol/github.ts";
+import type { WorkspaceInfo } from "../../../packages/protocol/protocol.ts";
 
 type DemoPull = Pick<GithubPull, "number" | "title" | "branch" | "checks" | "review"> & Partial<Pick<GithubPull, "draft" | "author">>;
 

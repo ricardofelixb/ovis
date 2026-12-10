@@ -1,6 +1,6 @@
-import type { AgentStatus } from "../../shared/protocol.ts";
+import type { AgentStatus } from "../../packages/protocol/protocol.ts";
+import { alertBodyIn, ENDED_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertKind } from "../../packages/protocol/notify-policy.ts";
 import { forkAlert, forkNotificationState, refreshForkNotificationState, requestForkNotificationPermission } from "../fork/notifications.ts";
-import { alertBodyIn, ENDED_NOTIFICATION_BODY, paneNotificationTag, pcNotificationTag, statusNotificationBody, TERMINALS_LOST_NOTIFICATION_BODY, type AlertKind } from "../../shared/notify-policy.ts";
 import { currentLanguage } from "./i18n.ts";
 import { callNative, hasNativePlugin, nativeAlerts, PUSH_PLUGIN } from "./nativeApp.ts";
 
@@ -15,7 +15,7 @@ import { callNative, hasNativePlugin, nativeAlerts, PUSH_PLUGIN } from "./native
  * through its push plugin (lib/nativeApp.ts), and the app shows the server's pushes itself.
  */
 
-export { alertPcAllowed, alertStatus, alertsAllow, paneAlertsMuted, shouldNotifyStatus } from "../../shared/notify-policy.ts";
+export { alertPcAllowed, alertStatus, alertsAllow, paneAlertsMuted, shouldNotifyStatus } from "../../packages/protocol/notify-policy.ts";
 
 export type NotificationState = "unsupported" | "default" | "granted" | "denied";
 

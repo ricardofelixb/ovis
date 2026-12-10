@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act } from "react";
 
-import type { Machine } from "../../../shared/machines.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
 import machinesFixture from "../../../site/demo/fixtures/machines.json";
 import { AgentSidebar } from "../../components/AgentSidebar.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";

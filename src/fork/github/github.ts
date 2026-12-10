@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 
-import type { GithubPull, GithubPulls } from "../../../shared/github.ts";
+import type { GithubPull, GithubPulls } from "../../../packages/protocol/github.ts";
 
 /** Chips count unique URLs, not memberships: a PR may be in more than one group. */
 export function githubGroups(listing: GithubPulls, selected: string) {

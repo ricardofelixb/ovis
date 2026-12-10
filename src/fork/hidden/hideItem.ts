@@ -1,6 +1,6 @@
 import { Eye, EyeOff } from "lucide-react";
-import { FORK_PANE_VIEW_PATH } from "../../../shared/fork/pane.ts";
-import type { HerdrPane } from "../../../shared/protocol.ts";
+import { FORK_PANE_VIEW_PATH } from "../../../packages/protocol/fork/pane.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { RowMenuItem } from "../../components/RowMenu.tsx";
 import { sendJson } from "../../lib/api.ts";
 import type { Translate } from "../../lib/i18n.ts";

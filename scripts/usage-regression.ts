@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright-core";
-import { AGENT_CATALOG, catalogRow } from "../shared/agent-catalog.ts";
-import type { UsageReport } from "../shared/protocol.ts";
+import { AGENT_CATALOG, catalogRow } from "../packages/protocol/agent-catalog.ts";
+import type { UsageReport } from "../packages/protocol/protocol.ts";
 import { openSettingsPage } from "./settings-page.ts";
 
 async function openUsageDrawer(page: Page): Promise<void> {
@@ -683,8 +683,8 @@ if (import.meta.main) {
   const { tmpdir } = await import("node:os");
   const { chromium } = await import("playwright-core");
   const { chromePath } = await import("./chrome-path.ts");
-  const { createServer } = await import("../server/index.ts");
-  const { systemUsageContext, UsageService } = await import("../server/usage.ts");
+  const { createServer } = await import("../apps/host/index.ts");
+  const { systemUsageContext, UsageService } = await import("../apps/host/services/usage/usage.ts");
   const root = mkdtempSync(join(tmpdir(), "herdr-usage-meters-"));
   let server: ReturnType<typeof createServer> | undefined;
   let browser: Browser | undefined;
@@ -698,7 +698,7 @@ if (import.meta.main) {
     await checkUsageSignInAgain(browser, `http://127.0.0.1:${server.port}`);
   } finally {
     await browser?.close();
-    server?.stop();
+    await server?.stop();
     rmSync(root, { recursive: true, force: true });
   }
 }

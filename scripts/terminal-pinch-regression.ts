@@ -4,11 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { createServer } from "../server/index.ts";
+import { createServer } from "../apps/host/index.ts";
 import { FLING_STOPPED_MS } from "../src/lib/touchFling.ts";
 import { TOUCH_WHEEL_REPORTS_PER_FRAME } from "../src/lib/touchWheelPacer.ts";
-import { workspaceCreate, workspaceClose } from "../server/herdr/client.ts";
-import { UsageService } from "../server/usage.ts";
+import { workspaceCreate, workspaceClose } from "../apps/host/herdr/client.ts";
+import { UsageService } from "../apps/host/services/usage/usage.ts";
 import { chromePath } from "./chrome-path.ts";
 import { shownRows } from "./shown-rows.ts";
 import { openSettingsPage } from "./settings-page.ts";
@@ -304,7 +304,7 @@ if (import.meta.main) {
     browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
     await checkTerminalPinch(browser, `http://127.0.0.1:${server.port}`, made.root_pane.pane_id);
   } finally {
-    await browser?.close(); server.stop();
+    await browser?.close(); await server.stop();
     if (workspace) await workspaceClose(workspace);
     rmSync(root, { recursive: true, force: true });
   }

@@ -7,7 +7,7 @@
  * replies keep their audio, so resuming or reading one again makes nothing twice.
  */
 import { useSyncExternalStore } from "react";
-import { SPEECH_MAX_CHARS, type SpeechVoice } from "../../../shared/speech.ts";
+import { SPEECH_MAX_CHARS, type SpeechVoice } from "../../../packages/protocol/speech.ts";
 
 /** The words a listener should hear: code blocks, tables, images and addresses go, link text and prose stay. */
 export function speechText(markdown: string): string {

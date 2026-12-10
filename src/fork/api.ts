@@ -1,8 +1,8 @@
-import type { ConversationResponse, PullRequestListing } from "../../shared/protocol.ts";
-import type { PiVoiceStatus } from "../../shared/pi-voice.ts";
-import { machinePath } from "../../shared/machines.ts";
+import type { ConversationResponse, PullRequestListing } from "../../packages/protocol/protocol.ts";
+import type { PiVoiceStatus } from "../../packages/protocol/pi-voice.ts";
+import { machinePath } from "../../packages/protocol/machines.ts";
 import { apiFetch } from "../lib/api-request-id.ts";
-import { errorFrom, getJson, sendJson } from "../lib/api.ts";
+import { errorFrom, getJson, sendJson } from "../lib/api-http.ts";
 import { observeWaitingClock, waitingKey } from "../lib/sentWaiting.ts";
 
 /** A held newest page asks only for changed turns; a fresh read omits the 304 validator. */

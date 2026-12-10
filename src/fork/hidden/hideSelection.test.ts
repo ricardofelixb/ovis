@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { createElement, useRef } from "react";
-import { HIDDEN_WORKSPACE_ID } from "../../../shared/fork/pane.ts";
-import type { Machine } from "../../../shared/machines.ts";
+import { HIDDEN_WORKSPACE_ID } from "../../../packages/protocol/fork/pane.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
 import * as api from "../../lib/api.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { useSelectTarget } from "../../lib/useSelection.ts";

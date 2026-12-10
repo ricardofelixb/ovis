@@ -6,17 +6,17 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { taggedVersion } from "./shared/update.ts";
+import { taggedVersion } from "./packages/protocol/update.ts";
 
 
 let revision: string | null = null;
 try { revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
 // whether the tree differs from that commit, an untracked (not ignored) file included: it can go into the build, so such a
-// build is not that revision (server/app-revision.ts trusts no dirty one)
+// build is not that revision (apps/host/services/updates/app-revision.ts trusts no dirty one)
 let dirty = true;
 try { dirty = execFileSync("git", ["status", "--porcelain", "--untracked-files=normal"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim() !== ""; } catch { /* non-Git build: unverified */ }
 // a beta tag's version, where package.json still names the release before it; build.json carries it to the server
-// (server/build-version.ts), so the page, Settings, /api/health and `ovis --version` say the same
+// (apps/host/platform/build-version.ts), so the page, Settings, /api/health and `ovis --version` say the same
 let tags: string[] = [];
 try { tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).split("\n"); } catch { /* non-Git build: package.json's */ }
 const version = taggedVersion(tags) ?? (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
@@ -61,7 +61,4 @@ export default defineConfig(async ({ mode }) => ({
     // module shared with a lazy surface (SettingsControls) otherwise lands in a common chunk whose stylesheet the page
     // links before index-*.css, and styles.css then wins every tie it lost before
     rolldownOptions: { output: { codeSplitting: { groups: [{ name: "index", tags: ["$initial" as const] }] } } } },
-  resolve: { alias: [
-    { find: "@shared", replacement: new URL("./shared", import.meta.url).pathname },
-  ] },
 }));

@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 
-import type { Machine } from "../../shared/machines.ts";
+import type { Machine } from "../../packages/protocol/machines.ts";
 import { openPage } from "../lib/page.fixture.ts";
 import { useForkWindowTitle } from "./useForkApp.tsx";
 

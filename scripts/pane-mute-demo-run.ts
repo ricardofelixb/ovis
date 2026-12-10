@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, devices, type Browser, type BrowserContext, type Page } from "playwright-core";
 import panes from "../site/demo/fixtures/panes.json";
-import type { Machine } from "../shared/machines.ts";
-import { paneStorageId } from "../shared/machines.ts";
-import { preferencesConflict, type SharedPreferences } from "../shared/preferences.ts";
-import type { ServerMessage } from "../shared/protocol.ts";
-import { handlePreferencesRequest, PreferenceStore } from "../server/preferences.ts";
+import type { Machine } from "../packages/protocol/machines.ts";
+import { paneStorageId } from "../packages/protocol/machines.ts";
+import { preferencesConflict, type SharedPreferences } from "../packages/protocol/preferences.ts";
+import type { ServerMessage } from "../packages/protocol/protocol.ts";
+import { handlePreferencesRequest, PreferenceStore } from "../apps/host/services/preferences.ts";
 import { appContext } from "./app-context.ts";
 import { buildDemoApp } from "./demo-build.ts";
 import { chromePath } from "./chrome-path.ts";
@@ -590,7 +590,7 @@ export async function runPaneMute(): Promise<void> { try {
       }
       for (const check of checks) console.log(`PASS ${check}`);
     } finally { await browser.close(); }
-  } finally { server.stop(true); }
+  } finally { await server.stop(true); }
 } finally {
   rmSync(app, { recursive: true, force: true });
   rmSync(stateRoot, { recursive: true, force: true });

@@ -11,8 +11,8 @@ import { shownRow, shownRows } from "./shown-rows.ts";
 assert.equal(process.platform, "win32", "this regression requires native Windows");
 assert.notEqual(process.env["HERDR_TEST_LIVE"], "1", "this regression requires an isolated test session");
 await import("./test-herdr.ts");
-const { createServer } = await import("../server/index.ts");
-const { workspaceCreate, workspaceClose, paneSendText, paneSendKeys, paneRead, paneScrollInfo, paneScroll } = await import("../server/herdr/client.ts");
+const { createServer } = await import("../apps/host/index.ts");
+const { workspaceCreate, workspaceClose, paneSendText, paneSendKeys, paneRead, paneScrollInfo, paneScroll } = await import("../apps/host/herdr/client.ts");
 const root = mkdtempSync(join(tmpdir(), "herdr-windows-terminal-"));
 let workspace: string | undefined;
 let server: ReturnType<typeof createServer> | undefined;
@@ -210,7 +210,7 @@ try {
   console.error(error);
   throw error;
 } finally {
-  server?.stop();
+  await server?.stop();
   if (workspace) await workspaceClose(workspace);
   // the closed pane's PowerShell holds its folder (EBUSY) until it has exited
   await waitUntil(async () => {

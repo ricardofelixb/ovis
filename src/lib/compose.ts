@@ -8,15 +8,15 @@
  *   line, and the trailing CR runs the last one.
  */
 
-import { withoutTrailingBreaks } from "../../shared/launch-rules.ts";
-import type { AgentStatus, CommandForm, ConversationTurn, SlashCommand } from "../../shared/protocol.ts";
-import { skillSyntax } from "../../shared/skill-syntax.ts";
+import { withoutTrailingBreaks } from "../../packages/protocol/launch-rules.ts";
+import type { AgentStatus, ConversationTurn, SlashCommand } from "../../packages/protocol/protocol.ts";
+import { skillSyntax } from "../../packages/protocol/skill-syntax.ts";
 import { knownStatus, STATUS_WORD } from "./status.ts";
 import { t, type Vars } from "./i18n.ts";
 import type { ActiveTrigger } from "./mentions.ts";
 import { bracketTextForPaste, withoutPasteMarkers } from "./terminalInput/clipboard.ts";
-import { AGENT_INPUT_DRAFT_MESSAGE, CLAUDE_FOLDED_DRAFT_MESSAGE, GROK_QUEUED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedAhead, NO_AGENT_MESSAGE, submitNotTyped } from "../../shared/submit-outcome.ts";
-export { submitNotTyped } from "../../shared/submit-outcome.ts";
+import { AGENT_INPUT_DRAFT_MESSAGE, CLAUDE_FOLDED_DRAFT_MESSAGE, GROK_QUEUED_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, grokQueuedAhead, NO_AGENT_MESSAGE, submitNotTyped } from "../../packages/protocol/submit-outcome.ts";
+export { submitNotTyped } from "../../packages/protocol/submit-outcome.ts";
 
 /** This cap keeps one composer message inside a single WS frame. */
 export const MAX_COMPOSER_CHARS = 20_000;
@@ -117,7 +117,7 @@ export function openCodeRefusalNote(code: string, message: string, tt: (text: st
 }
 
 /**
- * The note for a Send now a working Grok kept in its queue (server/core/grok-queue.ts sendGrokQueuedNow), on the row it
+ * The note for a Send now a working Grok kept in its queue (apps/host/core/grok-queue.ts sendGrokQueuedNow), on the row it
  * leaves uncertain: the message is in Grok's queue, not "not sent", and the row offers no Send now that would queue it
  * twice.
  */
@@ -139,7 +139,7 @@ export function submitNote(code: string, message: string, agent?: string | null)
   if (code === "held_input") return t("Not sent: send or discard the held input first.");
   if (code === "input_draft" && agent === "hermes") return t("Not sent: Hermes' input in the terminal is not empty. Send or clear it there, then send this message.");
   if (code === "input_draft" && message === CLAUDE_FOLDED_DRAFT_MESSAGE) return t("Not sent: Claude Code's input box in the terminal holds a paste or image it folded, whose lines are not shown here, so it cannot be sent over. Send or clear it there, then send this message.");
-  // any other agent's box, refused only over text typed there (server/core/composer.ts freeAgentInput); its message
+  // any other agent's box, refused only over text typed there (apps/host/core/composer.ts freeAgentInput); its message
   // names it also where the pane is labelled Claude Code (an OmO with its Claude SDK child)
   if (code === "input_draft" && (message === AGENT_INPUT_DRAFT_MESSAGE || (agent != null && agent !== "claude"))) return t("Not sent: the agent's input box in the terminal holds text typed there. Send or clear it there, then send this message.");
   if (code === "input_draft") return t("Not sent: Claude Code's input box in the terminal is not empty. Send or clear it there, then send this message.");
@@ -162,7 +162,7 @@ export function submitNote(code: string, message: string, agent?: string | null)
   return t("Not sent: {message}", { message });
 }
 
-export { imageMention } from "../../shared/attachments.ts";
+export { imageMention } from "../../packages/protocol/attachments.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 /** `index`, or the start of the character it falls inside: an emoji's two halves, or a letter and its accent, stay together */
@@ -337,7 +337,7 @@ export function commandListed(command: SlashCommand): boolean {
 }
 
 function paletteCommandListed(command: SlashCommand): boolean {
-  return commandListed(command) && (!command.chatPaletteHidden || terminalCommand(command)
+  return commandListed(command) && (!command.chatPaletteHidden
     || (command.forms ?? []).some((form) => form.match === "bare" && form.interaction === "dialog" && form.dialog !== undefined));
 }
 
@@ -352,45 +352,6 @@ export function namesHiddenCommand(commands: readonly SlashCommand[], query: str
   return word !== "" && (namesPaletteHidden(commands, word, prefix) || commands.some((command) => !commandListed(command)
     && (prefix === undefined || (command.trigger ?? "/") === prefix)
     && command.name.toLowerCase().startsWith(word)));
-}
-
-/**
- * A command the agent runs in the terminal, which the chat can start but cannot finish: the
- * catalog says so (`visibility: "terminal"`, or a bare form whose interaction is the terminal,
- * as pi's and omp's `/tree` browser or Claude's `/config` screen).
- */
-export function terminalCommand(command: SlashCommand): boolean {
-  if (!commandListed(command)) return false;
-  return command.visibility === "terminal" || (command.forms ?? []).some((form) => form.match === "bare" && form.interaction === "terminal");
-}
-
-/**
- * A stray argument to a command that takes none is still that
- * command typed (`/tree w13:p2` opens the tree), so the bare form answers for it too.
- */
-function typedForm(command: SlashCommand, argument: string): CommandForm | undefined {
-  const forms = command.forms ?? [];
-  const bare = forms.find((form) => form.match === "bare");
-  if (argument === "") return bare;
-  const sub = argument.split(/\s+/u)[0]!.toLocaleLowerCase();
-  return forms.find((form) => typeof form.match === "object" && form.match.sub.toLocaleLowerCase() === sub)
-    ?? forms.find((form) => form.match === "other")
-    ?? bare;
-}
-
-/**
- * The form it was typed in decides where the catalog tells forms apart: `/model` may open a dialog
- * while `/model sonnet` needs nothing, and only `/resume list` may need the terminal.
- */
-export function typedTerminalCommand(commands: readonly SlashCommand[], text: string): SlashCommand | null {
-  const match = /^([/$])([^\s/$]\S*)(?:\s+([\s\S]*))?$/u.exec(text.trim());
-  if (match === null) return null;
-  const [, trigger, word, argument = ""] = match;
-  const name = word!.toLocaleLowerCase();
-  const command = commands.find((row) => commandListed(row) && (row.trigger ?? "/") === trigger && row.name.toLocaleLowerCase() === name);
-  if (command === undefined) return null;
-  if (command.visibility === "terminal") return command;
-  return typedForm(command, argument.trim())?.interaction === "terminal" ? command : null;
 }
 
 /** The pane's `@` skills (OpenCode v2 attachments), listed in the `@` menu beside the files; none for other panes. */
@@ -437,7 +398,7 @@ export function composerPrimaryAction(state: { sending: boolean; working: boolea
 
 /**
  * `cardWaits`: the PC's server also shows a pane blocked while it reads a card its agent did not report (herdr-core,
- * server/card-waits.ts). That agent may still be working, and nothing the page gets tells such a wait from the
+ * apps/host/panes/card-waits.ts). That agent may still be working, and nothing the page gets tells such a wait from the
  * agent's own blocked: a message for it waits as one for a working agent does. An agent that reports blocked
  * itself takes no message either way: the server refuses it at once or queued alike.
  */
@@ -541,11 +502,10 @@ export function briefDescription(description: string): string {
   return /[.\u3002]$/.test(brief) && brief[brief.length - 2] !== "." ? brief.slice(0, -1) : brief;
 }
 
-export const COMMAND_GROUPS = ["builtin", "user", "project", "skill-user", "skill-project", "skill", "skill-bundled", "skill-plugin", "plugin", "terminal"] as const;
+export const COMMAND_GROUPS = ["builtin", "user", "project", "skill-user", "skill-project", "skill", "skill-bundled", "skill-plugin", "plugin"] as const;
 export type CommandGroup = (typeof COMMAND_GROUPS)[number];
 
 export function commandGroup(command: SlashCommand): CommandGroup {
-  if (terminalCommand(command)) return "terminal";
   if (command.source === "skill" && command.origin !== undefined) return `skill-${command.origin}`;
   return command.source;
 }

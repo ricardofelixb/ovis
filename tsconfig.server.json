@@ -1,0 +1,25 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022"
+    ],
+    "types": [
+      "bun"
+    ]
+  },
+  "references": [
+    {
+      "path": "./packages/crypto/vendor/paseo-e2ee"
+    }
+  ],
+  "include": [
+    "apps/host"
+  ],
+  "exclude": [
+    "apps/host/**/*.test.ts",
+    "apps/host/**/*.fixture.ts",
+    "apps/host/**/*.fake.ts",
+    "apps/host/**/*test-helpers.ts"
+  ]
+}

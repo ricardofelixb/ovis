@@ -1,11 +1,11 @@
 import { act } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Volume2, VolumeX } from "lucide-react";
-import { paneStorageId, type Machine } from "../../../shared/machines.ts";
+import { paneStorageId, type Machine } from "../../../packages/protocol/machines.ts";
 import type { Translate } from "../../lib/i18n.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider, useSettings, type Settings } from "../../lib/settings.ts";
-import type { ConversationPart } from "../../../shared/protocol.ts";
+import type { ConversationPart } from "../../../packages/protocol/protocol.ts";
 import { forkSpeakRepliesItem, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
 import { stopSpeech } from "./speech.ts";
 import { fakeBuffer, silentWav } from "./speech.fixture.ts";
@@ -282,16 +282,16 @@ describe("agents that speak their replies", () => {
 
   it("drops a reply waiting behind a slow transcript when Read aloud goes off, even if back on before its turn", async () => {
     await lineUp(["s2", "u2", "v2"], async (statuses) => {
-      await act(() => change!({ readAloud: false })); await show(statuses);
-      await act(() => change!({ readAloud: true })); await show(statuses);
+      await act(async () => change!({ readAloud: false })); await show(statuses);
+      await act(async () => change!({ readAloud: true })); await show(statuses);
       return statuses;
     });
   });
 
   it("drops a reply waiting behind a slow transcript when its agent is muted, even if unmuted before its turn", async () => {
     await lineUp(["s3", "u3", "v3"], async (statuses) => {
-      await act(() => change!({ mutedAgents: ["pc:u3"] })); await show(statuses);
-      await act(() => change!({ mutedAgents: [] })); await show(statuses);
+      await act(async () => change!({ mutedAgents: ["pc:u3"] })); await show(statuses);
+      await act(async () => change!({ mutedAgents: [] })); await show(statuses);
       return statuses;
     });
   });

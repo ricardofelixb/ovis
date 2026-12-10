@@ -6,7 +6,7 @@
  * see THIRD_PARTY_NOTICES.md. The constants and the closed-form spring are the same, so the orb
  * moves as it does there; the modes are the ones Pi's call phases need.
  */
-import type { PiVoicePhase } from "../../shared/pi-voice.ts";
+import type { PiVoicePhase } from "../../packages/protocol/pi-voice.ts";
 
 export const ORB_MAX_SCALE = 1.15;
 
@@ -75,7 +75,8 @@ export function orbModeFor(phase: PiVoicePhase | "ended"): OrbMotionMode {
     case "parked": return "parked";
     case "error": return "error";
     case "ended": return "ended";
-    default: return "connecting";
+    case "connecting":
+    case "standby": return "connecting";
   }
 }
 
@@ -128,7 +129,8 @@ export function advanceOrbMotion(driver: OrbMotionDriver, inputLevel: number, ou
       targetOpacity = 0.82 + breath * 0.04;
       targetFlow = 0.8;
       break;
-    default:
+    case "ended":
+    case "error":
       targetScale = 0.97;
       targetOpacity = 0.64;
       targetFlow = 0.35;

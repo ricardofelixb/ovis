@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { HIDDEN_WORKSPACE_ID } from "../shared/fork/pane.ts";
-import { type Machine } from "../shared/machines.ts";
+import { HIDDEN_WORKSPACE_ID } from "../packages/protocol/fork/pane.ts";
+import { type Machine } from "../packages/protocol/machines.ts";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 await withDemoBrowser({ tempPrefix: "ovis-fork-hidden-" }, async ({ baseUrl, newContext, evidence }) => {

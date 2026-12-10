@@ -260,7 +260,7 @@ function brokenLinks(file: string, text: string): string[] {
 }
 
 /** Source files whose comments and links cite the docs; tests and fixtures hold made-up paths as data. */
-const CODE = OWN.filter((file) => /^(?:server|src|shared|scripts|app)\//.test(file)
+const CODE = OWN.filter((file) => /^(?:server|src|packages\/(?:protocol|crypto|mux|ghostty-wasm|hc)|scripts|app)\//.test(file)
   && /\.(?:ts|tsx|js|mjs|swift|java|kt|rs|sh|ps1|cs|css|html|xml)$/.test(file)
   && !/\.test\.|(?:^|\/)(?:fixtures|tests?|androidTest)\/|Tests\//.test(file));
 
@@ -268,7 +268,7 @@ const OWN_ADDRESS = /^https:\/\/github\.com\/(?:ovis-sh\/ovis|devswha\/(?:ovis|h
 
 /**
  * The doc a citation names: one of this repository's GitHub addresses, a path from the repository's root, or a doc beside
- * the file (a bare `README.md` in telemetry/ is telemetry/README.md, else the root's).
+ * the file (a bare `README.md` in apps/telemetry/ is apps/telemetry/README.md, else the root's).
  */
 function citedDoc(file: string, path: string): string | null {
   if (path.startsWith("https:")) return OWN_FILES.has(path.replace(OWN_ADDRESS, "")) ? path.replace(OWN_ADDRESS, "") : null;
@@ -356,14 +356,14 @@ describe("links in the docs", () => {
     expect(brokenCitations("src/x.ts", "const help = \"https://github.com/ovis-sh/ovis/blob/main/docs/guide.md#no-such-section\";").length).toBe(1);
     expect(brokenCitations("src/x.ts", "// docs/no-such-doc.md#x").length).toBe(1);
     expect(brokenCitations("src/x.ts", "// https://github.com/someone/else/blob/main/README.md#their-own").length).toBe(0);
-    expect(brokenCitations("telemetry/x.ts", "// INSTALL.md#binary-or-source, and the README beside it: README.md#deploy").length).toBe(0);
-    expect(brokenCitations("telemetry/x.ts", "// README.md#no-such-part").length).toBe(1);
+    expect(brokenCitations("apps/telemetry/x.ts", "// INSTALL.md#binary-or-source, and the README beside it: README.md#deploy").length).toBe(0);
+    expect(brokenCitations("apps/telemetry/x.ts", "// README.md#no-such-part").length).toBe(1);
   });
 });
 
 // c. No doc links a line of this repository's code ---------------------------------------------------------------------
 
-/** Links to lines of this repository's files: `…/blob/<ref>/server/x.ts#L10-L20`, or a relative `../server/x.ts#L10`. */
+/** Links to lines of this repository's files: `…/blob/<ref>/server/x.ts#L10-L20`, or a relative `../apps/host/x.ts#L10`. */
 function lineLinks(file: string, text: string): string[] {
   const body = file.endsWith(".md") ? prose(text) : text;
   const addresses = [...body.matchAll(/https:\/\/github\.com\/(?:ovis-sh\/ovis|devswha\/(?:ovis|herdr-web-ui))\/blob\/[^\s)"'#]+#L\d+[^\s)"']*/g)]
@@ -383,9 +383,9 @@ describe("links to lines of code", () => {
 
   it("knows a line link from a link to a file or a section", () => {
     const found = (text: string) => lineLinks("docs/x.md", text).length;
-    expect(found("[guard](../server/dispatch.ts#L223-L243)")).toBe(1);
+    expect(found("[guard](../apps/host/routes/dispatch.ts#L223-L243)")).toBe(1);
     expect(found("see https://github.com/ovis-sh/ovis/blob/main/server/dispatch.ts#L223")).toBe(1);
-    expect(found("[dispatch](../server/dispatch.ts) and [the guide](guide.md#quick-start)")).toBe(0);
+    expect(found("[dispatch](../apps/host/routes/dispatch.ts) and [the guide](guide.md#quick-start)")).toBe(0);
     expect(found("[upstream](https://github.com/xtermjs/xterm.js/blob/master/src/x.ts#L10)")).toBe(0);
   });
 });

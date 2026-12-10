@@ -10,7 +10,7 @@ checks off and no account where it could run without one.
 - `<agent>/<name>.frames.jsonl`: herdr observe frames (`terminal.frame`) decoded to text, one per
   line as `{cols, rows, data}`. Each frame is one synchronized-update block, as the attach stream
   draws it.
-- `<agent>/draft-*`: an agent's own input box for the chat send's draft check (`shared/input-row.ts`
+- `<agent>/draft-*`: an agent's own input box for the chat send's draft check (`packages/protocol/input-row.ts`
   `typedDraft`): `draft-empty` at rest, `draft-typed` with `leftover draft` typed, `draft-slash` with
   `/mo` typed and the command list open, and for some agents `draft-lines` or `draft-multiline`.
   `kilo/draft-session-*` are Kilo's box under its first answer. `pi/powerline-*-200.ansi` keep only
@@ -25,15 +25,15 @@ the account's own sessions, usage, MCP servers or status are not recorded.
 Readers:
 - The command screens and frames: `src/lib/inputRow.test.ts`, for the terminal peek's automatic
   return (`src/lib/inputRow.ts`, `src/lib/terminalPeek.ts`).
-- The `draft-*` screens: `src/lib/inputRow.test.ts` and `server/core/agent-input-send.test.ts`.
+- The `draft-*` screens: `src/lib/inputRow.test.ts` and `apps/host/core/agent-input-send.test.ts`.
   omp 18.14 draws its status line without the frame omp 18.8.7 drew, so the peek's omp recognizer
   reads `omp/draft-*` as `gone`; only the draft check reads them.
 
 ## `codex-0.167.0/`: Codex's own screens, as the bridge reads them
 
 For the rule that no chat message is typed into one of Codex's own screens
-(`server/dialogs/codex.ts` `codexOwnScreenOpen`), read by `server/dialogs/codex-own-screen.test.ts`,
-`server/core/codex-own-screen-send.test.ts` and, for the Ultra composer, `src/lib/inputRow.test.ts`.
+(`apps/host/dialogs/codex.ts` `codexOwnScreenOpen`), read by `apps/host/dialogs/codex-own-screen.test.ts`,
+`apps/host/core/codex-own-screen-send.test.ts` and, for the Ultra composer, `src/lib/inputRow.test.ts`.
 Codex 0.167.0 ran with a scratch `CODEX_HOME` and a loopback stand-in for its provider, with no
 `[tui]` setting.
 
@@ -51,8 +51,8 @@ Codex 0.167.0 ran with a scratch `CODEX_HOME` and a loopback stand-in for its pr
 
 ## `grok-1.0.77/`: Grok's prompt queue, as the chat's Send now reads it
 
-For the chat's Send now to a working Grok (`server/core/grok-queue.ts`), read by
-`server/core/grok-queue.test.ts`. Grok 1.0.77 ran with a scratch `GROK_HOME` whose one model was a
+For the chat's Send now to a working Grok (`apps/host/core/grok-queue.ts`), read by
+`apps/host/core/grok-queue.test.ts`. Grok 1.0.77 ran with a scratch `GROK_HOME` whose one model was a
 loopback stand-in. Every screen is `pane.read` with `source: "detection"`, `format: "text"`,
 trailing spaces cut.
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { PiVoicePhase } from "../../../shared/pi-voice.ts";
+import type { PiVoicePhase } from "../../../packages/protocol/pi-voice.ts";
 import { advanceOrbMotion, createOrbMotionDriver, orbModeFor, orbVolumeLevel } from "../../lib/orbMotion.ts";
 import { ORB_FRAGMENT_SHADER, ORB_FROST_COLORS, ORB_VERTEX_SHADER } from "../../lib/orbShader.ts";
 

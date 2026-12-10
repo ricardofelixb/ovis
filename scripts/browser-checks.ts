@@ -17,7 +17,8 @@ const DEFAULT_LIMIT = 12;
 const MAX_TOKEN_DOC_FREQ = 8;
 const MAX_CALLER_FAN_IN = 6;
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
-const INDEXED_SOURCE = /^(?:src|server|shared|site\/demo)\/.*\.(?:[cm]?[jt]sx?|css)$/;
+const HOST_ROOTS = ["apps/host", "server", "packages/hc"];
+const INDEXED_SOURCE = /\.(?:[cm]?[jt]sx?|css)$/;
 const TEST_SOURCE = /\.(?:test|contract\.test)\.[cm]?[jt]sx?$/;
 /** CI's own script filters, which would narrow or empty the set this tool picked, and a reused check directory, whose herdr sessions the runner stops. */
 const CI_SELECTION = ["BROWSER_SHARD", "BROWSER_EXCLUDE", "BROWSER_LIVE_ONLY", "CHECK_DIR"];
@@ -49,41 +50,43 @@ export interface BrowserSurface {
   readonly scripts: RegExp;
 }
 
+// A server file matches by its name, at server/'s top or in the folders apps/host/layers.ts moves files to: a move never
+// renames a file, so it keeps its surfaces. machines also keeps the files that left herdr-core/ for their layer.
 export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "terminal",
     summary: "Attached and mirrored panes, libghostty rendering, selection, scrollback, fonts, pinch and mobile key bar",
-    sources: /^(?:src\/components\/(?:Terminal|Mirror|KeyBar)|src\/lib\/(?:terminal|ghostty|keyBar|mirror|xterm)|server\/(?:pty\/|mirror\.ts|core\/terminal))/,
+    sources: /^(?:src\/components\/(?:Terminal|Mirror|KeyBar)|src\/lib\/(?:terminal|ghostty|keyBar|mirror|xterm)|server\/(?:pty\/|core\/terminal|(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?mirror\.ts))/,
     scripts: /^scripts\/(?:ui-terminal|ui-ime|terminal-|mirror-|core-history-|core-kept-grid-|key-bar-|sticky-modifiers-|codex-drag-|pane-input-focus-|pane-paging-|application-paging-|replay-clipboard-)/,
   },
   {
     id: "chat",
     summary: "Agent conversation lens, streaming turns, working state, quotes, reply comments, math, search and session history",
-    sources: /^(?:src\/components\/(?:Chat|Conversation|Turn|Reply|Markdown|Math|SessionHistory|SkillActivity|Background)|src\/lib\/(?:chat|conversation|markdown|mermaid|documentTheme|sessionHistory|i18n\/chat)|server\/(?:conversation|transcript|agy|claude|codex|copilot|grok|omp|omo|session-history)|shared\/session-history)/,
+    sources: /^(?:src\/components\/(?:Chat|Conversation|Turn|Reply|Markdown|Math|SessionHistory|SkillActivity|Background)|src\/lib\/(?:chat|conversation|markdown|mermaid|documentTheme|sessionHistory|i18n\/chat)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:conversation|transcript|agy|claude|codex|copilot|grok|omp|omo|session-history)[^/]*$|packages\/protocol\/session-history)/,
     scripts: /^scripts\/(?:chat-|[a-z]+-chat-browser|[a-z-]+-image-browser-qa|gjc-status-|agy-chat-|copilot-chat-|conversation-search-|reply-comments-|math-browser-|session-history-|omo-plan-|plan-chip-|background-agent-|command-outcome-|todo-snapshots-)/,
   },
   {
     id: "composer",
     summary: "Message composer, drafts, attachments, dictation, slash skills and Send / Stop controls",
-    sources: /^(?:src\/components\/(?:Composer|Voice|Attachment|Skill)|src\/lib\/(?:composer|draft|voice|i18n\/(?:composer|settings-composer))|server\/core\/composer|shared\/voice)/,
+    sources: /^(?:src\/components\/(?:Composer|Voice|Attachment|Skill)|src\/lib\/(?:composer|draft|voice|i18n\/(?:composer|settings-composer))|server\/core\/composer|packages\/protocol\/voice)/,
     scripts: /^scripts\/(?:composer-|restored-draft-|agent-skill-menu-|new-session-skills-)/,
   },
   {
     id: "pending",
     summary: "Queued and held messages, Send now steering, pending leases and unconfirmed input across disconnects",
-    sources: /^(?:src\/components\/Held|server\/(?:pending-input\.ts|input-guard\.ts|codex-steering\.ts|core\/(?:pending|input|status)\.ts))/,
+    sources: /^(?:src\/components\/Held|server\/(?:core\/(?:pending|input|status)\.ts|(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:pending-input|input-guard|codex-steering)\.ts))/,
     scripts: /^scripts\/(?:pending-|held-rows-|unconfirmed-input-)/,
   },
   {
     id: "prompts",
     summary: "Interactive approval cards, question sheets, secret input and prompt answers",
-    sources: /^(?:src\/components\/(?:Prompt|Approval|Question)|src\/lib\/prompt|server\/prompt)/,
+    sources: /^(?:src\/components\/(?:Prompt|Approval|Question)|src\/lib\/prompt|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?prompt[^/]*$)/,
     scripts: /^scripts\/(?:prompt-|opencode-prompt-|pi-questionnaire-|omo-question-|files-prompt-)/,
   },
   {
     id: "files",
     summary: "Files dialog and docked panel, Markdown/source/media viewer, in-app text editor and local web panel",
-    sources: /^(?:src\/components\/(?:Files|FileViewer|DirectoryBrowser|TextFile|HighlightedCode|MarkdownOutline)|src\/lib\/(?:file|saveImage|sourcePreview|textPreview|highlight|i18n\/files)|server\/(?:fs|files)|shared\/files)/,
+    sources: /^(?:src\/components\/(?:Files|FileViewer|DirectoryBrowser|TextFile|HighlightedCode|MarkdownOutline)|src\/lib\/(?:file|saveImage|sourcePreview|textPreview|highlight|i18n\/files)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:fs|files)[^/]*$|packages\/protocol\/files)/,
     scripts: /^scripts\/(?:files-|file-viewer-|file-preview-|markdown-outline-|file-text-size-|text-file-edit-|docked-file-link-|web-panel-|palette-local-page-|artifacts-browser-|virtual-source-)/,
   },
   {
@@ -113,25 +116,25 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "relay",
     summary: "E2EE relay pairing, hosted shell, offline reasons, client version floor and relayed media",
-    sources: /^(?:relay\/|src\/components\/Relay|src\/lib\/(?:relay|i18n\/relay)|server\/relay\/|shared\/relay)/,
+    sources: /^(?:apps\/relay\/|src\/components\/Relay|src\/lib\/(?:relay|i18n\/relay)|server\/relay\/|packages\/(?:protocol|mux|crypto)\/relay)/,
     scripts: /^scripts\/(?:relay-|offline-typing-relay-|ui-access-|add-pc-more-relay-)/,
   },
   {
     id: "account",
     summary: "Account sign-in, signed PC/device list, join approvals and device security",
-    sources: /^(?:src\/components\/(?:Account|AccessGate|Device)|src\/lib\/(?:account|i18n\/devices)|server\/(?:account\/|auth\.ts|devices\.ts|access\.ts)|shared\/account)/,
+    sources: /^(?:src\/components\/(?:Account|AccessGate|Device)|src\/lib\/(?:account|i18n\/devices)|server\/(?:account\/|(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:auth|devices|access)\.ts)|packages\/(?:protocol|mux|crypto)\/account)/,
     scripts: /^scripts\/(?:account-|relay-account-|my-pcs-|device-security-|security-summary-|lan-exposure-notice-|ui-access-)/,
   },
   {
     id: "machines",
     summary: "Local and SSH remote PCs, machine event transport, workspaces and worktrees",
-    sources: /^(?:src\/components\/(?:AddPc|Machine|NewWorkspace|Worktree)|src\/lib\/(?:machines|i18n\/(?:machines|workspace))|server\/(?:machines|workspace-routes|herdr\/|herdr-core\/)|shared\/machines)/,
+    sources: /^(?:src\/components\/(?:AddPc|Machine|NewWorkspace|Worktree)|src\/lib\/(?:machines|i18n\/(?:machines|workspace))|server\/(?:herdr\/|herdr-core\/|(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:machines|workspace-routes|machine-entry\.ts|machine-files|resume-report)[^/]*$)|packages\/protocol\/machines|packages\/hc\/)/,
     scripts: /^scripts\/(?:machine-|my-pcs-|recent-folders-|phone-worktree-|newtab-typeahead-|folder-filter-|herdr-restart-|herdr-profiles-)/,
   },
   {
     id: "alerts",
     summary: "Web Push notifications, Discord/Telegram alert webhooks, sound alerts and droplet notices",
-    sources: /^(?:push-relay\/|src\/components\/(?:Alert|Push|Droplet)|src\/lib\/(?:push|alerts)|server\/(?:push|alerts))/,
+    sources: /^(?:apps\/push-relay\/|src\/components\/(?:Alert|Push|Droplet)|src\/lib\/(?:push|alerts)|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:push|alerts)[^/]*$)/,
     scripts: /^scripts\/(?:push-health-|alert-|droplet-|notification-startup-)/,
   },
   {
@@ -143,7 +146,7 @@ export const BROWSER_SURFACES: readonly BrowserSurface[] = [
   {
     id: "updates",
     summary: "Release update notices, PWA install hints, service worker and usage quotas",
-    sources: /^(?:src\/components\/(?:Update|Install|Usage)|src\/(?:pwa\.ts|sw\.ts)|src\/lib\/(?:i18n\/(?:updates|usage))|server\/(?:supervisor|updater|usage)|shared\/(?:update|usage))/,
+    sources: /^(?:src\/components\/(?:Update|Install|Usage)|src\/(?:pwa\.ts|sw\.ts)|src\/lib\/(?:i18n\/(?:updates|usage))|server\/(?:(?:platform|herdr-host|terminal|agents|panes|services|routes)\/(?:[\w-]+\/)*)?(?:supervisor|updater|usage)[^/]*$|packages\/protocol\/(?:update|usage))/,
     scripts: /^scripts\/(?:update-notice-|pwa-update-|install-state-|revision-bound-update-|install-hint-|usage-)/,
   },
   {
@@ -290,7 +293,7 @@ function buildIndex(root: string): RepoIndex {
     return list;
   };
 
-  const sources = ["src", "server", "shared", "site/demo"]
+  const sources = ["src", ...HOST_ROOTS, "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "site/demo"]
     .flatMap((dir) => walkFiles(root, dir))
     .filter((file) => INDEXED_SOURCE.test(file) && !TEST_SOURCE.test(file));
 
@@ -440,15 +443,17 @@ export function findBrowserChecks(targets: readonly string[], options: { root?: 
 
   const matchedSurfaces = new Set<string>(requestedSurfaces);
   for (const path of effectivePaths) {
+    // The rules describe a host-relative feature; indexing and import resolution use the real path.
+    const featurePath = path.replace(/^apps\/host\//, "server/");
     for (const surface of BROWSER_SURFACES) {
-      if (surface.sources.test(path) || surface.scripts.test(path)) matchedSurfaces.add(surface.id);
+      if (surface.sources.test(featurePath) || surface.scripts.test(path)) matchedSurfaces.add(surface.id);
     }
   }
 
   // A change strictly inside server/ cannot reach demo-only browser scripts (ci-browser-parallel.ts).
   const serverOnly = requestedSurfaces.size === 0
     && effectivePaths.size > 0
-    && [...effectivePaths].every((path) => path.startsWith("server/"));
+    && [...effectivePaths].every((path) => HOST_ROOTS.some((dir) => path.startsWith(`${dir}/`)));
 
   // Collect rare tokens for the changed files, plus 1-hop importer/CSS companions in src/.
   const targetTokenWeights = new Map<string, number>();

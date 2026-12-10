@@ -8,7 +8,7 @@
  * No React here: the page's boot script (lib/themeBoot.ts) draws the last one told before the
  * first paint.
  */
-import { omarchyTheme, type OmarchyTheme } from "../../../shared/omarchy-theme.ts";
+import { omarchyTheme, type OmarchyTheme } from "../../../packages/protocol/omarchy-theme.ts";
 import { DEFAULT_THEME, type DrawnTheme, type TerminalColors } from "../../lib/themes.ts";
 
 const rgb = (color: string): number[] => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));

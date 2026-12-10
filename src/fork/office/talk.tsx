@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { errorNote } from "../../components/VoiceInput.tsx";
-import { paneStorageId } from "../../../shared/machines.ts";
+import { paneStorageId } from "../../../packages/protocol/machines.ts";
 import { composerMessage, submitNote } from "../../lib/compose.ts";
 import { draftIsEmpty, restoreDraft } from "../../lib/draft.ts";
 import { useT } from "../../lib/i18n.ts";

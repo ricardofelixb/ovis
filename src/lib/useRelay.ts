@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PairingCode, RelayStatus } from "../../shared/protocol.ts";
+import type { PairingCode, RelayStatus } from "../../packages/protocol/protocol.ts";
 import { ApiError, fetchRelay, requestRelay, requestRelayDirect } from "./api.ts";
 import { shellMode } from "./shellMode.ts";
 import { usePageVisible } from "./visibility.ts";
@@ -29,7 +29,7 @@ export function announcePairingCode(code: AnnouncedCode): void {
 }
 
 /**
- * The relay tab's QR codes in this browser's other windows share the PC's one pending code (server/devices.ts
+ * The relay tab's QR codes in this browser's other windows share the PC's one pending code (apps/host/services/access/devices.ts
  * `pairingForNoAccount`): one that ends it says so on this channel, with the code as the message, and one still
  * showing that code asks for a new one (RelayPairing `qrOnly`).
  */

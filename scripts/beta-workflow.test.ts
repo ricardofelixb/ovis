@@ -3,8 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildRevision, buildVersion } from "../server/app-revision.ts";
-import { taggedVersion } from "../shared/update.ts";
+import { buildRevision, buildVersion } from "../apps/host/services/updates/app-revision.ts";
+import { taggedVersion } from "../packages/protocol/update.ts";
 import { parseWorkflow, root, runScript, scriptProblems, stepList, type Job, type Step, type Workflow } from "./shell-workflow-rules.ts";
 
 const loadBeta = (): Workflow => parseWorkflow(join(root, ".github/workflows/beta.yml"));
@@ -146,7 +146,7 @@ test("the staged beta stamp gate accepts only a clean build.json with the beta v
   });
 });
 
-test("checking out the beta tag stamps the beta version cleanly for vite and server/app-revision while keeping package.json at the base release", async () => {
+test("checking out the beta tag stamps the beta version cleanly for vite and apps/host/app-revision while keeping package.json at the base release", async () => {
   await withDir(async (dir) => {
     const origin = join(dir, "origin");
     const bySha = join(dir, "by-sha");

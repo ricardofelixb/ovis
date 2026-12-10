@@ -4,12 +4,11 @@ import { ArrowLeft, Check, ChevronDown, CircleAlert, CircleCheck, CircleDot, Cir
 import { Markdown } from "../../components/Markdown.tsx";
 import { Segmented } from "../../components/SettingsControls.tsx";
 
-import type { GithubCheck, GithubPull, GithubPullDetail } from "../../../shared/github.ts";
-import type { WorktreeOpened } from "../../../shared/protocol.ts";
+import type { GithubCheck, GithubPull, GithubPullDetail } from "../../../packages/protocol/github.ts";
+import type { WorktreeOpened } from "../../../packages/protocol/protocol.ts";
 import { ApiError, createWorktree, fetchPullRequestBranch, getJson, listWorktrees, openWorktree } from "../../lib/api.ts";
 import { ExternalLink } from "../../lib/externalLink.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";
-import { closeGithubPull, openGithubSibling, refreshGithubListing } from "./GithubInbox.tsx";
 import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
 import { ago, GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
 import { GithubCloneDialog } from "./GithubClone.tsx";
@@ -79,7 +78,7 @@ function ChecksBox({ checks }: { checks: GithubCheck[] }) {
 }
 
 /** The stack it is part of, top first as GitHub draws it, down to the branch they all land on; another one opens here. */
-function StackBox({ detail }: { detail: GithubPullDetail }) {
+function StackBox({ detail, openSibling }: { detail: GithubPullDetail; openSibling: PullPageActions["openSibling"] }) {
   const t = useT();
   if (!detail.stack) return null;
   return <section className="fork-github-stack" aria-label={t("Stack")}>
@@ -87,7 +86,7 @@ function StackBox({ detail }: { detail: GithubPullDetail }) {
       const state = stateOf(entry, t);
       const inner = <><state.icon className={`is-${state.tone}`} aria-label={state.label} /><span className="fork-github-pull-dim">#{entry.number}</span><span className="fork-github-stack-title" dir="auto">{entry.title}</span></>;
       return <li key={entry.number}>{entry.number === detail.number ? <span aria-current="page">{inner}</span>
-        : <button type="button" onClick={() => openGithubSibling(detail.repository, entry.number, entry.url)}>{inner}</button>}</li>;
+        : <button type="button" onClick={() => openSibling(detail.repository, entry.number, entry.url)}>{inner}</button>}</li>;
     })}
     <li><span className="fork-github-pull-dim"><GitBranch aria-hidden="true" /><code>{detail.stack.base}</code></span></li></ol>
   </section>;
@@ -96,8 +95,10 @@ function StackBox({ detail }: { detail: GithubPullDetail }) {
 /** A tab's name with its count, when there is one. */
 const counted = (label: string, count: number): string => count > 0 ? `${label} ${count}` : label;
 
+type PullPageActions = { close(): void; openSibling(repository: string, number: number, url: string): void; refreshListing(): void };
+
 /** One pull request, drawn from GitHub's API in Ovis's own design: the wide pane's page, or the phone's screen. */
-export function GithubPullPage({ pull, wide, watching, onOpened }: { pull: GithubPull; wide: boolean; watching: boolean; onOpened(opened: WorktreeOpened): void }) {
+export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pull: GithubPull; wide: boolean; watching: boolean; actions: PullPageActions; onOpened(opened: WorktreeOpened): void }) {
   const t = useT();
   const [detail, setDetail] = useState<GithubPullDetail | null>(() => pageCache.get(pull.url) ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +115,7 @@ export function GithubPullPage({ pull, wide, watching, onOpened }: { pull: Githu
   };
   // bumped after an action, so the page is read again and shows what GitHub made of it
   const [reload, setReload] = useState(0);
-  const acted = (): void => { setReload((value) => value + 1); refreshGithubListing(); };
+  const acted = (): void => { setReload((value) => value + 1); actions.refreshListing(); };
   useEffect(() => {
     let cancelled = false;
     const query = new URLSearchParams({ repo: pull.repository, number: String(pull.number), account: pull.account ?? "" });
@@ -163,13 +164,13 @@ export function GithubPullPage({ pull, wide, watching, onOpened }: { pull: Githu
 
   return <article className={`fork-github-pull${wide ? " is-wide" : ""}`} aria-label={pull.title}>
     <header className="fork-github-pull-top">
-      {!wide && <button type="button" className="icon-button inbox-round" aria-label={t("Back|fork inbox")} title={t("Back|fork inbox")} onClick={closeGithubPull}><ArrowLeft aria-hidden="true" /></button>}
+      {!wide && <button type="button" className="icon-button inbox-round" aria-label={t("Back|fork inbox")} title={t("Back|fork inbox")} onClick={actions.close}><ArrowLeft aria-hidden="true" /></button>}
       <span className="fork-github-pull-where">{pull.repository} · #{pull.number}</span>
       {!watching && !pull.fork && <button type="button" className="btn" disabled={busy}
         onClick={() => { if (pull.workspace_id) void checkout(pull.workspace_id); else setCloning(true); }}>
         {busy ? t("Checking out…") : pull.workspace_id ? t("Checkout") : t("Clone and checkout")}</button>}
       {cloning && <GithubCloneDialog pull={pull} onClose={() => setCloning(false)}
-        onOpened={(workspaceId) => { setCloning(false); refreshGithubListing(); void checkout(workspaceId); }} />}
+        onOpened={(workspaceId) => { setCloning(false); actions.refreshListing(); void checkout(workspaceId); }} />}
       <ExternalLink kind="link" className="icon-button inbox-round" href={pull.url} aria-label={t("Open on GitHub")} title={t("Open on GitHub")}><ExternalLinkIcon aria-hidden="true" /></ExternalLink>
     </header>
     <div ref={scroll} className="fork-github-pull-scroll">
@@ -202,7 +203,7 @@ export function GithubPullPage({ pull, wide, watching, onOpened }: { pull: Githu
             <li><FileDiff aria-hidden="true" />{t("{count} files", { count: detail.changed_files })} <span className="is-added">+{detail.additions}</span> <span className="is-removed">−{detail.deletions}</span></li>
             <li><GitBranch aria-hidden="true" /><code>{detail.head}</code></li>
           </ul>
-          <StackBox detail={detail} />
+          <StackBox detail={detail} openSibling={actions.openSibling} />
           {detail.labels.length > 0 && <ul className="fork-github-labels">{detail.labels.map((label) => <li key={label.name} style={{ ["--label" as string]: `#${label.color}` }}>{label.name}</li>)}</ul>}
           <section className="fork-github-status" aria-label={t("Reviews")}>
             {detail.reviewers.length === 0 ? <p className="fork-github-pull-dim fork-github-reviews-none">{t("No review yet")}</p>

@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test";
 import { act, createElement } from "react";
-import { HIDDEN_WORKSPACE_ID } from "../../../shared/fork/pane.ts";
-import type { Machine } from "../../../shared/machines.ts";
+import { HIDDEN_WORKSPACE_ID } from "../../../packages/protocol/fork/pane.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
 import machinesFixture from "../../../site/demo/fixtures/machines.json";
 import { openPage } from "../../lib/page.fixture.ts";
 import { hiddenMachines, holdSelected, shownMachines, useHiddenLens, useHiddenSelection } from "./hiddenAgents.ts";

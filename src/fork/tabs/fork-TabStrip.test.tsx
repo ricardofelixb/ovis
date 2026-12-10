@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { Pencil, Terminal } from "lucide-react";
 import { act, createElement } from "react";
 
-import type { HerdrPane, PaneInfo, SessionSnapshot, WorkspaceInfo } from "../../../shared/protocol.ts";
+import type { HerdrPane, PaneInfo, SessionSnapshot, WorkspaceInfo } from "../../../packages/protocol/protocol.ts";
 import { TabStrip, type TabStripProps } from "../../components/TabStrip.tsx";
 import { AppLayoutContext, appLayoutOf, type LayoutOffer } from "../../lib/machineContext.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";

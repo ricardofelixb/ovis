@@ -1,4 +1,4 @@
-import { isPiVoice } from "../../../shared/pi-voice.ts";
+import { isPiVoice } from "../../../packages/protocol/pi-voice.ts";
 import { assistantCallCommand, piVoiceLevels, piVoiceState, startPiVoice } from "../voice/piVoiceSession.ts";
 import type { CallMirror } from "./callMirror.ts";
 

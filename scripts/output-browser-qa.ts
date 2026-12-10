@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { createServer } from "../server/index.ts";
-import { herdrRpc, paneSendText, paneSendKeys } from "../server/herdr/client.ts";
+import { createServer } from "../apps/host/index.ts";
+import { herdrRpc, paneSendText, paneSendKeys } from "../apps/host/herdr/client.ts";
 import { chromePath } from "./chrome-path.ts";
 
 const root = mkdtempSync(join(tmpdir(), "herdr-output-browser-"));
@@ -114,7 +114,7 @@ try {
   console.log(JSON.stringify({ parserAcks: Object.fromEntries(acks), connections, overloadNotice: true, reconnectAction: true, manualRecovery: true, hiddenRecovery: true, browserErrors: errors }));
 } finally {
   await browser?.close();
-  server?.stop();
+  await server?.stop();
   for (const workspace of workspaces) await herdrRpc("workspace.close", { workspace_id: workspace });
   rmSync(root, { recursive: true, force: true });
   await until(() => Bun.spawnSync(["pgrep", "-P", String(process.pid), "-f", "ovis-pty-sidecar"]).stdout.length === 0, "PTY hosts reaped", 5000);

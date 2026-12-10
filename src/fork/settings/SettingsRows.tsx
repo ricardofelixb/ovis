@@ -1,6 +1,6 @@
-import type { Machine } from "../../../shared/machines.ts";
-import { isPiVoice, PI_VOICES } from "../../../shared/pi-voice.ts";
-import { SPEECH_VOICES, type SpeechVoice } from "../../../shared/speech.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
+import { isPiVoice, PI_VOICES } from "../../../packages/protocol/pi-voice.ts";
+import { SPEECH_VOICES, type SpeechVoice } from "../../../packages/protocol/speech.ts";
 import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";

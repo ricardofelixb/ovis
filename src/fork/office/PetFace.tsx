@@ -1,4 +1,4 @@
-import type { AgentStatus } from "../../../shared/protocol.ts";
+import type { AgentStatus } from "../../../packages/protocol/protocol.ts";
 import { AgentMark } from "../../components/AgentMark.tsx";
 import { agentGroup } from "../../lib/agentRoster.ts";
 import { useSettings } from "../../lib/settings.ts";

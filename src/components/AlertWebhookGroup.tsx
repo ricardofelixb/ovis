@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Send } from "lucide-react";
-import { ALERT_WEBHOOK_PRESETS, type AlertWebhookPreset, type AlertWebhookSave, type AlertWebhookView } from "../../shared/alert-webhook.ts";
-import type { AlertPrefs, DoneAlerts } from "../../shared/notify-policy.ts";
+import { ALERT_WEBHOOK_PRESETS, type AlertWebhookPreset, type AlertWebhookSave, type AlertWebhookView } from "../../packages/protocol/alert-webhook.ts";
+import type { AlertPrefs, DoneAlerts } from "../../packages/protocol/notify-policy.ts";
 import { ApiError, fetchAlertWebhook, removeAlertWebhook, saveAlertWebhook, testAlertWebhook } from "../lib/api.ts";
 import { useT } from "../lib/i18n.ts";
 import { Segmented, SettingsGroup, SettingsRow, SettingsSelect, Toggle } from "./SettingsControls.tsx";
@@ -15,7 +15,7 @@ const URL_PLACEHOLDER: Readonly<Record<Exclude<AlertWebhookPreset, "telegram">, 
 };
 
 /**
- * Settings → Alerts → Also send to (server/alert-webhook.ts): one destination this PC also posts its
+ * Settings → Alerts → Also send to (apps/host/services/notify/alert-webhook.ts): one destination this PC also posts its
  * alerts to, with its own choice of alerts. The URL or token is typed into an uncontrolled field and
  * sent once; the server only ever answers it masked.
  */

@@ -12,7 +12,7 @@
  * (PaneTerminal's still-open notice): the next message would be typed into that screen.
  */
 
-import type { CommandOutcome, ConversationTurn } from "../../shared/protocol.ts";
+import type { CommandOutcome, ConversationTurn } from "../../packages/protocol/protocol.ts";
 import type { PaneView } from "./actions.ts";
 import type { InputRowState } from "./inputRow.ts";
 import type { SplitSlot } from "./split.ts";
@@ -94,7 +94,7 @@ const NONE: ReadonlySet<string> = new Set();
  * - agy's and Grok's panels and omp's /context at 119 columns leave the row drawn under the screen:
  *   a covered row arms these too.
  * - omp's bare /switch and gjc's bare /model were recorded too, but Chat answers them with its own
- *   model card (server/skills): they never reach the terminal, so they are not listed.
+ *   model card (apps/host/skills): they never reach the terminal, so they are not listed.
  * OpenCode is not here: only its home screen was recorded, not the in-session layout its screens
  * open over.
  */

@@ -10,9 +10,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright-core";
-import { createServer } from "../server/index.ts";
-import { UsageService } from "../server/usage.ts";
-import type { RemoteAccess } from "../shared/protocol.ts";
+import { createServer } from "../apps/host/index.ts";
+import { UsageService } from "../apps/host/services/usage/usage.ts";
+import type { RemoteAccess } from "../packages/protocol/protocol.ts";
 import { appContext } from "./app-context.ts";
 import { chromePath } from "./chrome-path.ts";
 import { openPhoneSettings } from "./relay-panel-regression.ts";
@@ -106,7 +106,7 @@ export async function checkConnectDialogScroll(browser: Browser): Promise<void> 
     console.log("PASS Add a connection on a short window: header and tabs stay, the body scrolls to each tab's end, Tailscale's six PCs with no QR code above them");
   } finally {
     await context.close();
-    server.stop();
+    await server.stop();
     rmSync(stateDir, { recursive: true, force: true });
   }
 }

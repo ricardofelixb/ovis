@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SessionSnapshot } from "../shared/protocol.ts";
+import type { SessionSnapshot } from "../packages/protocol/protocol.ts";
 import panes from "../site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 import { serveDemo } from "./demo-server.ts";

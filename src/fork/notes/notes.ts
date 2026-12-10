@@ -1,4 +1,4 @@
-import type { Note, NoteFile, NoteList } from "../../../shared/fork/notes.ts";
+import type { Note, NoteFile, NoteList } from "../../../packages/protocol/fork/notes.ts";
 import { getJson, sendJson } from "../../lib/api.ts";
 
 const fileUrl = (path: string) => `/api/fork/notes/file?${new URLSearchParams({ path })}`;

@@ -1,10 +1,10 @@
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Compass, Eye, EyeOff, Gauge, History, KeyRound, Network, Plus, RotateCw, Shield, ShieldCheck, SquareTerminal, Users } from "lucide-react";
 
-import type { AgentCatalogRow } from "../../shared/agent-catalog.ts";
-import type { AgentModelChoice, AgentModelsMissing } from "../../shared/agent-models.ts";
-import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../shared/protocol.ts";
-import type { UsageLoginRequest } from "../../shared/usage-login.ts";
+import type { AgentCatalogRow } from "../../packages/protocol/agent-catalog.ts";
+import type { AgentModelChoice, AgentModelsMissing } from "../../packages/protocol/agent-models.ts";
+import type { AgentIntegration, CLIProxyStatus, ProviderUsage, UsageProviderId } from "../../packages/protocol/protocol.ts";
+import type { UsageLoginRequest } from "../../packages/protocol/usage-login.ts";
 
 type FollowedSignIn = Extract<UsageLoginRequest, { provider: "claude" | "codex" }>;
 import { agentsPage, signInState, type AgentsPageRow } from "../lib/agentsPage.ts";
@@ -142,7 +142,7 @@ export function LaunchDefaultRow({ agent, name, mark, model, effort, efforts, on
   );
 }
 
-/** Whether a pi this PC's server starts asks before each shell command (server/approvals/pi.ts). */
+/** Whether a pi this PC's server starts asks before each shell command (apps/host/approvals/pi.ts). */
 export function PiApprovalsRow({ name, mark }: { name?: string; mark?: ReactNode }) {
   const { settings, update } = useSettings();
   const t = useT();

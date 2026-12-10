@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { act, useState } from "react";
 
-import type { Machine } from "../../../shared/machines.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
 import machinesFixture from "../../../site/demo/fixtures/machines.json";
 import { AgentSidebar } from "../../components/AgentSidebar.tsx";
 import { MachineSessionRegistry, type MachineSession } from "../../lib/machineSession.ts";
@@ -9,7 +9,7 @@ import { MachineSessionsProvider } from "../../lib/machineSessionContext.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { HELD_RECORD_VERSION } from "../../lib/draft.ts";
 import { paneLifetimes } from "../../lib/paneLifetime.ts";
-import { paneStorageId } from "../../../shared/machines.ts";
+import { paneStorageId } from "../../../packages/protocol/machines.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import type { VoiceInput, VoiceInputOptions, VoiceState, VoiceText } from "../../lib/voice.ts";
 import { useTalkMode, type Talk, type TalkTarget } from "./talk.tsx";

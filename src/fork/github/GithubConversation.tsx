@@ -2,7 +2,7 @@ import { Check, CircleDot, GitMerge, GitPullRequest, GitPullRequestClosed, GitPu
 
 import { Markdown } from "../../components/Markdown.tsx";
 
-import type { GithubEntry, GithubThread } from "../../../shared/github.ts";
+import type { GithubEntry, GithubThread } from "../../../packages/protocol/github.ts";
 import { useT } from "../../lib/i18n.ts";
 
 /** "3 hours ago", in the browser's language. */

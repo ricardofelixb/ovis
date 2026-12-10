@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { accountLabel } from "../../shared/account-asker.ts";
-import type { PairedDevice } from "../../shared/protocol.ts";
+import { accountLabel } from "../../packages/protocol/account-asker.ts";
+import type { PairedDevice } from "../../packages/protocol/protocol.ts";
 import { removeFromAccount } from "../lib/account/leave.ts";
 import { ACCOUNT_PCS_CHANGED_EVENT, accountSilentSince } from "../lib/account/myPcs.ts";
 import { accountNow, AccountService, sameSignIn, type DirectoryPc } from "../lib/account/service.ts";
@@ -27,7 +27,7 @@ import { pcRemovalFailure, usePcRemoval } from "./usePcRemoval.tsx";
 /**
  * Whether `row` can be disconnected from every PC from here: another device of the account, and a
  * `remove` signed with this client's account key would be applied, as the PC takes one only from a
- * drive member of the account (server/account/records.ts). A browser signed in on the PC's own address,
+ * drive member of the account (apps/host/account/records.ts). A browser signed in on the PC's own address,
  * paired by cookie, holds a key no row has, and every PC would refuse it (`signer_not_member`).
  */
 export function offersAccountRemove(devices: readonly PairedDevice[], row: PairedDevice, account: string, key: string | null): boolean {

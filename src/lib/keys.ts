@@ -1,4 +1,4 @@
-import { WINDOWS_CTRL_ENTER } from "../../shared/herdr-input.ts";
+import { WINDOWS_CTRL_ENTER } from "../../packages/protocol/herdr-input.ts";
 
 export type KeyBarKey =
   | "Escape" | "Tab" | "Enter" | "BackTab" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"
@@ -200,7 +200,7 @@ export function ctrlEnterSequence(modifyOtherKeys: number, windows = false): str
 
 /**
  * Ctrl+Enter on a mirrored pane, as a herdr key (#924). A mirror's repaint carries no terminal
- * modes (server/mirror.ts), so the browser never learns that the program asked for
+ * modes (apps/host/terminal/mirror.ts), so the browser never learns that the program asked for
  * modifyOtherKeys; herdr holds the pty and encodes `ctrl+enter` in the program's own mode:
  * CSI 27;5;13~ after `CSI > 4;2 m` (Claude Code's "send now"), CR otherwise (herdr 0.9.3).
  * Never for a pane on herdr's Windows control session (`windows`): herdr's name carries no key record there, so a program

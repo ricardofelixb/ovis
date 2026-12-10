@@ -6,9 +6,9 @@
  */
 import { useEffect, useRef } from "react";
 import { Volume2, VolumeX } from "lucide-react";
-import { agentDisplayName } from "../../../shared/agent-names.ts";
-import { paneStorageId, type Machine } from "../../../shared/machines.ts";
-import type { ConversationTurn } from "../../../shared/protocol.ts";
+import { agentDisplayName } from "../../../packages/protocol/agent-names.ts";
+import { paneStorageId, type Machine } from "../../../packages/protocol/machines.ts";
+import type { ConversationTurn } from "../../../packages/protocol/protocol.ts";
 import type { RowMenuItem } from "../../components/RowMenu.tsx";
 import { fetchPaneConversation } from "../../lib/api.ts";
 import { useHiddenMachines } from "../../lib/hiddenMachines.ts";

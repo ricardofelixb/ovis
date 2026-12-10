@@ -9,7 +9,7 @@
  */
 import { createContext, createElement, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 
-import type { ConversationTurn } from "../../../shared/protocol.ts";
+import type { ConversationTurn } from "../../../packages/protocol/protocol.ts";
 
 interface MarkdownPieceProps {
   style?: CSSProperties;

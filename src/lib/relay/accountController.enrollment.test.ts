@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FakeAccountService } from "../../../shared/account-service-fake.ts";
+import { FakeAccountService } from "../../../packages/mux/account-service-fake.ts";
 import { EnrollmentStatus } from "../../components/EnrollmentStatus.tsx";
-import { ACCOUNT_FEATURE, RELAY_PROTOCOL } from "../../../shared/relay-mux.ts";
-import { exportPublicKey, generateKeyPair, importPublicKey } from "../../../shared/relay-e2ee.ts";
-import { deriveServerId } from "../../../shared/relay-server-proof.ts";
-import { accountDeviceId, newRecordId, signAccountRecord } from "../../../shared/account-records.ts";
-import type { AddRecord } from "../../../shared/account-records.ts";
-import type { RelayOffer } from "../../../shared/relay-offer.ts";
+import { ACCOUNT_FEATURE, RELAY_PROTOCOL } from "../../../packages/mux/relay-mux.ts";
+import { exportPublicKey, generateKeyPair, importPublicKey } from "../../../packages/mux/relay-e2ee.ts";
+import { deriveServerId } from "../../../packages/crypto/relay-server-proof.ts";
+import { accountDeviceId, newRecordId, signAccountRecord } from "../../../packages/crypto/account-records.ts";
+import type { AddRecord } from "../../../packages/crypto/account-records.ts";
+import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
 import { planEnroll, rememberDevice } from "../account/join.ts";
 import { memoryAccountStore, memoryLock, newKey } from "../account/store.ts";
 import { refusalOf } from "./firstLink.ts";
@@ -250,7 +250,7 @@ describe("account enrollment ownership", () => {
     await unlinked(run);
     const linking = run.otherController.enroll(await run.open(), run.original.server_id, false).catch((error: unknown) => error);
     await run.requested.promise;
-    run.controller.leave();
+    const leaving = run.controller.leave();
     await run.accountRequested.promise;
     if (moment === "after that leave ends") { run.accountRelease.resolve(); await run.viewChanged; }
     run.response.resolve(run.answer("/api/account/status"));
@@ -260,6 +260,7 @@ describe("account enrollment ownership", () => {
     expect(outcome).toBeInstanceOf(DOMException);
     run.accountRelease.resolve();
     await run.viewChanged;
+    await leaving;
     expect(run.controller.state).toEqual({ kind: "signed-out", error: null });
   });
 
@@ -304,11 +305,12 @@ describe("account enrollment ownership", () => {
     const run = await fixture("unused", { heldAccount: "GET /v1/pcs" });
     await listInDirectory(run);
     const { later } = await laterSignIn(run);
-    run.controller.leave();
+    const leaving = run.controller.leave();
     await run.accountRequested.promise;
     await run.accountStore.set("session", later);
     run.accountRelease.resolve();
     await run.viewChanged;
+    await leaving;
     expect(run.service.requests.filter((request) => request === "POST /v1/records" || request === "POST /v1/signout")).toEqual([]);
     expect(run.service.mailbox(run.original.server_id, "account")).toEqual([]);
     expect(await run.accountStore.get("session")).toEqual(later);

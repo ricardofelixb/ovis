@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
-import { paneNotificationTag, pcNotificationTag } from "../../shared/notify-policy.ts";
+import { paneNotificationTag, pcNotificationTag } from "../../packages/protocol/notify-policy.ts";
 import { nativeAlerts, nativeAlertsState, requestNativeAlerts, showNativeAlert } from "../lib/nativeApp.ts";
 import type { NotificationState } from "../lib/notifications.ts";
 import { useSettings } from "../lib/settings.ts";

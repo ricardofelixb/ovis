@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { PendingMessage } from "../../../shared/protocol.ts";
+import type { PendingMessage } from "../../../packages/protocol/protocol.ts";
 
 /** how long a Pi receipt waits unseen: Pi's transcript usually confirms it first, and the chat shows the message once */
 export const RECEIPT_QUIET_MS = 1500;

@@ -13,7 +13,7 @@ import { ChatMarkdownImages } from "./ChatMarkdownImages.tsx";
 import { ImageLightbox } from "./ImageLightbox.tsx";
 import { PromptCard } from "./PromptCard.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
-import { ElapsedBadge, PendingWorkHead, ChatPaneContext, ChatHistoryContext, ImageViewerContext, ToolPathRootContext } from "./ChatWork.tsx";
+import { PendingWorkHead, ChatPaneContext, ChatHistoryContext, ImageViewerContext, ToolPathRootContext } from "./ChatWork.tsx";
 import { userText, CopyButton, type OutcomeActions, OutcomeChip, OutcomeRow, Turn } from "./ChatTurn.tsx";
 import { loadChatTimeline, loadedChatTimeline, useChatTimeline } from "./chatTimelineLoader.ts";
 import { ChatMinimap } from "./ChatMinimap.tsx";
@@ -40,15 +40,14 @@ import { forgetWaitingBaseline, settleWaitingSends, waitingKey } from "../lib/se
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
 import { ConversationRefresh } from "../lib/conversationRefresh.ts";
 import { usePageVisible } from "../lib/visibility.ts";
-import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { dismissKeyboardOn } from "../lib/keyboard.ts";
 import { useFacesArrived } from "../lib/fontFaces.ts";
 import { FileNameLookupContext, useFileNameLookup } from "../lib/fileNameLookup.ts";
 import { toolPathRoot } from "../lib/workspacePath.ts";
-import { paneStorageId } from "../../shared/machines.ts";
+import { paneStorageId } from "../../packages/protocol/machines.ts";
 import { chatRestoreIndex, chatTurnAnchor, drawnMatch, readChatPosition, rememberChatPosition, type ChatPosition } from "../lib/chatScrollMemory.ts";
 import { useMachineId } from "../lib/machineContext.tsx";
-import { skillSyntax } from "../../shared/skill-syntax.ts";
+import { skillSyntax } from "../../packages/protocol/skill-syntax.ts";
 import { createSkillMatcher, type SkillMatcher } from "../lib/skillMentions.ts";
 import { agentDisplayLabel, endsWithTurn, stoppedTurn, type TurnIdentity } from "../lib/compose.ts";
 import { shouldFoldUserMessage } from "../lib/userMessageFold.ts";
@@ -76,46 +75,21 @@ import { polledPrompt, screenWordsToShow } from "../lib/promptText.ts";
 import { paneLifetimes } from "../lib/paneLifetime.ts";
 import { getMemoryCardText, heldCardTextFor, setCardText } from "../lib/cardText.ts";
 import { composerDraftKey, composerDrafts } from "../lib/composerDraft.ts";
-import type { ConversationSearchMatch } from "../../shared/conversation-search.ts";
-import { pickAhead, pickedTurn, pickSettled } from "../../shared/conversation-search.ts";
-import type { AgentStatus, CommandOutcome, ConversationMetadata, ConversationResponse, ConversationTurn, InteractivePrompt, PendingMessage } from "../../shared/protocol.ts";
+import type { ConversationSearchMatch } from "../../packages/protocol/conversation-search.ts";
+import { pickAhead, pickedTurn, pickSettled } from "../../packages/protocol/conversation-search.ts";
+import type { AgentStatus, CommandOutcome, ConversationMetadata, ConversationResponse, ConversationTurn, InteractivePrompt, PendingMessage } from "../../packages/protocol/protocol.ts";
 import { chatIsBlank, type ChatRead } from "../lib/greeting.ts";
 import { useT } from "../lib/i18n.ts";
-import { offersRetry, userFailure, type UserFailure } from "../lib/userError.ts";
+import { userFailure, type UserFailure } from "../lib/userError.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { replyCommentsKey } from "../lib/replyComments.ts";
 import { ReplyCommentAction } from "./ReplyComments.tsx";
 import { ConversationSearch, type RevealResult } from "./ConversationSearch.tsx";
 import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
-import { WorkingMark } from "./WorkingSpark.tsx";
+import { ChatActivityLine, FailureLine } from "./ChatStatusLines.tsx";
 
 /** Slow reads in a row the chat waits through quietly before it alarms: about 50 s at the local 15 s deadline. */
 const SLOW_READS_BEFORE_ALARM = 3;
-
-function ChatActivityLine({ className, reserved, label, elapsed = false, startedAt = null }: { className: string; reserved: boolean; label: string; elapsed?: boolean; startedAt?: string | null }) {
-  const visibleRef = useVisibleAnimation(!reserved);
-  return <p ref={visibleRef} className={`${className} chat-activity-line`} role="status" aria-hidden={reserved || undefined}>
-    <WorkingMark prefix="chat-activity" />
-    <span className="chat-activity-dot" aria-hidden="true" />
-    <span className="chat-activity-text">{label}</span>
-    {elapsed && !reserved && <ElapsedBadge startTs={startedAt} />}
-  </p>;
-}
-
-function FailureLine({ action, failure, onRetry }: { action: string; failure: UserFailure; onRetry: () => void }) {
-  const t = useT();
-  const slow = failure.kind === "slow";
-  const line = slow ? t("The PC isn't responding") : failure.cause === null ? action : `${action} · ${failure.cause}`;
-  return <div className="chat-inline-error chat-failure" role="alert">
-    <span className="chat-failure-line">{line}</span>
-    {offersRetry(failure) && <button type="button" className="btn chat-failure-retry" onClick={onRetry}>{t("Try again")}</button>}
-    {(failure.advice !== null || failure.detail !== null) && <details className="chat-failure-details">
-      <summary>{t("Details")}</summary>
-      {failure.advice !== null && <p>{failure.advice}</p>}
-      {failure.detail !== null && <code>{failure.detail}</code>}
-    </details>}
-  </div>;
-}
 
 const TRANSCRIPT_LINES = 400;
 const PROMPT_POLL_MS = 2000;
@@ -180,7 +154,7 @@ export interface ChatViewProps {
   /** no composer stands under this chat (an observer's view, a secret prompt): its tasks chip cannot say that the turn waits on background work, so the transcript's last line does */
   backgroundWaitLine?: boolean;
   agentSession?: string | null;
-  /** the session is only the one last seen on the pane's screen (shared/opencode-session.ts): said at its end between turns */
+  /** the session is only the one last seen on the pane's screen (packages/protocol/opencode-session.ts): said at its end between turns */
   agentSessionLastSeen?: boolean;
   onMetadata?: (paneId: string, metadata: ConversationMetadata | null) => void;
   onRead?: (paneId: string, read: ChatRead | null) => void;
@@ -1421,7 +1395,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         const dragged = press !== null && event.type === "pointerup" && event.clientY !== press.y;
         if (node !== null && node.scrollTop < lastScrollTop.current) {
           scrollUpInputAt.current = Math.max(scrollUpInputAt.current, dragged ? performance.now() : pointerDragAt.current);
-          if (dragged) navigated();
+          if (dragged) onScrollRef.current(); // read it now: the list may deliver this scroll a frame late, after layout has followed the end
         } else if (node !== null && dragged && press.movedUp && node.scrollHeight - node.clientHeight - node.scrollTop > READER_ALLOWANCE_PX) {
           navigated();
           if (stickToBottom.current) {
@@ -1947,7 +1921,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     if (commandScreenClosed(peek, agent, at, turns)) onCommandScreenClosed(peek);
   }, [peek, outcomes, turns, agent, onCommandScreenClosed]);
   const openTerminal = useMemo(() => onOpenTerminal ? () => onOpenTerminal("") : undefined, [onOpenTerminal]);
-  const outcomeActions = useMemo((): OutcomeActions => ({ answer: promptUp ? focusPrompt : null, terminal: onOpenTerminal ?? null, commands }), [promptUp, focusPrompt, onOpenTerminal, commands]);
+  const outcomeActions = useMemo((): OutcomeActions => ({ answer: promptUp ? focusPrompt : null, terminal: onOpenTerminal ?? null }), [promptUp, focusPrompt, onOpenTerminal]);
 
   useEffect(() => {
     if (loaded && ChatTimeline !== null && state.source === "conversation" && openedWithRef.current?.scope !== timelineScope) {

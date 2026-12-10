@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { act, createElement, useRef } from "react";
-import type { Machine } from "../../shared/machines.ts";
+import type { Machine } from "../../packages/protocol/machines.ts";
 import { openPage, type Page } from "./page.fixture.ts";
 import { markSelection, type SelectionMark } from "./selectionMark.ts";
 import { useOpenWhenListed } from "./useSelection.ts";

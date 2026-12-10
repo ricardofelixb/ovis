@@ -2,8 +2,8 @@ import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode } from "react";
 import { ArchiveRestore, Bot, Columns2, Ellipsis, Eraser, Folder, FolderInput, Import, LockOpen, Maximize2, Minimize2, MoveHorizontal, Pencil, Plus, Rows2, ArrowLeftRight, Terminal, TextSearch, TextWrap, X } from "lucide-react";
 import { createPortal } from "react-dom";
-import type { HerdrPane, HerdrTab, PaneLayoutSnapshot, SessionSnapshot } from "../../shared/protocol.ts";
-import { MAX_LABEL_CHARS } from "../../shared/labels.ts";
+import type { HerdrPane, HerdrTab, PaneLayoutSnapshot, SessionSnapshot } from "../../packages/protocol/protocol.ts";
+import { MAX_LABEL_CHARS } from "../../packages/protocol/labels.ts";
 import { customTabLabel, tabLabel } from "../lib/tabName.ts";
 import { focusWorkspaceListToggle } from "../lib/focus.ts";
 import { moveDestinations } from "../lib/layoutTargets.ts";
@@ -260,7 +260,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     return tabs.length === 1 ? workspace : `${workspace} · ${tab}`;
   };
   // herdr's pane.move into the target's tab, right of it as Split right puts a new pane: the pane keeps its terminal
-  // and process, and a tab it leaves empty closes (server/herdr/client.ts `paneMoveBeside`); a drag of its title then
+  // and process, and a tab it leaves empty closes (apps/host/herdr/client.ts `paneMoveBeside`); a drag of its title then
   // puts it on another side
   const bring = (moving: HerdrPane, target: HerdrPane): void => {
     const tabId = latest.current.tabId;
@@ -400,6 +400,11 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     flush(current);
   };
   const cells = layout ? layoutCells(layout) : pane ? [{ paneId: pane.pane_id, left: 0, top: 0, width: 100, height: 100, focused: true }] : [];
+  // a menu or dialog opened on a tab names it as the snapshot does now: a rename that lands after it opened shows
+  const liveTab = (tab: HerdrTab): HerdrTab => snapshot?.tabs.find((entry) => entry.tab_id === tab.tab_id) ?? tab;
+  const shownMovingTab = movingTab && liveTab(movingTab.tab);
+  const shownClosingTab = closingTab && liveTab(closingTab);
+  const shownRenamingTab = renamingTab && liveTab(renamingTab);
   const closingTabPanes = closingTab ? snapshot?.panes.filter((item) => item.tab_id === closingTab.tab_id) ?? [] : [];
   const closingTabWhat = closingTabPanes.length === 1 && closingTabPanes[0] ? displayPaneTitle(closingTabPanes[0]) : t("{n} panes", { n: closingTabPanes.length });
   const alone = soloPane(layout, cells.map((cell) => cell.paneId), selectedPaneId, narrow);
@@ -525,13 +530,13 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       onClose={() => setRenaming(null)}
       onCancel={() => { renameDrafts.current.delete(`pane:${renaming.pane_id}`); setRenaming(null); }}
       onSave={async (label) => { await api.renamePane(renaming.pane_id, label); renameDrafts.current.delete(`pane:${renaming.pane_id}`); onChanged(); }} />}
-    {renamingTab && <RenameDialog title={`${t("Rename tab")} · ${tabLabel(renamingTab, t, 1)}`} field={t("Tab name")} initial={renameDrafts.current.get(`tab:${renamingTab.tab_id}`) ?? customTabLabel(renamingTab, 1) ?? ""} placeholder={tabLabel(renamingTab, t, 1)} maxLength={MAX_LABEL_CHARS} required={t("A tab needs a name.")}
+    {renamingTab && shownRenamingTab && <RenameDialog title={`${t("Rename tab")} · ${tabLabel(shownRenamingTab, t, 1)}`} field={t("Tab name")} initial={renameDrafts.current.get(`tab:${renamingTab.tab_id}`) ?? customTabLabel(shownRenamingTab, 1) ?? ""} placeholder={tabLabel(shownRenamingTab, t, 1)} maxLength={MAX_LABEL_CHARS} required={t("A tab needs a name.")}
       onDraft={(value) => renameDrafts.current.set(`tab:${renamingTab.tab_id}`, value)}
       onClose={() => setRenamingTab(null)}
       onCancel={() => { renameDrafts.current.delete(`tab:${renamingTab.tab_id}`); setRenamingTab(null); }}
       onSave={async (label) => { await api.renameTab(renamingTab.tab_id, label); renameDrafts.current.delete(`tab:${renamingTab.tab_id}`); onChanged(); }} />}
-    {movingTab && <RowMenu anchor={movingTab.anchor} title={t("Move {tab} to", { tab: tabLabel(movingTab.tab, t, 1) })} align="start" onClose={() => setMovingTab(null)}
-      items={moveDestinations(snapshot?.workspaces ?? [], snapshot?.panes.find((item) => item.tab_id === movingTab.tab.tab_id), movingTab.tab.workspace_id).map((entry): RowMenuItem => ({
+    {movingTab && shownMovingTab && <RowMenu anchor={movingTab.anchor} title={t("Move {tab} to", { tab: tabLabel(shownMovingTab, t, 1) })} align="start" onClose={() => setMovingTab(null)}
+      items={moveDestinations(snapshot?.workspaces ?? [], snapshot?.panes.find((item) => item.tab_id === movingTab.tab.tab_id), shownMovingTab.workspace_id).map((entry): RowMenuItem => ({
         id: `workspace:${entry.workspace_id}`, label: entry.label, icon: Folder, run: () => {
           const tabId = latest.current.tabId;
           setError(null);
@@ -546,8 +551,8 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
         id: `bring:${item.pane_id}`, label: displayPaneTitle(item), hint: placeOf(item, bringing.target), icon: Terminal,
         glyph: item.agent ? <AgentAvatar agent={item.agent} size={16} paneId={item.pane_id} status={paneStatus(item)} /> : undefined, run: () => bring(item, bringing.target),
       }))} />}
-    {closingTab && <ConfirmDialog title={t("Close tab {name}?", { name: tabLabel(closingTab, t, 1) })}
-      body={t("Closes {name}. It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { name: closingTabWhat, workspace: snapshot?.workspaces.find((entry) => entry.workspace_id === closingTab.workspace_id)?.label ?? "" })}
+    {closingTab && shownClosingTab && <ConfirmDialog title={t("Close tab {name}?", { name: tabLabel(shownClosingTab, t, 1) })}
+      body={t("Closes {name}. It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { name: closingTabWhat, workspace: snapshot?.workspaces.find((entry) => entry.workspace_id === shownClosingTab.workspace_id)?.label ?? "" })}
       confirmLabel={t("Close tab")} onClose={() => setClosingTab(null)}
       onConfirm={async () => {
         await api.closeTab(closingTab.tab_id); setClosingTab(null); onChanged();

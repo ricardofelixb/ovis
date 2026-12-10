@@ -1,7 +1,7 @@
 import { machineOnline } from "../lib/relay/pcSession.ts";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
-import type { Machine } from "../../shared/machines.ts";
-import type { SystemDisk, SystemReport } from "../../shared/system.ts";
+import type { Machine } from "../../packages/protocol/machines.ts";
+import type { SystemDisk, SystemReport } from "../../packages/protocol/system.ts";
 import { useT, type Translate } from "../lib/i18n.ts";
 import { pcLoadOn, useSettings } from "../lib/settings.ts";
 import { SettingsRow, Toggle } from "./SettingsControls.tsx";
@@ -76,7 +76,7 @@ export function formatPcLoad(t: Translate, report: SystemReport): string | null 
 
 /**
  * Asks only while `active` (lib/system.ts), and draws nothing for a herdr-core PC (whose server runs
- * on this PC and cannot read that machine's load: server/system-stats.ts) or a PC that cannot say.
+ * on this PC and cannot read that machine's load: apps/host/services/system-stats.ts) or a PC that cannot say.
  */
 export function PcLoadStatus({ machine, active = true }: { machine: Machine | null; active?: boolean }) {
   const t = useT();

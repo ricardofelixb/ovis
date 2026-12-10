@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { INBOX_WIDGET_PATH } from "../../shared/fork/inbox-widget.ts";
+import { INBOX_WIDGET_PATH } from "../../packages/protocol/fork/inbox-widget.ts";
 import { sendJson } from "../lib/api.ts";
 import { callNative, hasNativePlugin, PUSH_PLUGIN } from "../lib/nativeApp.ts";
 

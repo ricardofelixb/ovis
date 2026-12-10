@@ -1,5 +1,5 @@
 import { Terminal } from "lucide-react";
-import type { HerdrPane } from "../../../shared/protocol.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { RowMenuItem } from "../../components/RowMenu.tsx";
 
 type FoldedPane = Pick<HerdrPane, "pane_id" | "parent_pane_id" | "agent_role">;

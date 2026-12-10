@@ -1,12 +1,10 @@
 /** Fork-only sharding of ci-tests.ts's unit boundary. Keep each file in its own process:
  * combining files in one `bun test` leaks module mocks, and some tests signal their own group. */
 import { availableParallelism } from "node:os";
+import { needsHerdr, testFiles } from "./ci-test-timings.ts";
 
 export function selectUnitFiles(cwd = process.cwd()): string[] {
-  // Match ci-tests.ts, including all eight roots and its four integration-only exceptions.
-  return [...new Bun.Glob("{src,shared,server,scripts,telemetry,push-relay,relay,integrations}/**/*.test.{ts,tsx}").scanSync({ cwd })]
-    .filter((file) => !file.endsWith(".contract.test.ts") && file !== "server/updater.test.ts" && !file.startsWith("server/herdr/") && !file.startsWith("server/pty/"))
-    .sort();
+  return testFiles(cwd).filter((file) => !needsHerdr(file));
 }
 
 export function unitShard(files: string[], shard: string): string[] {

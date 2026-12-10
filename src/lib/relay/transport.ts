@@ -1,20 +1,20 @@
-import type { MuxClock, WsStream } from "../../../shared/relay-mux-engine.ts";
-import { MuxStreamError } from "../../../shared/relay-mux-engine.ts";
-import { LIMITS_V1, REQUEST_HEADERS } from "../../../shared/relay-mux.ts";
-import { isTailnetCarrier, MuxProtocolError } from "../../../shared/relay-mux.ts";
-import { isOfferDirectCarrier } from "../../../shared/relay-offer.ts";
-import type { RelayOffer } from "../../../shared/relay-offer.ts";
+import type { MuxClock, WsStream } from "../../../packages/mux/relay-mux-engine.ts";
+import { MuxStreamError } from "../../../packages/mux/relay-mux-engine.ts";
+import { LIMITS_V1, REQUEST_HEADERS } from "../../../packages/mux/relay-mux.ts";
+import { isTailnetCarrier, MuxProtocolError } from "../../../packages/mux/relay-mux.ts";
+import { isOfferDirectCarrier } from "../../../packages/mux/relay-offer.ts";
+import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
 import type { EventSourceLike, Transport, WebSocketLike } from "../transport.ts";
 import { CarrierDownError } from "../transport.ts";
 import { t } from "../i18n.ts";
 import { openRelayChannel, RelayNewSessionsRefusedError, RelayOverCapError, RelayPcOfflineError, UnsafeRelayDestinationError } from "./channel.ts";
-import { AccountOpenUnsupportedError, DirectCarrierUnusableError, openRelayChannelWithFallback, pingRelays, probeDirect } from "../../../shared/relay-channel.ts";
-import { relayCandidates } from "../../../shared/relay-regions.ts";
+import { AccountOpenUnsupportedError, DirectCarrierUnusableError, openRelayChannelWithFallback, pingRelays, probeDirect } from "../../../packages/mux/relay-channel.ts";
+import { relayCandidates } from "../../../packages/protocol/relay-regions.ts";
 import { openRefusalOf } from "../account/openPc.ts";
 import type { RelayChannel, RelayChannelOptions, RelayServerInfo, RelaySocket } from "./channel.ts";
 import { indexedDeviceStore, ServerIdentityChangedError } from "./device.ts";
 import { relayResourceUrl, serveRelayResources } from "./resources.ts";
-import { startWakeDetector, type WakeDetector } from "../../../shared/relay-wake.ts";
+import { startWakeDetector, type WakeDetector } from "../../../packages/mux/relay-wake.ts";
 
 export interface RelayTransportOptions extends RelayChannelOptions {
   readonly openChannel?: typeof openRelayChannel;
@@ -229,7 +229,7 @@ function eventProperties(target: EventTarget, names: readonly string[]): void {
 
 /**
  * How long a reconnect waits at the relay for a PC that is away, under the relay's own 30 s hold
- * (relay/core.ts OFFLINE_WAIT_MS): with the one-second pause between such waits, a phone opens
+ * (apps/relay/core.ts OFFLINE_WAIT_MS): with the one-second pause between such waits, a phone opens
  * about two relay sockets a minute while its PC is away, well under the relay's per-address limit.
  */
 export const RECONNECT_PC_ANSWER_MS = 25_000;
@@ -241,7 +241,7 @@ export const RECONNECT_PC_ANSWER_MS = 25_000;
  * tried at once, so it cannot hammer the relay. From the 2 s step on, each pause is
  * `step * (0.5 + random)`, so the phones one relay restart dropped together do not try again in lockstep. In its first
  * minute down that is about eight attempts, each one socket per relay raced, well under the relay's per-address limit
- * (relay/bun-limits.ts, 120 a minute). A retry armed while the page is hidden waits 1 s at least: nobody is looking, and
+ * (apps/relay/bun-limits.ts, 120 a minute). A retry armed while the page is hidden waits 1 s at least: nobody is looking, and
  * showing it reconnects at once (wake).
  */
 export const RETRY_FIRST_MS = 250;

@@ -1,4 +1,4 @@
-import type { AgentStatus, PaneInfo } from "../../../shared/protocol.ts";
+import type { AgentStatus, PaneInfo } from "../../../packages/protocol/protocol.ts";
 import { agentGroup } from "../../lib/agentRoster.ts";
 import { useSettings } from "../../lib/settings.ts";
 import { useSidebarFilter } from "../../lib/sidebarFilterContext.ts";

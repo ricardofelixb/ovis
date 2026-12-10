@@ -14,8 +14,15 @@ const repo = join(import.meta.dir, "..");
 const TABLE = "scripts/ci-test-timings.json";
 export const CHECK_ARTIFACT = /^((?:check-fast|integration-logs)-\d+)-(\d+)$/;
 
+/** The legacy updater suite mixes Git-only cases with real bridge restart and rollback cases. */
+export function needsHerdr(file: string): boolean {
+  return file.endsWith(".contract.test.ts") || file === "apps/host/services/updates/updater.test.ts"
+    || file.startsWith("apps/host/herdr/") || file.startsWith("apps/host/pty/");
+}
+
 export function testFiles(cwd = repo): string[] {
-  return [...new Bun.Glob("{src,shared,server,scripts,telemetry,push-relay,relay,integrations,tui}/**/*.test.{ts,tsx}").scanSync({ cwd })].sort();
+  const roots = ["src", "server", "scripts", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "apps/tui", "packages"];
+  return roots.flatMap((root) => [...new Bun.Glob(`${root}/**/*.test.{ts,tsx}`).scanSync({ cwd })]).sort();
 }
 
 /**
