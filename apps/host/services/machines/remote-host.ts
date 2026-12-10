@@ -11,7 +11,7 @@
  * - An administrator's authorized keys live in %ProgramData%\ssh\administrators_authorized_keys
  *   with a fixed ACL; everyone else's in ~\.ssh\authorized_keys.
  */
-import { REMOTE_BUNDLE_VERSION } from "../../fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { win32 } from "node:path";

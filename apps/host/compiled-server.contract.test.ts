@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { version } from "../../package.json";
 import { binaryName, buildBinary } from "../../scripts/server-artifact.ts";
 import type { ServerPlatform } from "../../scripts/server-manifest.ts";
-import { REMOTE_BUNDLE_VERSION } from "./fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "./fork/platform/bundle-version.ts";
 
 const platform = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}` as ServerPlatform;
 const posix = process.platform !== "win32";
@@ -24,7 +24,7 @@ beforeAll(async () => {
   const entry = join(root, "probe-src", "terminal-env.ts");
   writeFileSync(entry, [
     `import { COMPILED } from ${JSON.stringify(join(import.meta.dir, "platform/entries.ts"))};`,
-    `import { REMOTE_BUNDLE_VERSION } from ${JSON.stringify(join(import.meta.dir, "fork/bundle-version.ts"))};`,
+    `import { REMOTE_BUNDLE_VERSION } from ${JSON.stringify(join(import.meta.dir, "fork/platform/bundle-version.ts"))};`,
     `import { loginTerminalEnv } from ${JSON.stringify(join(import.meta.dir, "herdr-core", "terminal-env.ts"))};`,
     `console.log(JSON.stringify({ compiled: COMPILED, bundle: REMOTE_BUNDLE_VERSION, env: await loginTerminalEnv({ shell: "/bin/sh" }) }));`,
   ].join("\n"));

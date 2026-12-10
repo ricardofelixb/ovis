@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { HELPERS_OPEN_KEY, loadOpenHelpers } from "../../components/AgentSidebar.tsx";
+import { HELPERS_OPEN_KEY, loadOpenHelpers } from "./helperStorage.ts";
 
 const listeners = new Set<() => void>();
 let held: { raw: string | null; open: readonly string[] } | null = null;

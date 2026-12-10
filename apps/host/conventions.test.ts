@@ -233,7 +233,7 @@ describe("herdr socket", () => {
     [`${host}/agents/prime/prime.ts`]: "Prime Agent's daemon socket, not herdr's: one read-only `list` per connection, named by the kernel as the pane's TUI's peer",
   };
   const NET_CONNECT_ALLOWED: Record<string, string> = {
-    [`${host}/fork/pi-voice.ts`]: "the pane's Pi live bridge socket, not herdr's",
+    [`${host}/fork/services/pi-voice.ts`]: "the pane's Pi live bridge socket, not herdr's",
     [`${host}/ssh-askpass.ts`]: "the SSH askpass helper's own private socket, not herdr's",
     [`${host}/approvals/relay.ts`]: "an agent's approval hook reaching the approval hub's own socket or pipe, not herdr's",
     [`${host}/approvals/extension.ts`]: "the generated pi, omp and omo extension reaching the approval hub's own socket or pipe for live stream deltas, not herdr's",

@@ -9,7 +9,7 @@ import { holdForLife, OwnerGuardBusy } from "./platform/owner-guard.ts";
 import { fleetPreview } from "./platform/preview.ts";
 import type { RelaySocket } from "../../packages/mux/relay-channel.ts";
 import { createCore, type SocketData } from "./core/index.ts";
-import { createForkServices, withForkSockets, type ForkServices, type ForkSocketData } from "./fork/services.ts";
+import { createForkServices, withForkSockets, type ForkServices, type ForkSocketData } from "./fork/routes/services.ts";
 import { ClientConnectionLog } from "./routes/client-connection-log.ts";
 import { RequestLog } from "./routes/request-log.ts";
 import { RelayReceiptIds } from "./services/machines/machine-relay.ts";

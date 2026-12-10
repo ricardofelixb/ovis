@@ -1,4 +1,4 @@
-import { REMOTE_BUNDLE_VERSION } from "../fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "../fork/platform/bundle-version.ts";
 import { describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

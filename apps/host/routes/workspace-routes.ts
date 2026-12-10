@@ -20,7 +20,7 @@ import { PullRequestError, mergeInputOf, mergePullRequest, pullRequestLog, pullR
 import { repoDiffResponse } from "../services/files/repo-diff.ts";
 import { repoLogResponse } from "../services/files/repo-log.ts";
 import type { ShellAgentLocator } from "../agents/common/shell-agent.ts";
-import { fetchPullRequestBranch, listPullRequests, PullRequestError as WorkspacePullRequestError } from "../fork/pull-requests.ts";
+import { fetchPullRequestBranch, listPullRequests, PullRequestError as WorkspacePullRequestError } from "../fork/services/pull-requests.ts";
 
 async function routeFolder(paneId: string | null, directory: string): Promise<string | Response> {
   if (!paneId && directory === "") return badRequest("missing_directory", "pane_id or directory query parameter is required");

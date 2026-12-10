@@ -13,8 +13,8 @@ import ts from "typescript-api";
 import { releaseNotes } from "./release-notes.ts";
 import { SUMMARIES_FILE } from "../apps/host/services/updates/release-notes.ts";
 import { discard, readCappedJson, REMOTE_LIMITS, RemoteResponseInvalid, RemoteResponseTooLarge } from "../apps/host/platform/remote-json.ts";
-import { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../apps/host/fork/bundle-version.ts";
-export { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../apps/host/fork/bundle-version.ts";
+import { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../apps/host/fork/platform/bundle-version.ts";
+export { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../apps/host/fork/platform/bundle-version.ts";
 
 const root = resolve(import.meta.dir, "..");
 const MACHINES = "packages/protocol/machines.ts";

@@ -19,7 +19,7 @@ export function forkTreeOn(settings: { foldHelpers: boolean; sidebarAgentTree: b
 export function forkTreeRows<T extends { pane: { pane_id: string; parent_pane_id?: string } }>(machineId: string, entries: readonly T[], folds: {
   /** off under a filter: what it found stays in sight */
   fold: boolean;
-  /** the agents kept open on this device (AgentSidebar.tsx's HELPERS_OPEN_KEY) */
+  /** the agents kept open on this device (HELPERS_OPEN_KEY) */
   open: readonly string[];
   blocked(entry: T): boolean;
   selectedPaneId: string | null;

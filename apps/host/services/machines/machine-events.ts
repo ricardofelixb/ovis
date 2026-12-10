@@ -4,7 +4,7 @@ import type { AgentRowTokens } from "../../../../packages/protocol/pane-tokens.t
 import type { SharedPreferences } from "../../../../packages/protocol/preferences.ts";
 import type { SeenFinish } from "../../../../packages/protocol/seen.ts";
 import type { OmarchyTheme } from "../../../../packages/protocol/omarchy-theme.ts";
-import type { hiddenEvents } from "../../fork/hidden-events.ts";
+import type { hiddenEvents } from "../../fork/services/hidden-events.ts";
 import type { MachineManager } from "./machines.ts";
 import { decidedRowTokens, reportedTokenValues, snapshotWithoutHiddenTokens, withoutHiddenTokens } from "../../herdr-host/herdr-sidebar.ts";
 import { windowPcId } from "../../../../packages/protocol/machines.ts";

@@ -6,7 +6,7 @@ import { rememberPaneCommands, scanPaneCommands } from "../panes/commands.ts";
 import { paneDocuments, paneFiles } from "../services/files/files.ts";
 import { FILE_POLICY } from "../services/files/file-view.ts";
 import { badRequest, conflictResponse, errorResponse, isCount, isJsonObject, jsonResponse, layoutResponse, readJsonObject, requestFault, requestIdContext, setRequestRoute, wordedHeaders } from "../platform/http.ts";
-import { conversationImage, ConversationReadPending, ConversationUnavailable, forgetPaneTranscriptState, HistoryChanged, paneConversation, paneProcessRoots, paneTranscript, toolOutput, type ConversationPage } from "../panes/conversation.ts";
+import { conversationImage, ConversationReadPending, ConversationUnavailable, forgetPaneTranscriptState, HistoryChanged, paneConversation, paneProcessRoots, paneTranscript, toolOutput, type ConversationPage, type ConversationStores } from "../panes/conversation.ts";
 import { copilotRecoverable, unavailableReason } from "../agents/common/conversation-shared.ts";
 import { MAX_SEARCH_QUERY, searchPattern, type ConversationSearchResponse } from "../../../packages/protocol/conversation-search.ts";
 import { PANE_SUMMARY_DEADLINE_MS, PANE_SUMMARY_KEEP_MS, PANE_SUMMARY_MAX_IDS, PANE_SUMMARY_PANE_MS, summaryOf, type PaneSummaries, type PaneSummary } from "../../../packages/protocol/pane-summary.ts";
@@ -25,7 +25,7 @@ import { claudeRewindOpen } from "../panes/prompt.ts";
 import { expandedDirectory } from "../services/files/directories.ts";
 import { ConversationDiagnostics } from "../panes/conversation-diagnostics.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
-import { rememberSent, sentDelta } from "../fork/fork-conversation-page-delta.ts";
+import { rememberSent, sentDelta } from "../fork/panes/fork-conversation-page-delta.ts";
 
 const conversationDiagnostics = new ConversationDiagnostics();
 
@@ -63,7 +63,7 @@ async function paneReason(paneId: string, reason: ReturnType<typeof unavailableR
   }
 }
 
-export type PaneStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string; openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void>; personTyped?: (paneId: string) => void };
+export type PaneStores = ConversationStores & { openCodeStateDir?: string; approvals?: Pick<ApprovalHub, "contextOf">; serialize?: <T>(paneId: string, task: () => Promise<T>) => Promise<T>; settleAfterTyping?: (paneId: string) => Promise<void>; personTyped?: (paneId: string) => void };
 
 /** the sides herdr's pane.swap and pane.resize take, and a move's side of its target; anything else is refused before the RPC, which would answer invalid_request */
 const isPaneDirection = (value: unknown): value is PaneDirection => value === "left" || value === "right" || value === "up" || value === "down";

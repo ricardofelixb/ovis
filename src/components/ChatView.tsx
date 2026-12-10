@@ -13,7 +13,7 @@ import { ChatMarkdownImages } from "./ChatMarkdownImages.tsx";
 import { ImageLightbox } from "./ImageLightbox.tsx";
 import { PromptCard } from "./PromptCard.tsx";
 import { RenderBoundary } from "./RenderBoundary.tsx";
-import { ElapsedBadge, PendingWorkHead, ChatPaneContext, ChatHistoryContext, ImageViewerContext, ToolPathRootContext } from "./ChatWork.tsx";
+import { PendingWorkHead, ChatPaneContext, ChatHistoryContext, ImageViewerContext, ToolPathRootContext } from "./ChatWork.tsx";
 import { userText, CopyButton, type OutcomeActions, OutcomeChip, OutcomeRow, Turn } from "./ChatTurn.tsx";
 import { loadChatTimeline, loadedChatTimeline, useChatTimeline } from "./chatTimelineLoader.ts";
 import { ChatMinimap } from "./ChatMinimap.tsx";
@@ -40,7 +40,6 @@ import { forgetWaitingBaseline, settleWaitingSends, waitingKey } from "../lib/se
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
 import { ConversationRefresh } from "../lib/conversationRefresh.ts";
 import { usePageVisible } from "../lib/visibility.ts";
-import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { dismissKeyboardOn } from "../lib/keyboard.ts";
 import { useFacesArrived } from "../lib/fontFaces.ts";
 import { FileNameLookupContext, useFileNameLookup } from "../lib/fileNameLookup.ts";
@@ -81,41 +80,16 @@ import { pickAhead, pickedTurn, pickSettled } from "../../packages/protocol/conv
 import type { AgentStatus, CommandOutcome, ConversationMetadata, ConversationResponse, ConversationTurn, InteractivePrompt, PendingMessage } from "../../packages/protocol/protocol.ts";
 import { chatIsBlank, type ChatRead } from "../lib/greeting.ts";
 import { useT } from "../lib/i18n.ts";
-import { offersRetry, userFailure, type UserFailure } from "../lib/userError.ts";
+import { userFailure, type UserFailure } from "../lib/userError.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { replyCommentsKey } from "../lib/replyComments.ts";
 import { ReplyCommentAction } from "./ReplyComments.tsx";
 import { ConversationSearch, type RevealResult } from "./ConversationSearch.tsx";
 import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
-import { WorkingMark } from "./WorkingSpark.tsx";
+import { ChatActivityLine, FailureLine } from "./ChatStatusLines.tsx";
 
 /** Slow reads in a row the chat waits through quietly before it alarms: about 50 s at the local 15 s deadline. */
 const SLOW_READS_BEFORE_ALARM = 3;
-
-function ChatActivityLine({ className, reserved, label, elapsed = false, startedAt = null }: { className: string; reserved: boolean; label: string; elapsed?: boolean; startedAt?: string | null }) {
-  const visibleRef = useVisibleAnimation(!reserved);
-  return <p ref={visibleRef} className={`${className} chat-activity-line`} role="status" aria-hidden={reserved || undefined}>
-    <WorkingMark prefix="chat-activity" />
-    <span className="chat-activity-dot" aria-hidden="true" />
-    <span className="chat-activity-text">{label}</span>
-    {elapsed && !reserved && <ElapsedBadge startTs={startedAt} />}
-  </p>;
-}
-
-function FailureLine({ action, failure, onRetry }: { action: string; failure: UserFailure; onRetry: () => void }) {
-  const t = useT();
-  const slow = failure.kind === "slow";
-  const line = slow ? t("The PC isn't responding") : failure.cause === null ? action : `${action} · ${failure.cause}`;
-  return <div className="chat-inline-error chat-failure" role="alert">
-    <span className="chat-failure-line">{line}</span>
-    {offersRetry(failure) && <button type="button" className="btn chat-failure-retry" onClick={onRetry}>{t("Try again")}</button>}
-    {(failure.advice !== null || failure.detail !== null) && <details className="chat-failure-details">
-      <summary>{t("Details")}</summary>
-      {failure.advice !== null && <p>{failure.advice}</p>}
-      {failure.detail !== null && <code>{failure.detail}</code>}
-    </details>}
-  </div>;
-}
 
 const TRANSCRIPT_LINES = 400;
 const PROMPT_POLL_MS = 2000;

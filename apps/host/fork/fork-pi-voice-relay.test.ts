@@ -4,7 +4,7 @@ import { PI_VOICE_PATH, PI_VOICE_STATUS_PATH, parsePiFrame } from "../../../pack
 import { FrameType } from "../../../packages/mux/relay-mux.ts";
 import { RelaySession, type RelaySessionOptions } from "../relay/session.ts";
 import { bounded, relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
-import { PiVoiceHub } from "./pi-voice.ts";
+import { PiVoiceHub } from "./services/pi-voice.ts";
 
 for (const role of ["drive", "watch"] as const) {
   test(`paired relay ${role} device ${role === "drive" ? "reaches Pi voice" : "cannot open Pi voice"}`, async () => {

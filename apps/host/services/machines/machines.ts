@@ -8,7 +8,8 @@ import { accountAddRelay, BRIDGE_PROTOCOL, LOCAL_MACHINE, OWN_UPDATE_OFFER, pcSe
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { PushService } from "../notify/push.ts";
 import { alertStatus } from "../../../../packages/protocol/notify-policy.ts";
-import { REMOTE_BUNDLE_VERSION, newerBundleRelease } from "../../fork/bundle-version.ts";
+import { actionStep, OWN_UPDATE_STEPS, setupStepWords } from "./setup-step.ts";
+import { REMOTE_BUNDLE_VERSION, newerBundleRelease } from "../../fork/platform/bundle-version.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import { HerdrError, sessionSnapshot } from "../../herdr/client.ts";
 import { ConnectionDiagnostics, transportFailureCode } from "../../platform/connection-diagnostics.ts";
@@ -53,7 +54,7 @@ import { validateOffer } from "../../../../packages/mux/relay-offer.ts";
 import type { HcMachine, MachineBridge } from "../../herdr-core/machine-bridge.ts";
 import { AccountAddChannel } from "./account-add-channel.ts";
 import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAddressTarget, loadAddressPcToken, openAddressPcForward, pairAddressPc, removeAddressPcToken, saveAddressPcToken, type AddressPcForward } from "./address-pc.ts";
-import { hcTwin } from "../../fork/hc-machine-twin.ts";
+import { hcTwin } from "../../fork/services/hc-machine-twin.ts";
 
 /** a PC keeps the six-digit code in its offer for 10 minutes at most (apps/host/services/access/devices.ts) */
 const RELAY_FOUND_MS = 10 * 60_000;
@@ -279,36 +280,6 @@ export function olderOrderRead(cached: SessionSnapshot | null | undefined, incom
     && Number.isSafeInteger(cached.read_seq) && Number.isSafeInteger(incoming.read_seq) && incoming.read_seq! < cached.read_seq!;
 }
 
-export function actionStep(action: "approve" | "answer"): SetupStepCode {
-  return { code: action === "approve" ? "installing" : "connecting" };
-}
-
-/** A setup step's English, from its code: what SetupJob.step says for logs and older apps */
-export function setupStepWords(step: SetupStepCode): string {
-  const to = (target: string | null) => target ? ` to v${target}` : "";
-  switch (step.code) {
-    case "connecting": return "Connecting with SSH keys and ssh-agent…";
-    case "fingerprint": return "Verify the server fingerprint";
-    case "authentication": return "SSH authentication required";
-    case "checking": return "Checking the remote environment…";
-    case "review": return "Review the changes on this PC";
-    case "installing": return "Installing on this PC…";
-    case "install_bundle": return `Installing verified ${step.platform} bundle…`;
-    case "install_herdr": return "Installing herdr with its own installer…";
-    case "register_key": return "Registering the app SSH key…";
-    case "restart_bridge": return "Restarting the verified remote bridge…";
-    case "start_bridge": return "Starting the remote bridge…";
-    case "own_update_ask": return `Asking this PC's own Ovis to update itself${to(step.target)}…`;
-    case "own_update_running": return `This PC's own Ovis is updating itself${to(step.target)}: ${OWN_UPDATE_STEPS[step.stage] ?? step.stage}…`;
-    case "own_update_connect": return "Connecting to this PC's updated Ovis…";
-    case "headless": return "Starting without Windows sign-in…";
-    case "connected": return "Connected";
-    case "failed": return "Connection failed";
-    case "timed_out": return "Connection timed out";
-    case "cancelled": return "Cancelled";
-  }
-}
-
 /**
  * Why a bridge refused verification, read from its error envelope. Only the code is trusted:
  * the bridge's own message carries paths of that PC and is never shown.
@@ -371,7 +342,7 @@ const independentBridge = (version: string): string => newerBundle(version)
 export const OWN_UPDATE_MS = 15 * 60_000;
 const OWN_UPDATE_POLL_MS = 2000;
 export const OWN_UPDATE_START_MS = 60_000;
-const OWN_UPDATE_STEPS: Record<string, string> = { download: "downloading", dependencies: "installing dependencies", typecheck: "type-checking", build: "building", restart: "restarting" };
+
 const ownInstallRunning = (status: Partial<Pick<UpdateStatus, "phase">> | null): boolean => status?.phase === "building" || status?.phase === "restarting";
 const OWN_CHECK_WAIT_MS = 30_000;
 const OWN_CHECK_RUNNING = "That PC's Ovis is still checking for updates; this PC tries again shortly.";

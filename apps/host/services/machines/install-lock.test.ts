@@ -1,4 +1,4 @@
-import { REMOTE_BUNDLE_VERSION } from "../../fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";

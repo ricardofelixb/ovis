@@ -21,6 +21,10 @@ import { shownStatusOfWord } from "../protocol/attention.ts";
 
 export const HERDR_PROTOCOL = 22;
 export const OTHER_WORKSPACE_ID = HC_OTHER_WORKSPACE_ID;
+
+export function syntheticWorkspace(id: string): boolean {
+  return id === OTHER_WORKSPACE_ID || id === HIDDEN_WORKSPACE_ID;
+}
 export const LAYOUT_DOC = "herdr-app";
 /** The labels the Herdr app groups its terminals by (herdr-app src/window.rs): a terminal it has not placed is adopted there. */
 export const SPACE_LABEL = "herdr.space";

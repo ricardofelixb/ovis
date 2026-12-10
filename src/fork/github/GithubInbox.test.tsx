@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 import type { WorktreeListing } from "../../../packages/protocol/protocol.ts";
-import { createGithubFilesReader } from "../../../apps/host/fork/github.ts";
+import { createGithubFilesReader } from "../../../apps/host/fork/routes/github.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } from "./GithubInbox.tsx";

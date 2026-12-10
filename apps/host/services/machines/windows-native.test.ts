@@ -4,7 +4,7 @@
  * Windows branches is tested with rows and paths handed in (gjc-runtime.test.ts); these run
  * on the Windows runners of reusable CI and the remote-bundle workflow (#271).
  */
-import { REMOTE_BUNDLE_VERSION } from "../../fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import { expect, it, spyOn } from "bun:test";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";

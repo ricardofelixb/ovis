@@ -4,7 +4,7 @@
  * account; that PC then takes the admission on its own proof. The other PC here is a real Ovis server with a fake
  * account service; SSH itself is stood in for (ssh-account-add.test.ts runs real OpenSSH).
  */
-import { REMOTE_BUNDLE_VERSION } from "../../fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

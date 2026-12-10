@@ -2306,6 +2306,8 @@ async function bottomViewport(paneId: string): Promise<string> {
 }
 
 /** Read-only, same-user files only. The notes hc typed into the pane read as notices (withHcNotes). */
+export type ConversationStores = { codexHome?: string; grokHome?: string; museData?: string; opencodeDb?: string; devinDbPath?: string; hermesHome?: string };
+
 export async function paneConversation(...args: Parameters<typeof readPaneConversation>): Promise<RecognizedConversation> {
   const conversation = await readPaneConversation(...args);
   return { ...conversation, turns: withHcNotes(conversation.turns) };

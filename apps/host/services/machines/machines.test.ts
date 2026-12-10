@@ -1,4 +1,4 @@
-import { REMOTE_BUNDLE_VERSION } from "../../fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +12,8 @@ import { canSendSecret, sameOrigin, shellQuote, validateTarget } from "../access
 import { handleMachineRequest, MACHINE_PROXY_PATH } from "../../routes/machine-api.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import { createServer } from "../../index.ts";
-import { MachineActionRequired, MachineManager, setupStepWords } from "./machines.ts";
+import { MachineActionRequired, MachineManager } from "./machines.ts";
+import { setupStepWords } from "./setup-step.ts";
 import { detectHost, psQuote, UNSUPPORTED_HOST, windowsBridgeFiles, windowsHost } from "./remote-host.ts";
 import { decodeClixml, SshConnection } from "./ssh.ts";
 import { HerdrError, terminalAttachSupported } from "../../herdr/client.ts";

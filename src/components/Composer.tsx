@@ -1,3 +1,4 @@
+import { draftOffset, fieldOffset, fieldText, undone } from "../lib/composerField.ts";
 import {
   useCallback,
   useEffect,
@@ -157,24 +158,6 @@ type PastedAttachmentNote = { readonly pastedAttachment: Attachment; readonly te
 type UploadFailure = { attachment: Attachment; failure: UserFailure; readonly pastedFallback?: PastedAttachmentNote };
 type TooLargePasteNote = { readonly attachment: Attachment; readonly message: string; readonly pastedFallback: PastedAttachmentNote };
 type ComposerNote = string | DraftRefusal | UploadFailure | TooLargePasteNote | PastedAttachmentNote;
-
-/** The browser's undo or redo that made the box's input, if one did. */
-function undone(event: Event): BoxEdit["history"] {
-  const type = "inputType" in event ? event.inputType : undefined;
-  return type === "historyUndo" ? "undo" : type === "historyRedo" ? "redo" : undefined;
-}
-
-/** The textarea counts each CRLF as one character; upload places index the unmodified draft. */
-function draftOffset(text: string, offset: number): number {
-  for (let cr = text.indexOf("\r\n"); cr !== -1 && cr < offset; cr = text.indexOf("\r\n", cr + 2)) offset++;
-  return offset;
-}
-
-function fieldOffset(text: string, offset: number): number {
-  return text.slice(0, offset).replace(/\r\n/g, "\n").length;
-}
-
-const fieldText = (draft: string): string => draft.replace(/\r\n?/g, "\n");
 
 function readSlashUsage(): Record<string, number> {
   try {

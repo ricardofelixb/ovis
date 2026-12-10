@@ -1,9 +1,7 @@
-import type { TailnetPcsOptions } from "../services/machines/tailnet-pcs.ts";
-import type { SshCandidatesOptions } from "../services/machines/ssh-candidates.ts";
+import type { StatusHubOptions } from "./status-hub-options.ts";
 import { createAlertWebhook } from "../services/notify/alert-webhook.ts";
 import { closeSync, openSync, readSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { RelaySocket } from "../../../packages/mux/relay-channel.ts";
 import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot, TabInfo } from "../../../packages/protocol/protocol.ts";
 import { alertStatus, paneAlertsMuted, pushPaneTitle } from "../../../packages/protocol/notify-policy.ts";
 import { holdsTaskTurn, isTaskAgent } from "../../../packages/protocol/task-agents.ts";
@@ -35,7 +33,6 @@ import { processStartUpperBoundAsync } from "../platform/process-start.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { createGjcStatus, gjcPanes, readOmoSnapshot, reconcileProviderStatus } from "../agents/gjc/gjc-status.ts";
 import { createLettaStatus, lettaPanes, lettaTitleName, lettaTitleStatus } from "../agents/letta/letta-status.ts";
-import type { HerdrMachineProfile } from "../services/machines/herdr-profiles.ts";
 import { paneGet, paneProcessInfo, sessionSnapshot } from "../herdr/client.ts";
 import { resolveAgent, versionSourceOf } from "../agents/common/pane-context.ts";
 import { storeAgentVersion } from "../agents/common/agent-version.ts";
@@ -44,22 +41,21 @@ import { bridgeAgentNews, MachineManager } from "../services/machines/machines.t
 import { omoPanes } from "../agents/omo/omo.ts";
 import { OMO_ALIASES, OmoStatus } from "../agents/omo/omo-status.ts";
 import { ownStatuses } from "../panes/own-status.ts";
-import type { OrderSequence } from "../platform/order-sequence.ts";
 import type { PendingInputs } from "../panes/pending-input.ts";
 import type { PreferenceStore } from "../services/preferences.ts";
 import { currentPrompt, forgetPromptAsking, type OmpLookups, onChatSubmitted, onPromptAnswering, promptWaitEnded, waitingCard } from "../panes/prompt.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
-import { type AlertTiming, createPushService, defaultStateDir } from "../services/notify/push.ts";
+import { createPushService, defaultStateDir } from "../services/notify/push.ts";
 import { SessionPlans } from "../panes/session-plan.ts";
 import { readStatuslineContext } from "../agents/claude/statusline.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
 import { notePaneFolders } from "../platform/windows-share.ts";
-import type { Telemetry, VisitPane } from "../services/telemetry.ts";
+import type { VisitPane } from "../services/telemetry.ts";
 import type { UsageLoginService } from "../services/usage/usage-login.ts";
 import type { UsageService } from "../services/usage/usage.ts";
 import { broadcastMessage, type Client } from "./connections.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../../packages/protocol/telemetry.ts";
-import { paneLastWords, stopInbox, watchInbox } from "../fork/inbox-widget.ts";
+import { paneLastWords, stopInbox, watchInbox } from "../fork/services/inbox-widget.ts";
 
 const VISIT_READ_MS = 10 * 60_000;
 /** how long a pane whose session named no version waits before it is read again for the usage counts */
@@ -81,38 +77,7 @@ const HOLDER_LOST_QUIET_MS = 5_000;
 const CARD_UNWATCHED_EVERY = 3;
 
 export function createStatusHub<Owner, Lease>({ options, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, usage, usageLogin }: {
-  options: {
-    stateDir?: string;
-    codexHome?: string;
-    telemetry?: Telemetry;
-    machines?: boolean;
-    relayPcSocket?: (url: string) => RelaySocket;
-    relayPcDirectSocket?: (url: string) => RelaySocket;
-    pcUpdateTimings?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number };
-    tailnetPcs?: TailnetPcsOptions;
-    sshCandidates?: SshCandidatesOptions;
-    herdrProfiles?: () => Promise<HerdrMachineProfile[]>;
-    alertTiming?: Partial<AlertTiming>;
-    serverId?: () => string | undefined;
-    pushLoopbackHttp?: boolean;
-    backgroundWait?: { grace: number; limit: number };
-    statusNow?: () => number;
-    desktopActivity?: boolean;
-    openCodeState?: OpenCodePromptState;
-    herdrIdentity?: () => string | null;
-    opencodeDb?: string;
-    openCodeStateDir?: string;
-    orderSequence?: OrderSequence;
-    seenMoved?: (from: string, to: string, renumber: (id: number) => number) => void;
-    /** a pane that ended, closed or moved to another ID: what was kept under its ID is no longer that pane's */
-    paneVacated?: (paneId: string) => void;
-    /** context the agent's launch extension last reported, for this pane's agent kind */
-    hookContextOf?: (paneId: string, kind: string | null | undefined) => PaneContext | null | undefined;
-    /** what herdr sees in front, so a launch cannot keep reporting after the pane changes hands */
-    observeHookAgent?: (paneId: string, kind: string | null) => void;
-    /** runs each tick of the card reads (CARD_READ_MS) and returns how to stop them; tests tick by hand */
-    cardTimer?: (tick: () => Promise<void>) => () => void;
-  };
+  options: StatusHubOptions;
   devices: DeviceStore;
   preferences: PreferenceStore;
   clients: Set<Client>;
@@ -126,7 +91,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
 }) {
   const canDeliver = (id: string | null | undefined): boolean => id === null || (id === undefined ? !devices.gated : devices.has(id));
   const alertWebhook = createAlertWebhook({ stateDir: options.stateDir ?? defaultStateDir(), canDeliver });
-  // fork: the phone widget watches what the alerts see (server/fork/inbox-widget.ts)
+  // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
   const push = watchInbox(createPushService({
     stateDir: options.stateDir ?? defaultStateDir(),
     webhook: alertWebhook,

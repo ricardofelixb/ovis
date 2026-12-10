@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { sourceBundleVersion } from "../apps/host/fork/bundle-version.ts";
+import { sourceBundleVersion } from "../apps/host/fork/platform/bundle-version.ts";
 import { buildIntegration } from "./install-gjc-integration.ts";
 import { binaryName, type ServerPlatform } from "./server-manifest.ts";
 

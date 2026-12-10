@@ -22,8 +22,8 @@ import { ADDRESS_PC_WORDS, AddressPcError } from "../services/machines/address-p
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
 import { MAX_OMARCHY_THEME_BYTES, omarchyTheme } from "../../../packages/protocol/omarchy-theme.ts";
-import type { OmarchyThemeStore } from "../fork/omarchy-themes.ts";
-import { HIDDEN_HEARTBEAT_MS, hiddenEvents } from "../fork/hidden-events.ts";
+import type { OmarchyThemeStore } from "../fork/services/omarchy-themes.ts";
+import { HIDDEN_HEARTBEAT_MS, hiddenEvents } from "../fork/services/hidden-events.ts";
 
 const fail = (code: string, message: string, status: number) => jsonResponse({ error: { code, message } }, status);
 

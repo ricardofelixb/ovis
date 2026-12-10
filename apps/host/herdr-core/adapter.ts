@@ -14,9 +14,8 @@ import { type HcConnection, HcError, HcReplyError } from "../../../packages/hc/c
 import { foreignLayout, OVIS_LAYOUT_DOC, type PaneDirection } from "../../../packages/hc/layout-doc.ts";
 import { isCmdProcess, isHermesInstalledLauncher, OPENCODE_UNTITLED_TITLE, paneSession } from "../../../packages/hc/agent-identity.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
-import { agentInfoOf, agentOfStatus, agyPlanReview, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus, type HcTerminal, hcKeyName, HERDR_PROTOCOL, isRecord, keyBytes, LAYOUT_DOC, onOtherMachine, OTHER_WORKSPACE_ID, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
+import { agentInfoOf, agentOfStatus, agyPlanReview, type CoreHost, coreHost, type FirstTurn, opencodeRecords, type SessionOf, type HcStatus, type HcTerminal, hcKeyName, HERDR_PROTOCOL, isRecord, keyBytes, LAYOUT_DOC, onOtherMachine, syntheticWorkspace, processInfoOf, runsCommandString, SPACE_LABEL, statusTimeSupported, TAB_LABEL, WORKSPACE_NAME_LABEL } from "../../../packages/hc/snapshot.ts";
 import { type CoreChange, coreModel, type HcEvent, type SessionNote } from "../../../packages/hc/core-model.ts";
-import { HIDDEN_WORKSPACE_ID } from "../../../packages/protocol/fork/pane.ts";
 import { restoreScreenSupported } from "./restore-screen.ts";
 import { EVENT_LINE_BYTES, openEventStream } from "../../../packages/hc/event-stream.ts";
 import { AdapterError } from "../../../packages/hc/errors.ts";
@@ -687,7 +686,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
     // its worktree.* calls are refused here.
     const asked = new Map<SessionSnapshot["workspaces"][number], string>();
     for (const workspace of shown.workspaces) {
-      if (workspace.worktree || workspace.workspace_id === OTHER_WORKSPACE_ID || workspace.workspace_id === HIDDEN_WORKSPACE_ID) continue;
+      if (workspace.worktree || syntheticWorkspace(workspace.workspace_id)) continue;
       const folders = shown.panes.filter((pane) => pane.workspace_id === workspace.workspace_id).map((pane) => started.get(pane.pane_id));
       const kept = pinned.get(workspace.workspace_id)?.folder;
       const folder = kept !== undefined && folders.includes(kept) ? kept : folders[0];
@@ -894,7 +893,7 @@ function createAnswers(hc: HcConnection, firstTurn: FirstTurn, forgetTurns: (liv
   const openWorkspaces = async (shown: SessionSnapshot, repository: Repository): Promise<Map<string, string>> => {
     const open = new Map<string, string>();
     for (const workspace of shown.workspaces) {
-      if (workspace.workspace_id === OTHER_WORKSPACE_ID || workspace.workspace_id === HIDDEN_WORKSPACE_ID) continue;
+      if (syntheticWorkspace(workspace.workspace_id)) continue;
       const facts = workspace.worktree;
       const folder = facts ? (facts.repo_key === repository.repo_key ? facts.checkout_path : null) : homesOf.get(shown)?.get(workspace.workspace_id) ?? shown.panes.find((pane) => pane.workspace_id === workspace.workspace_id)?.cwd;
       if (!folder) continue;

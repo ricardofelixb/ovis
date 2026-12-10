@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { act, createElement } from "react";
 
 import type { HerdrPane, SessionSnapshot, WorkspaceInfo } from "../../../packages/protocol/protocol.ts";
-import { HELPERS_OPEN_KEY } from "../../components/AgentSidebar.tsx";
+import { HELPERS_OPEN_KEY } from "./helperStorage.ts";
 import { Sidebar } from "../../components/Sidebar.tsx";
 import type { AppActions } from "../../lib/actions.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";

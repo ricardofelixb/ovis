@@ -5,7 +5,7 @@ import type { MachineManager } from "../services/machines/machines.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OmarchyThemeStore } from "../fork/omarchy-themes.ts";
+import { OmarchyThemeStore } from "../fork/services/omarchy-themes.ts";
 
 const STREAM_BYTES = 4 * 1024 * 1024;
 

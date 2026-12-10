@@ -1,11 +1,11 @@
-import { REMOTE_BUNDLE_VERSION } from "../../fork/bundle-version.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import { createHash } from "node:crypto";
 import { access, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { REMOTE_BUNDLE_VERSION as RELEASE_VERSION } from "../../../../packages/protocol/machines.ts";
 import { ROOT } from "../../platform/entries.ts";
 import { discard, readCappedJson, REMOTE_LIMITS } from "../../platform/remote-json.ts";
-import { ensureSourceBundle } from "../../fork/source-bundle.ts";
+import { ensureSourceBundle } from "../../fork/platform/source-bundle.ts";
 
 export interface BundleManifest {
   version: string;

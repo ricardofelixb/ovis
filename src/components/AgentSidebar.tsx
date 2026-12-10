@@ -1,3 +1,4 @@
+import { HELPERS_OPEN_KEY, loadOpenHelpers } from "../fork/sidebar/helperStorage.ts";
 import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
@@ -204,8 +205,6 @@ const RESTING_OPEN_KEY = "ovis:agents-resting-open";
 
 const BACKGROUND_FOLD_KEY = "ovis:agents-background-collapsed";
 
-export const HELPERS_OPEN_KEY = "ovis:agents-helpers-open";
-
 // with Fold sub-agents on, the Helpers line is hidden by CSS and the parent's picture carries the fold control
 function foldControlAbove(item: Element, onParent: boolean): HTMLButtonElement | null {
   for (let above = item.previousElementSibling; above; above = above.previousElementSibling) {
@@ -241,16 +240,6 @@ function keptStateFolds(): AgentGroup[] | null {
 
 function loadStateFolds(): AgentGroup[] {
   return keptStateFolds() ?? [...FOLDED_AT_FIRST];
-}
-
-/** the agents whose helpers this device keeps unfolded, by their pin key */
-export function loadOpenHelpers(): string[] {
-  try {
-    const stored: unknown = JSON.parse(window.localStorage.getItem(HELPERS_OPEN_KEY) ?? "[]");
-    return Array.isArray(stored) ? stored.filter((key): key is string => typeof key === "string") : [];
-  } catch {
-    return [];
-  }
 }
 
 function initialBackgroundFold(): boolean {

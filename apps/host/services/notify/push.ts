@@ -64,7 +64,7 @@ import webpush from "web-push";
 
 import { paneStorageId } from "../../../../packages/protocol/machines.ts";
 import type { AgentStatus, DevicePairedEvent, HerdrPane, InteractivePrompt, PushAction, PushDeliveryFailure, PushPayload, PushSubscriptionStatus, TabInfo } from "../../../../packages/protocol/protocol.ts";
-import { forkAlertPanes } from "../../fork/alert-panes.ts";
+import { forkAlertPanes } from "../../fork/services/alert-panes.ts";
 import {
   type AlertKind,
   type AlertPrefs,

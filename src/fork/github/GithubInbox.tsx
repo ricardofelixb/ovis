@@ -71,6 +71,8 @@ function openLinked(onOpenList: () => void) {
   };
 }
 
+const pullPageActions = { close: closeGithubPull, openSibling: openGithubSibling, refreshListing: refreshGithubListing };
+
 export interface ViewProps { wide: boolean; watching: boolean; onOpened(opened: WorktreeOpened): void }
 
 /** One line in App's pane area: while GitHub is the wide column's section, its page (or a placeholder) covers the chat. */
@@ -88,12 +90,12 @@ export function ForkGithubPane({ wide, watching, onOpened, onOpenList }: ViewPro
     return () => setPullLinkOpener(null);
   }, [onOpenList, watching]);
   if (linkedOnPhone) {
-    return <div className="fork-github-pane"><GithubPullPage key={open.url} pull={open} wide={false} watching={watching} onOpened={(opened) => { closeGithubPull(); onOpened(opened); }} /></div>;
+    return <div className="fork-github-pane"><GithubPullPage key={open.url} actions={pullPageActions} pull={open} wide={false} watching={watching} onOpened={(opened) => { closeGithubPull(); onOpened(opened); }} /></div>;
   }
   if (!settings.pullRequests || !wide || current !== "github") return null;
   return <div className="fork-github-pane">
     {open === null ? <p className="inbox-unchosen" role="status">{t("Choose a pull request to open it here.")}</p>
-      : <GithubPullPage key={open.url} pull={open} wide watching={watching} onOpened={(opened) => { closePlace(); onOpened(opened); }} />}
+      : <GithubPullPage key={open.url} actions={pullPageActions} pull={open} wide watching={watching} onOpened={(opened) => { closePlace(); onOpened(opened); }} />}
   </div>;
 }
 
@@ -213,7 +215,7 @@ export function GithubInbox({ wide, watching, onOpened, back }: ViewProps & { ba
   </section>;
   const detailOnPhone = !wide && open !== null;
   usePhoneSheetBack(closeGithubPull, detailOnPhone);
-  if (detailOnPhone) return <GithubPullPage key={open.url} pull={open} wide={false} watching={watching} onOpened={(opened) => { closePlace(); onOpened(opened); }} />;
+  if (detailOnPhone) return <GithubPullPage key={open.url} actions={pullPageActions} pull={open} wide={false} watching={watching} onOpened={(opened) => { closePlace(); onOpened(opened); }} />;
 
   // Search is in the wide column's head, and in the phone's foot.
   const searchLabel = t("Search pull requests");

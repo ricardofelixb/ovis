@@ -25,7 +25,7 @@ import { handleRequest } from "../routes/dispatch.ts";
 import type { RequestServices, ServerContext } from "../routes/dispatch.ts";
 import { jsonResponse } from "../platform/http.ts";
 import type { EventStreamBudget } from "../routes/machine-api.ts";
-import { forkRelayVoice } from "../fork/services.ts";
+import { forkRelayVoice } from "../fork/routes/services.ts";
 import { VirtualSocket, type RelaySocketHandlers } from "./virtual-socket.ts";
 import { logAccess } from "../platform/connection-diagnostics.ts";
 
