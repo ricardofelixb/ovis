@@ -149,12 +149,12 @@ describe("the phone as Pi's audio device", () => {
   it("sends the microphone from activate on, unless muted", async () => {
     const { receive, track } = setup();
     await receive({ type: "request", id: 1, method: "createOffer" });
-    receive({ type: "mute", muted: true });
-    receive({ type: "activate" });
+    void receive({ type: "mute", muted: true });
+    void receive({ type: "activate" });
     expect(track.enabled).toBe(false);
-    receive({ type: "mute", muted: false });
+    void receive({ type: "mute", muted: false });
     expect(track.enabled).toBe(true);
-    receive({ type: "mute", muted: true });
+    void receive({ type: "mute", muted: true });
     expect(track.enabled).toBe(false);
   });
 
@@ -164,7 +164,7 @@ describe("the phone as Pi's audio device", () => {
     drain();
     timers.advance(500);
     expect(drain().filter((frame) => frame.type === "levels")).toEqual([]);
-    receive({ type: "activate" });
+    void receive({ type: "activate" });
     timers.advance(300);
     const levels = drain().filter((frame) => frame.type === "levels");
     expect(levels.length).toBeGreaterThanOrEqual(2);
@@ -183,7 +183,7 @@ describe("the phone as Pi's audio device", () => {
     await receive({ type: "request", id: 1, method: "createOffer" });
     drain();
     timers.advance(15_000);
-    receive({ type: "ping" });
+    void receive({ type: "ping" });
     timers.advance(15_000);
     expect(failures).toEqual([]);
     timers.advance(6_000);
@@ -227,7 +227,7 @@ describe("the phone as Pi's audio device", () => {
     const { receive, drain, track, peers, failures, audio } = setup();
     await receive({ type: "request", id: 1, method: "createOffer" });
     drain();
-    receive({ type: "close" });
+    void receive({ type: "close" });
     expect(track.stopped).toBe(true);
     expect(peers[0]!.closed).toBe(true);
     expect(audio.srcObject).toBeNull();
@@ -243,7 +243,7 @@ describe("the phone as Pi's audio device", () => {
       const opened = harness.receive({ type: "request", id: 3, method: "waitForOpen" });
       harness.peers[0]!.channel!.open();
       await opened;
-      harness.receive({ type: "activate" });
+      void harness.receive({ type: "activate" });
       harness.timers.advance(200);
       harness.drain();
       return harness;
@@ -251,7 +251,7 @@ describe("the phone as Pi's audio device", () => {
 
     it("lets go of the connection to the voice service and keeps the microphone, the speaker and Pi", async () => {
       const { receive, drain, track, peers, audio, failures, timers } = await active();
-      receive({ type: "park" });
+      void receive({ type: "park" });
       expect(peers[0]!.closed).toBe(true);
       expect(peers[0]!.channel!.readyState).toBe("closed");
       expect(audio.srcObject).toBeNull();
@@ -273,14 +273,14 @@ describe("the phone as Pi's audio device", () => {
       await receive({ type: "request", id: 1, method: "createOffer" });
       const opened = receive({ type: "request", id: 2, method: "waitForOpen", timeoutMs: 30_000 });
       drain();
-      receive({ type: "park" });
+      void receive({ type: "park" });
       await opened;
       expect(drain()).toEqual([{ type: "response", id: 2, ok: false, error: "The call is parked." }]);
     });
 
     it("makes a new offer on the same media when Pi resumes it, and is active again from activate", async () => {
       const { receive, drain, track, peers, timers } = await active();
-      receive({ type: "park" });
+      void receive({ type: "park" });
       await receive({ type: "request", id: 5, method: "createOffer" });
       expect(drain()).toEqual([{ type: "response", id: 5, ok: true, sdp: "v=0 offer" }]);
       expect(peers).toHaveLength(2);
@@ -296,7 +296,7 @@ describe("the phone as Pi's audio device", () => {
       expect(track.enabled).toBe(false);
       timers.advance(300);
       expect(drain()).toEqual([]);
-      receive({ type: "activate" });
+      void receive({ type: "activate" });
       expect(track.enabled).toBe(true);
       timers.advance(300);
       expect(drain().filter((frame) => frame.type === "levels").length).toBeGreaterThanOrEqual(2);
@@ -306,10 +306,10 @@ describe("the phone as Pi's audio device", () => {
 
     it("keeps its mute through a park", async () => {
       const { receive, track } = await active();
-      receive({ type: "mute", muted: true });
-      receive({ type: "park" });
+      void receive({ type: "mute", muted: true });
+      void receive({ type: "park" });
       await receive({ type: "request", id: 5, method: "createOffer" });
-      receive({ type: "activate" });
+      void receive({ type: "activate" });
       expect(track.enabled).toBe(false);
     });
 
@@ -317,9 +317,9 @@ describe("the phone as Pi's audio device", () => {
       const { media, receive, drain, track, failures, timers } = await active();
       media.hello();
       drain();
-      receive({ type: "park" });
+      void receive({ type: "park" });
       timers.advance(15_000);
-      receive({ type: "ping" });
+      void receive({ type: "ping" });
       timers.advance(15_000);
       expect(failures).toEqual([]);
       timers.advance(6_000);

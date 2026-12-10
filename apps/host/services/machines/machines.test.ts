@@ -272,7 +272,7 @@ describe("machine boundaries", () => {
       void manager.refreshLocal();
       await local("connected");
       expect(manager.list()[0]).toMatchObject({ kind: "local", state: "connected", runtime: "herdr-core" });
-    } finally { serveRuntime(null); manager.stop(); rmSync(dir, { recursive: true, force: true }); }
+    } finally { serveRuntime(null); await manager.stop(); rmSync(dir, { recursive: true, force: true }); }
   });
   it("tries again on a PC's read only while it waits to reconnect: a connected PC is read, a removed one left alone", async () => {
     const dir = mkdtempSync(join(tmpdir(), "herdr-proxy-retry-"));

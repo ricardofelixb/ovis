@@ -40,7 +40,7 @@ export function endText(end: PiVoiceEnd, t: Translate): string {
     case "unavailable": return t("Pi did not answer in this pane. Run /reload in Pi and try again.");
     case "busy": return t("A call is already on in this pane.");
     case "phone_busy": return t("Ovis already has a voice call on this phone.");
-    default: return t("The call was cut off.");
+    case "closed": return t("The call was cut off.");
   }
 }
 
@@ -257,7 +257,10 @@ function onFrame(frame: PiToPhoneFrame): void {
       else if (frame.code) finish({ kind: frame.code });
       else finish(null);
       break;
-    default:
+    case "close":
+    case "park":
+    case "ping":
+    case "request":
       break;
   }
 }

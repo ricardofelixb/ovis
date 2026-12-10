@@ -118,7 +118,12 @@ export class BrowserLiveMedia {
       case "close":
         this.close();
         break;
-      default:
+      case "ended":
+      case "phase":
+      case "ping":
+      case "transcript":
+      case "transcript-clear":
+      case "usage":
         break;
     }
   }

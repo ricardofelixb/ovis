@@ -282,16 +282,16 @@ describe("agents that speak their replies", () => {
 
   it("drops a reply waiting behind a slow transcript when Read aloud goes off, even if back on before its turn", async () => {
     await lineUp(["s2", "u2", "v2"], async (statuses) => {
-      await act(() => change!({ readAloud: false })); await show(statuses);
-      await act(() => change!({ readAloud: true })); await show(statuses);
+      await act(async () => change!({ readAloud: false })); await show(statuses);
+      await act(async () => change!({ readAloud: true })); await show(statuses);
       return statuses;
     });
   });
 
   it("drops a reply waiting behind a slow transcript when its agent is muted, even if unmuted before its turn", async () => {
     await lineUp(["s3", "u3", "v3"], async (statuses) => {
-      await act(() => change!({ mutedAgents: ["pc:u3"] })); await show(statuses);
-      await act(() => change!({ mutedAgents: [] })); await show(statuses);
+      await act(async () => change!({ mutedAgents: ["pc:u3"] })); await show(statuses);
+      await act(async () => change!({ mutedAgents: [] })); await show(statuses);
       return statuses;
     });
   });

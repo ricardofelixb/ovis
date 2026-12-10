@@ -32,7 +32,7 @@ for (const role of ["drive", "watch"] as const) {
       expect(await bounded(result.promise)).toEqual(role === "drive" ? { type: "ended", code: "not_pi" } : 403);
     } finally {
       link.stop();
-      fixture.close();
+      await fixture.close();
     }
   });
 }

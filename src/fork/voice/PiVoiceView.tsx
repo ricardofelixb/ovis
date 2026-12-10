@@ -136,6 +136,9 @@ function phaseText(voice: PiVoiceState, t: ReturnType<typeof useT>): string {
     case "working": return t("Working on it");
     case "speaking": return t("Speaking");
     case "muted": return t("Muted");
-    default: return t("Connecting…");
+    case "connecting":
+    case "error":
+    case "parked":
+    case "standby": return t("Connecting…");
   }
 }

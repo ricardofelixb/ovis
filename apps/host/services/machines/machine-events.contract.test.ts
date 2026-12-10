@@ -142,7 +142,7 @@ it("delivers only the browser device's initial and live Omarchy theme over WebSo
     expect(themes(laptop)).toHaveLength(before);
     laptop.socket.send(JSON.stringify({ type: "machine-events", enabled: true }));
     await laptop.wait((frame) => frame.type === "machine-event" && frame.event.type === "omarchy-theme" && frame.event.theme?.name === "miasma");
-  } finally { for (const client of clients) client.socket.close(); server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
+  } finally { for (const client of clients) client.socket.close(); await server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
 });
 
 it("tells a client that asks for notice the roster's revision in place of the roster, which its roster read answers", async () => {

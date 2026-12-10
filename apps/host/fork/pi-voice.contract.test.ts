@@ -31,9 +31,9 @@ beforeAll(() => {
   watchBase = `http://127.0.0.1:${watched.port}`;
 });
 
-afterAll(() => {
-  owner?.stop();
-  watched?.stop();
+afterAll(async () => {
+  await owner?.stop();
+  await watched?.stop();
   rmSync(root, { recursive: true, force: true });
 });
 
