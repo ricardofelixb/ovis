@@ -18,9 +18,9 @@ function fixture(files: Record<string, string>): string {
 }
 
 it("uses upstream's unit file boundary, including Copilot, with no hidden exclusions", () => {
-  const unit = ["src/a.test.tsx", "shared/a.test.ts", "server/copilot.test.ts", "scripts/a.test.ts", "telemetry/a.test.ts", "push-relay/a.test.ts", "relay/a.test.ts", "integrations/a.test.ts"];
-  const integration = ["server/a.contract.test.ts", "server/updater.test.ts", "server/herdr/a.test.ts", "server/pty/a.test.ts"];
-  const root = fixture(Object.fromEntries([...unit, ...integration, "other/a.test.ts", "src/not-a-test.ts"].map((name) => [name, ""])));
+  const unit = ["src/a.test.tsx", "server/a.test.ts", "scripts/a.test.ts", "apps/host/agents/copilot/a.test.ts", "apps/host/integrations/a.test.ts", "apps/telemetry/a.test.ts", "apps/push-relay/a.test.ts", "apps/relay/a.test.ts", "apps/cli/a.test.ts", "apps/tui/a.test.ts", "packages/protocol/a.test.ts"];
+  const integration = ["apps/host/a.contract.test.ts", "apps/host/services/updates/updater.test.ts", "apps/host/herdr/a.test.ts", "apps/host/pty/a.test.ts"];
+  const root = fixture(Object.fromEntries([...unit, ...integration, "shared/stale.test.ts", "other/a.test.ts", "src/not-a-test.ts"].map((name) => [name, ""])));
   expect(selectUnitFiles(root)).toEqual(unit.sort());
 });
 
