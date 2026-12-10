@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { HerdrUpdateStatus } from "../../shared/update.ts";
+import type { HerdrUpdateStatus } from "../../packages/protocol/update.ts";
 import { fetchHerdrUpdate, requestHerdrUpdate } from "./api.ts";
 import { usePageVisible } from "./visibility.ts";
 
 /**
  * herdr itself, updated from Settings: the server runs `herdr update --handoff` on its own PC
- * (server/herdr-update.ts). Asked only while Settings is open; an update in progress is
+ * (apps/host/services/updates/herdr-update.ts). Asked only while Settings is open; an update in progress is
  * followed closely, since it replaces the herdr server under the open terminals.
  */
 export function useHerdrUpdate(enabled: boolean) {

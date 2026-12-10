@@ -2,21 +2,22 @@
  *   bun scripts/release-guards.ts --base <sha>      CI (ci.yml, Fast checks): a remote-vN tag may still be unpublished
  *   bun scripts/release-guards.ts --release X.Y.Z   release.yml preflight: remote-vN must be published from this tree,
  *                                                   its manifest and archives downloadable, not only tagged
- *   bun scripts/release-guards.ts --worker-deployed after `wrangler deploy`: records the Worker in telemetry/deployed.json
+ *   bun scripts/release-guards.ts --worker-deployed after `wrangler deploy`: records the Worker in apps/telemetry/deployed.json
  *
  * Reads tags, so a shallow checkout fetches them first (ci.yml does).
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import ts from "typescript-api";
 import { releaseNotes } from "./release-notes.ts";
-import { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../server/bundle-version.ts";
-export { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../server/bundle-version.ts";
-import { SUMMARIES_FILE } from "../server/release-notes.ts";
-import { discard, readCappedJson, REMOTE_LIMITS, RemoteResponseInvalid, RemoteResponseTooLarge } from "../server/remote-json.ts";
+import { SUMMARIES_FILE } from "../apps/host/services/updates/release-notes.ts";
+import { discard, readCappedJson, REMOTE_LIMITS, RemoteResponseInvalid, RemoteResponseTooLarge } from "../apps/host/platform/remote-json.ts";
+import { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../apps/host/fork/bundle-version.ts";
+export { BUNDLE_PATHSPECS, bundleInput, BUNDLE_WORKFLOW, bunPins, dependencies } from "../apps/host/fork/bundle-version.ts";
 
 const root = resolve(import.meta.dir, "..");
-const MACHINES = "shared/machines.ts";
+const MACHINES = "packages/protocol/machines.ts";
 
 export const bundleVersion = (machines: string): string => {
   const version = /^export const REMOTE_BUNDLE_VERSION = "(\d+)";$/m.exec(machines)?.[1];
@@ -108,18 +109,39 @@ export async function publishedProblems(version: number, get: Get = fetch): Prom
   return unreachable.length > 0 ? [`remote-v${version} is not published: ${unreachable.join("; ")}. ${wait}`] : [];
 }
 
-export const WORKER_SOURCES = ["telemetry/worker.ts", "shared/telemetry.ts"];
-export const DEPLOYED_FILE = "telemetry/deployed.json";
+export const WORKER_SOURCES = ["apps/telemetry/worker.ts", "packages/protocol/telemetry.ts"];
+export const DEPLOYED_FILE = "apps/telemetry/deployed.json";
+/**
+ * A relative import's folders say where a file sits, not what the Worker runs, so it counts as `./<file name>`:
+ * moving the sources keeps the fingerprint, while any other edit, an import of a different file included, changes it.
+ * Only real module specifiers are read, from the syntax tree; import-looking text inside a string counts as written.
+ */
+function relativeImportsAsNames(source: string): string {
+  const file = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  const edits: { start: number; end: number; text: string }[] = [];
+  const visit = (node: ts.Node): void => {
+    let specifier: ts.Node | undefined;
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) specifier = node.moduleSpecifier;
+    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) specifier = node.arguments[0];
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) specifier = node.argument.literal;
+    if (specifier !== undefined && ts.isStringLiteralLike(specifier) && /^\.\.?\//.test(specifier.text)) {
+      edits.push({ start: specifier.getStart(file) + 1, end: specifier.getEnd() - 1, text: `./${specifier.text.slice(specifier.text.lastIndexOf("/") + 1)}` });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return edits.sort((a, b) => b.start - a.start).reduce((text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end), source);
+}
 export const workerFingerprint = (sources: string[]): string => {
   const hash = createHash("sha256");
-  for (const source of sources) hash.update(source.replace(/\r\n/g, "\n")).update("\0");
+  for (const source of sources) hash.update(relativeImportsAsNames(source.replace(/\r\n/g, "\n"))).update("\0");
   return hash.digest("hex");
 };
 
 /** The strict Worker refuses a settings snapshot whose keys or values it does not know, so an app that sends a newer one loses its events. */
 export function workerProblems(current: string, deployed: string | undefined): string[] {
   if (current === deployed) return [];
-  return [`${WORKER_SOURCES.join(" or ")} changed since the Worker was last deployed (${DEPLOYED_FILE}). The deployed Worker refuses a settings snapshot with a key or value it does not know, so this release's events would be lost. Any edit to those files counts, comments and client-only exports included; a redeploy that changes nothing is the expected cost. Deploy the Worker first (telemetry/README.md: database columns, then \`bunx wrangler deploy\` from telemetry/), then run \`bun scripts/release-guards.ts --worker-deployed\` and commit ${DEPLOYED_FILE} in the release PR (or a follow-up PR when it already merged).`];
+  return [`${WORKER_SOURCES.join(" or ")} changed since the Worker was last deployed (${DEPLOYED_FILE}). The deployed Worker refuses a settings snapshot with a key or value it does not know, so this release's events would be lost. Any edit to those files counts, comments and client-only exports included; a redeploy that changes nothing is the expected cost. Deploy the Worker first (apps/telemetry/README.md: database columns, then \`bunx wrangler deploy\` from apps/telemetry/), then run \`bun scripts/release-guards.ts --worker-deployed\` and commit ${DEPLOYED_FILE} in the release PR (or a follow-up PR when it already merged).`];
 }
 
 export function metadataProblems(read: (path: string) => string, version: string): string[] {

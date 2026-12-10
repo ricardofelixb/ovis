@@ -1,11 +1,11 @@
-import type { HerdrPane, PluginAction, PluginActions, TabInfo, WorkspaceInfo } from "../../shared/protocol.ts";
+import type { HerdrPane, PluginAction, PluginActions, TabInfo, WorkspaceInfo } from "../../packages/protocol/protocol.ts";
 import { t as moduleT, type Translate } from "./i18n.ts";
 import { paneStatus, type KnownStatus } from "./status.ts";
 import { tabLabel } from "./tabName.ts";
 
 export type PaletteStatusFilter = "all" | Exclude<KnownStatus, "unknown" | "failed">;
 
-/** The chip a pane answers to: a failed turn needs the reader, as the Agents list's groups file it (shared/attention.ts agentGroup). */
+/** The chip a pane answers to: a failed turn needs the reader, as the Agents list's groups file it (packages/protocol/attention.ts agentGroup). */
 const chipOf = (status: KnownStatus): KnownStatus => status === "failed" ? "blocked" : status;
 
 export const STATUS_FILTERS: readonly PaletteStatusFilter[] = ["all", "blocked", "working", "idle", "done", "waiting"];
@@ -158,8 +158,4 @@ export function scorePanes(query: string, panes: readonly HerdrPane[], workspace
     .filter((entry): entry is typeof entry & { score: number } => entry.score !== null)
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map(({ pane, score }) => ({ pane, score }));
-}
-
-export function rankPanes(query: string, panes: readonly HerdrPane[], workspaces: readonly WorkspaceInfo[], context: PaletteSearchContext = {}): HerdrPane[] {
-  return scorePanes(query, panes, workspaces, context).map(({ pane }) => pane);
 }

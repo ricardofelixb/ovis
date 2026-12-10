@@ -728,8 +728,8 @@ export async function checkLineImagePaste(browser: Browser, origin: string, pane
  * one Enter of the bridge's own after them.
  */
 async function checkCanonicalSubmit(browser: Browser): Promise<void> {
-  const { createServer } = await import("../server/index.ts");
-  const { herdrRpc, workspaceCreate, workspaceClose } = await import("../server/herdr/client.ts");
+  const { createServer } = await import("../apps/host/index.ts");
+  const { herdrRpc, workspaceCreate, workspaceClose } = await import("../apps/host/herdr/client.ts");
   const { existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -846,7 +846,7 @@ async function checkCanonicalSubmit(browser: Browser): Promise<void> {
       } finally { await context.close(); }
     }
   } finally {
-    servers.attached.stop(); servers.mirror.stop();
+    await servers.attached.stop(); await servers.mirror.stop();
     for (const id of owned) await workspaceClose(id).catch(() => {});
     rmSync(root, { recursive: true, force: true });
   }
@@ -918,8 +918,8 @@ async function checkKeyBarWhileLineComposes(browser: Browser, origin: string, pa
 
 if (import.meta.main) {
   await import("./test-herdr.ts");
-  const { createServer } = await import("../server/index.ts");
-  const { workspaceCreate, workspaceClose } = await import("../server/herdr/client.ts");
+  const { createServer } = await import("../apps/host/index.ts");
+  const { workspaceCreate, workspaceClose } = await import("../apps/host/herdr/client.ts");
   const { chromium } = await import("playwright-core");
   const { mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -936,7 +936,7 @@ if (import.meta.main) {
     }
     await checkTerminalInput(browser, `http://127.0.0.1:${server.port}`, panes[0]!, panes[1]!);
   } finally {
-    await browser.close(); server.stop();
+    await browser.close(); await server.stop();
     for (const id of owned) await workspaceClose(id);
     rmSync(root, { recursive: true, force: true });
   }

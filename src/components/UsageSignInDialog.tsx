@@ -1,6 +1,6 @@
 /**
  * Signs Claude Code or Codex in from the browser. The server runs the agent's own login on the PC in a
- * terminal of its own that no herdr pane shows (server/usage-login.ts), and this dialog follows it: it shows the page to open
+ * terminal of its own that no herdr pane shows (apps/host/services/usage/usage-login.ts), and this dialog follows it: it shows the page to open
  * (and Codex's one-time code), takes the code Claude's page shows and types it into the login, and says
  * how it ended. The CLI writes its own credentials; the code lives only in the input until it is sent.
  * Open terminal stops it and starts the same sign-in in a terminal tab instead; closing the dialog stops it.
@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { createPortal } from "react-dom";
 import { Check, Copy, ExternalLink as ExternalLinkIcon, SquareTerminal, X } from "lucide-react";
 
-import type { UsageLoginPrompt, UsageLoginRequest } from "../../shared/usage-login.ts";
+import type { UsageLoginPrompt, UsageLoginRequest } from "../../packages/protocol/usage-login.ts";
 import { ApiError, cancelUsageLogin, fetchUsageLoginAccounts, fetchUsageLoginPrompt, followUsageLogin, sendUsageLoginCode, startUsageLogin } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { useT } from "../lib/i18n.ts";

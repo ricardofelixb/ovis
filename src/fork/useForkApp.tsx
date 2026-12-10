@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { Machine } from "../../shared/machines.ts";
+import type { Machine } from "../../packages/protocol/machines.ts";
 import { pageTitle } from "../lib/headerSessions.ts";
 import { usePaneLinkOpener } from "./usePaneLinkOpener.ts";
 import { useNotificationState } from "../lib/useNotifications.ts";

@@ -1,4 +1,4 @@
-import type { SessionSnapshot } from "../../../shared/protocol.ts";
+import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { useAppLayout, useMachineApi, useMachineId } from "../../lib/machineContext.tsx";
 import { useRepositoryWorkspaces } from "../../lib/repositoryWorkspaces.ts";
 import { useWorktreeBranches } from "../../lib/useWorktreeBranches.ts";

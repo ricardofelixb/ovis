@@ -3,7 +3,7 @@ import { ChevronRight, FileDiff, FileMinus, FilePlus, FileSymlink, LoaderCircle,
 
 import { RenderBoundary } from "../../components/RenderBoundary.tsx";
 
-import type { GithubEntry, GithubFilePatch, GithubPull, GithubPullDetail, GithubThread } from "../../../shared/github.ts";
+import type { GithubEntry, GithubFilePatch, GithubPull, GithubPullDetail, GithubThread } from "../../../packages/protocol/github.ts";
 import { getJson } from "../../lib/api.ts";
 import { useT } from "../../lib/i18n.ts";
 import { diffColorable, diffStyleFor } from "../../lib/repoDiff.ts";

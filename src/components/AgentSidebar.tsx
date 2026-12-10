@@ -2,10 +2,10 @@ import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
 
-import type { Machine } from "../../shared/machines.ts";
-import { paneStorageId } from "../../shared/machines.ts";
-import { paneTokenValues } from "../../shared/pane-tokens.ts";
-import type { AgentStatus, HerdrPane, HerdrWorkspace, PaneContext, PlanSummary, TabInfo } from "../../shared/protocol.ts";
+import type { Machine } from "../../packages/protocol/machines.ts";
+import { paneStorageId } from "../../packages/protocol/machines.ts";
+import { paneTokenValues } from "../../packages/protocol/pane-tokens.ts";
+import type { AgentStatus, HerdrPane, HerdrWorkspace, PaneContext, PlanSummary, TabInfo } from "../../packages/protocol/protocol.ts";
 import { currentAgentRowTokens, subscribeAgentRowTokens } from "../lib/agentRowTokens.ts";
 import { useT } from "../lib/i18n.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
@@ -316,7 +316,7 @@ export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stat
   // pins, locks, mutes and named groups, shared with the host tree's agent rows (agentOwnMenu.ts)
   const ownMenu = useAgentOwnMenu(machines, watching);
   const { pinned, muted, locked, togglePin } = ownMenu;
-  // which `$name` tokens herdr's own sidebar draws, from this server's herdr config (server/herdr-sidebar.ts)
+  // which `$name` tokens herdr's own sidebar draws, from this server's herdr config (apps/host/herdr-host/herdr-sidebar.ts)
   const rowTokens = useSyncExternalStore(subscribeAgentRowTokens, currentAgentRowTokens, currentAgentRowTokens);
   const activity = useSidebarActivity();
   // Settings → Agents order: herdr's order, or Activity across PCs using the hub's change times;

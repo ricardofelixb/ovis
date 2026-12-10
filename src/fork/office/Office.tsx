@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { LOCAL_MACHINE, type Machine } from "../../../shared/machines.ts";
+import { LOCAL_MACHINE, type Machine } from "../../../packages/protocol/machines.ts";
 import { getJson } from "../../lib/api.ts";
 import { agentGroup, type AgentGroup, type AgentRow } from "../../lib/agentRoster.ts";
-import type { AgentStatus } from "../../../shared/protocol.ts";
+import type { AgentStatus } from "../../../packages/protocol/protocol.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";
 import { DETACHED, usePaneBranch } from "../../lib/paneBranch.ts";
 import { sidebarPinKey } from "../../lib/sidebarPins.ts";

@@ -69,7 +69,7 @@ keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab   #
 `bundleRelease` refuses a shell that is not a release's (`app/bundled-shell/shell-provenance.json`), one whose
 `index.html` misses a file it starts with, and a build that loads the shell from the network
 (`OVIS_APP_SHELL=hosted`, the default with `OVIS_APP_URL`). The release that ships also adds its line to
-`server/relay/store-app-versions.json`, which the PCs' app floor reads.
+`apps/host/relay/store-app-versions.json`, which the PCs' app floor reads.
 
 | Field | Rule |
 |---|---|
@@ -182,7 +182,7 @@ accesses" that data, and Ovis shows it, so it does not apply. Three routes leave
     adds no Approximate location answer (the declared one comes from the usage counts).
   - The phone's relay key goes to the PC in place of a cookie, under Device or other IDs.
 - **On to the developer, from the PC**: the Ovis server on the PC sends anonymous usage counts to
-  the developer's telemetry Worker (`server/telemetry.ts`, `telemetry/worker.ts`). The client the
+  the developer's telemetry Worker (`apps/host/services/telemetry.ts`, `apps/telemetry/worker.ts`). The client the
   phone opens tells the PC its settings (`TelemetryNotice` in
   `src/components/TelemetryControls.tsx`), and the PC puts the settings of the last browser or
   phone that told it into those counts. Details below the table.
@@ -199,7 +199,7 @@ accesses" that data, and Ovis shows it, so it does not apply. Three routes leave
   not personal info or a device identifier, so they add no data type. The app offers **Delete account** (Devices > Account), which erases them at
   once; `https://ovis.sh/privacy/#account` says how.
 - **To the developer's push relay, from the phone**: once alerts are turned on, the app registers
-  its FCM push token with `push.ovis.sh` (`push-relay/`), which keeps it to forward the PC's
+  its FCM push token with `push.ovis.sh` (`apps/push-relay/`), which keeps it to forward the PC's
   end-to-end encrypted alerts through FCM.
 
 Answers:

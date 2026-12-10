@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { PhoneToPiFrame, PiToPhoneFrame } from "../../shared/pi-voice.ts";
+import type { PhoneToPiFrame, PiToPhoneFrame } from "../../packages/protocol/pi-voice.ts";
 import { BrowserLiveMedia, type PiVoiceMediaDeps } from "./piVoiceMedia.ts";
 
 /** The browser's media objects, as much of them as the call touches. */

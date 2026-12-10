@@ -6,7 +6,7 @@
  * see THIRD_PARTY_NOTICES.md. The constants and the closed-form spring are the same, so the orb
  * moves as it does there; the modes are the ones Pi's call phases need.
  */
-import type { PiVoicePhase } from "../../shared/pi-voice.ts";
+import type { PiVoicePhase } from "../../packages/protocol/pi-voice.ts";
 
 export const ORB_MAX_SCALE = 1.15;
 

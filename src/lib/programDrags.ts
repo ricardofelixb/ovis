@@ -1,4 +1,4 @@
-import type { PaneInfo } from "../../shared/protocol.ts";
+import type { PaneInfo } from "../../packages/protocol/protocol.ts";
 
 /**
  * Whether the program in a pane reads a plain drag itself, so the terminal hands the drag on rather

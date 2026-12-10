@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { LOCAL_MACHINE, type Machine } from "../../shared/machines.ts";
+import { LOCAL_MACHINE, type Machine } from "../../packages/protocol/machines.ts";
 import { openExternal } from "../lib/externalLink.ts";
 import { remotePcUrl, type WebPanelOpener } from "../lib/webPanel.ts";
 

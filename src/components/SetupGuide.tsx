@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { ArrowRight, Bell, BellRing, Check, ChevronLeft, Circle, CircleCheck, Copy, ExternalLink as ExternalLinkIcon, TriangleAlert, Folder, Gauge, Globe, Info, KeyRound, LoaderCircle, Network, Play, RefreshCw, RotateCw, Smartphone, Wifi, X } from "lucide-react";
 
-import type { AgentCatalogEntry, AgentCatalogRow } from "../../shared/agent-catalog.ts";
-import type { HealthAuth, PairingCode, RemoteAccess } from "../../shared/protocol.ts";
+import type { AgentCatalogEntry, AgentCatalogRow } from "../../packages/protocol/agent-catalog.ts";
+import type { HealthAuth, PairingCode, RemoteAccess } from "../../packages/protocol/protocol.ts";
 import type { SecurityFacts } from "../lib/useAccess.ts";
 import { ApiError, createWorkspace, fetchAgentCatalog, fetchDevices, fetchRemoteAccess, fetchUsage, startPairing } from "../lib/api.ts";
 import { STORE_PAGES } from "../lib/appShell.ts";
@@ -99,7 +99,7 @@ export function SetupGuide(props: SetupGuideProps) {
     setReady([]);
     setAnnounced("");
     setChecking(true);
-    import("../../shared/agent-catalog.ts").then((module) => setKnown(module.AGENT_CATALOG), () => {});
+    import("../../packages/protocol/agent-catalog.ts").then((module) => setKnown(module.AGENT_CATALOG), () => {});
     fetchAgentCatalog(machineId).then((answer) => {
       if (ask !== asked.current) return;
       setCatalog(answer.agents);
@@ -774,7 +774,7 @@ function PhoneBox({ opening, onWithdraw, auth, security, onOpenSettings, onPaire
     </div>
   );
   if (way === "other") return <PhoneQr auth={auth} onOpenSettings={onOpenSettings} onPaired={onPaired} onPhonePaired={onPhonePaired} />;
-  // as Settings → Phone works it out: the relay closes a gate still open with no token set (server/relay/service.ts)
+  // as Settings → Phone works it out: the relay closes a gate still open with no token set (apps/host/relay/service.ts)
   const closesGate = security.state === "known" && security.summary.pairing_gate === "open" && !security.summary.token_configured;
   return <RelayBox relay={relay} auth={auth} closesGate={closesGate} opensAll={opensAll} relayOnly={security.state === "known" && relayOnlyPc(security.summary)} onPaired={onPaired} onPhonePaired={onPhonePaired} onOther={() => setOther(true)} />;
 }

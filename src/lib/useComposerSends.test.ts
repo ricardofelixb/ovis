@@ -5,14 +5,14 @@ import { testTerminal } from "./ghostty/testTerminal.test-support.ts";
 import { readFileSync } from "node:fs";
 import { claudeMainAtRest } from "./compose.ts";
 import { inputRowState, readScreen, readScreenLines } from "./inputRow.ts";
-import { paneStorageId } from "../../shared/machines.ts";
+import { paneStorageId } from "../../packages/protocol/machines.ts";
 import { PendingMessageStore, pendingMessages } from "./pendingMessages.ts";
 import { paneLifetimes } from "./paneLifetime.ts";
 import { composerDrafts } from "./composerDraft.ts";
 import { useComposerSends, type ComposerSendsDeps } from "./useComposerSends.ts";
 import type { HerdrSocket, SubmitDelivery, SubmitResult } from "./ws.ts";
 import { currentWaitingSends, forgetWaitingSends, settleWaitingSends, waitingKey } from "./sentWaiting.ts";
-import type { InteractivePrompt } from "../../shared/protocol.ts";
+import type { InteractivePrompt } from "../../packages/protocol/protocol.ts";
 
 function savedStorage() {
   const data = new Map<string, string>(), storage = paneLifetimes.paneStorage;
@@ -179,7 +179,7 @@ it("display-only intent never turns into a queue discard after an uncertain row 
 
 const waiting = "Waiting for 2 background agents to finish";
 const idleBox = ["─".repeat(40), "❯", "─".repeat(40)];
-const closedClaude = readFileSync(new URL("../../server/fixtures/claude-rewind-2.1.304-closed-40.txt", import.meta.url), "utf8");
+const closedClaude = readFileSync(new URL("../../apps/host/fixtures/claude-rewind-2.1.304-closed-40.txt", import.meta.url), "utf8");
 
 it("refuses composer choices and confirmation while the answered card waits for its next read", async () => {
   const prompt: InteractivePrompt = {

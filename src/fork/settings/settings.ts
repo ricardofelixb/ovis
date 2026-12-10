@@ -1,5 +1,5 @@
-import { isPiVoice, type PiVoice } from "../../../shared/pi-voice.ts";
-import { SPEECH_DEFAULT_VOICE, SPEECH_VOICES, type SpeechVoice } from "../../../shared/speech.ts";
+import { isPiVoice, type PiVoice } from "../../../packages/protocol/pi-voice.ts";
+import { SPEECH_DEFAULT_VOICE, SPEECH_VOICES, type SpeechVoice } from "../../../packages/protocol/speech.ts";
 
 import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../../lib/keyBar.ts";
 

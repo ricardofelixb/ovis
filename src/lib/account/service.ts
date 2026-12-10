@@ -3,16 +3,16 @@
  * directory of the account's PCs, and the tokens a sign-in gives. Answers are parsed here, at the
  * edge; a token is never logged or put in an error's text.
  */
-import { accountLabel, accountOsOf, deviceOs, type AccountAsker, type AccountOs } from "../../../shared/account-asker.ts";
-import { signAllow } from "../../../shared/account-allow.ts";
-import { isAccountKeyEncoding } from "../../../shared/account-records.ts";
-import type { AccountLimits } from "../../../shared/protocol.ts";
+import { accountLabel, accountOsOf, deviceOs, type AccountAsker, type AccountOs } from "../../../packages/protocol/account-asker.ts";
+import { signAllow } from "../../../packages/protocol/account-allow.ts";
+import { isAccountKeyEncoding } from "../../../packages/crypto/account-records.ts";
+import type { AccountLimits } from "../../../packages/protocol/protocol.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { isIsoTime, newRecordId, pcAddSigningBytes, registerSigningBytes, type AccountRecord, type BlockRecord, type RemoveRecord, type PcAddPurpose } from "../../../shared/account-records.ts";
-import { isWssOrigin } from "../../../shared/relay-offer.ts";
-import { toBase64Url } from "../../../shared/relay-pair-sas.ts";
-import { GLOBAL_APP } from "../../../shared/relay-regions.ts";
+import { isIsoTime, newRecordId, pcAddSigningBytes, registerSigningBytes, type AccountRecord, type BlockRecord, type RemoveRecord, type PcAddPurpose } from "../../../packages/crypto/account-records.ts";
+import { isWssOrigin } from "../../../packages/mux/relay-offer.ts";
+import { toBase64Url } from "../../../packages/crypto/relay-pair-sas.ts";
+import { GLOBAL_APP } from "../../../packages/protocol/relay-regions.ts";
 import { identityAnswer, type AccountIdentityList } from "./identityAnswers.ts";
 import { registeredDevices } from "./registeredDevices.ts";
 import type { PcProofFields } from "./pcProof.ts";
@@ -1243,6 +1243,21 @@ export class AccountService {
   }
 }
 
+/**
+ * Each method of the shared client is read off its class's prototype, as any instance's is, through a getter the
+ * instance cannot lose (not configurable, so nothing can redefine it): a test's spy on this instance fails at once (bun's
+ * spyOn takes no accessor) instead of leaving it an own copy of the method, which would hide every later spy on
+ * AccountService.prototype in the same test process. Freezing would not do: bun's spyOn adds that copy even to a frozen object.
+ */
+function readThroughPrototype<T extends object>(instance: T): T {
+  const prototype = Object.getPrototypeOf(instance) as Record<string, unknown>;
+  for (const name of Object.getOwnPropertyNames(prototype)) {
+    if (name === "constructor" || typeof Object.getOwnPropertyDescriptor(prototype, name)?.value !== "function") continue;
+    Object.defineProperty(instance, name, { get: () => prototype[name], enumerable: false, configurable: false });
+  }
+  return instance;
+}
+
 /** The browser's account client, shared by the sign-in surfaces and actions under that sign-in. */
-export const indexedAccountService = new AccountService({ store: indexedAccountStore });
+export const indexedAccountService = readThroughPrototype(new AccountService({ store: indexedAccountStore }));
 export const ACCOUNT_SIGN_OUT_EVENT = "ovis:account-sign-out";

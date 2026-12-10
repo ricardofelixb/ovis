@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { act, createElement } from "react";
 import { openPage, type Page } from "./page.fixture.ts";
-import type { SlashCommand } from "../../shared/protocol.ts";
+import type { SlashCommand } from "../../packages/protocol/protocol.ts";
 import { invalidatePaneCommands } from "./paneCommandCache.ts";
 import { usePaneCommands } from "./usePaneCommands.ts";
 
-const config: SlashCommand = { name: "config", description: "Open config", source: "builtin", visibility: "terminal" };
+const config: SlashCommand = { name: "config", description: "Open config", source: "builtin" };
 
 describe("usePaneCommands after a failed read", () => {
   let page: Page;

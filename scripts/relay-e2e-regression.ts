@@ -2,7 +2,7 @@
  * The relay end to end, cross-origin as in production: the hosted shell (dist-shell/, served as
  * Cloudflare Pages serves it by scripts/pages-static.ts, under its real _headers and _redirects)
  * on one loopback origin, two PCs (`createServer`, each with its own mkdtemp state dir, on the
- * isolated herdr test session) on others, and one Bun relay (relay/bun.ts) between them. The page
+ * isolated herdr test session) on others, and one Bun relay (apps/relay/bun.ts) between them. The page
  * never reaches a PC except through the relay WebSocket. Run after `bun run build:shell`.
  *
  * The shell accepts only a wss: relay and a PC only a wss: relay origin, so both name
@@ -37,11 +37,11 @@ import { join, resolve } from "node:path";
 import { $ } from "bun";
 import { chromium } from "playwright-core";
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import { startBunRelay } from "../relay/bun.ts";
-import type { BunRelay } from "../relay/bun.ts";
-import { paneRead, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
-import { decodeOffer, encodeOffer } from "../shared/relay-offer.ts";
-import type { RelayOffer } from "../shared/relay-offer.ts";
+import { startBunRelay } from "../apps/relay/bun.ts";
+import type { BunRelay } from "../apps/relay/bun.ts";
+import { paneRead, workspaceClose, workspaceCreate } from "../apps/host/herdr/client.ts";
+import { decodeOffer, encodeOffer } from "../packages/mux/relay-offer.ts";
+import type { RelayOffer } from "../packages/mux/relay-offer.ts";
 import { chromePath } from "./chrome-path.ts";
 import { assertCspClean, watchCsp } from "./csp-violations.ts";
 import type { CspWatch } from "./csp-violations.ts";
@@ -425,8 +425,8 @@ async function main(): Promise<void> {
   } finally {
     for (const context of contexts) await context.close().catch(() => undefined);
     await browser?.close();
-    site.stop(true);
-    for (const pc of pcs) { await pc.service.shutdown(); pc.app.stop(); }
+    await site.stop(true);
+    for (const pc of pcs) { await pc.service.shutdown(); await pc.app.stop(); }
     await relay?.stop();
     for (const id of workspaces) await workspaceClose(id).catch(() => undefined);
     rmSync(root, { recursive: true, force: true });

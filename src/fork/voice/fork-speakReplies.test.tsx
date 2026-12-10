@@ -1,11 +1,11 @@
 import { act } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { Volume2, VolumeX } from "lucide-react";
-import { paneStorageId, type Machine } from "../../../shared/machines.ts";
+import { paneStorageId, type Machine } from "../../../packages/protocol/machines.ts";
 import type { Translate } from "../../lib/i18n.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider, useSettings, type Settings } from "../../lib/settings.ts";
-import type { ConversationPart } from "../../../shared/protocol.ts";
+import type { ConversationPart } from "../../../packages/protocol/protocol.ts";
 import { forkSpeakRepliesItem, replyToSpeak, talkTo, useSpeakReplies } from "./speakReplies.tsx";
 import { stopSpeech } from "./speech.ts";
 import { fakeBuffer, silentWav } from "./speech.fixture.ts";

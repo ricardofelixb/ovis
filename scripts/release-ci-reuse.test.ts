@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   CI_JOBS, CI_MATRIX_JOB, CI_SHARD_COUNTS, CI_WORKFLOW, type Finding, type Get, jobsFinding, jobsPath, main, matrixJobs, namesProblem,
   outputLines, pushRun, type Run, reuse, runProblem, runsPath,
 } from "./release-ci-reuse.ts";
 import { root, runScript } from "./shell-workflow-rules.ts";
-import { files, read } from "./source-scan.ts";
+import { HOME, read, under } from "./source-scan.ts";
 
 const REPO = "ovis-sh/ovis";
 const SHA = "c99017754cb330143589afb2f74473828b86615e";
@@ -822,7 +822,7 @@ describe("ci.yml", () => {
   ];
 
   it("reads the event from the runner's environment only where a push run may differ from Release's own", () => {
-    const reading = files("{src,shared,server,scripts,telemetry,push-relay,relay,integrations,tui}/**/*.{ts,tsx,js,mjs,cjs,sh}")
+    const reading = [...new Set(under([HOME.web, HOME.shared, HOME.hc, HOME.host, HOME.scripts, HOME.telemetry, HOME.pushRelay, HOME.relay, HOME.integrations, HOME.tui], "**/*.{ts,tsx,js,mjs,cjs,sh}"))].sort()
       .filter((file) => file !== "scripts/release-ci-reuse.test.ts" && /\bGITHUB_EVENT_(?:NAME|PATH)\b/.test(read(file)));
     expect(reading, "A script or a test reads the event from the runner's environment somewhere new, or no longer where it did. What it does with it differs between main's push run and the Release run's own ci.yml: list the file in EVENT_VARIABLE_READS with why a Release run may still take main's run").toEqual([...EVENT_VARIABLE_READS].sort());
     expect(read(".github/actions/setup-ci/action.yml")).not.toMatch(/\bgithub\.event|\bGITHUB_EVENT_/);
@@ -861,21 +861,21 @@ describe("ci.yml", () => {
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "true", BASE_SHA: base })).toBe("draft=true\ncode=false\nbrowser=true\nserver=true\n");
 
       const docsCommit = git("rev-parse", "HEAD");
-      mkdirSync(join(dir, "server/fixtures"), { recursive: true });
-      writeFileSync(join(dir, "server/fixtures/prompt.txt"), "Continue?\n");
-      git("add", "server/fixtures/prompt.txt");
+      mkdirSync(join(dir, "apps/host/fixtures"), { recursive: true });
+      writeFileSync(join(dir, "apps/host/fixtures/prompt.txt"), "Continue?\n");
+      git("add", "apps/host/fixtures/prompt.txt");
       git("commit", "-q", "-m", "update prompt fixture");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: docsCommit })).toBe("draft=false\ncode=true\nbrowser=true\nserver=true\n");
 
       const fixtureCommit = git("rev-parse", "HEAD");
-      git("mv", "server/fixtures/prompt.txt", "docs/prompt.txt");
+      git("mv", "apps/host/fixtures/prompt.txt", "docs/prompt.txt");
       git("commit", "-q", "-m", "move prompt to docs");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: fixtureCommit })).toBe("draft=false\ncode=true\nbrowser=true\nserver=true\n");
 
       const moved = git("rev-parse", "HEAD");
-      mkdirSync(join(dir, "server"), { recursive: true });
-      writeFileSync(join(dir, "server/store.test.ts"), "export {};\n");
-      git("add", "server/store.test.ts");
+      mkdirSync(join(dir, "apps/host"), { recursive: true });
+      writeFileSync(join(dir, "apps/host/store.test.ts"), "export {};\n");
+      git("add", "apps/host/store.test.ts");
       git("commit", "-q", "-m", "a unit test");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: moved })).toBe("draft=false\ncode=true\nbrowser=false\nserver=true\n");
       const tested = git("rev-parse", "HEAD");
@@ -900,7 +900,7 @@ describe("ci.yml", () => {
         git("commit", "-q", "-m", "another pull request, merged meanwhile");
         git("merge", "-q", "--no-ff", "-m", "the run's merge commit", branch);
       };
-      merged("unit-test-only", "server/other.test.ts", "src/Other.tsx");
+      merged("unit-test-only", "apps/host/other.test.ts", "src/Other.tsx");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: seen })).toBe("draft=false\ncode=true\nbrowser=false\nserver=true\n");
       merged("docs-only", "docs/other.md", "src/Another.tsx");
       expect(await decided({ EVENT_NAME: "pull_request", PR_DRAFT: "false", BASE_SHA: seen })).toBe("draft=false\ncode=false\nbrowser=true\nserver=true\n");
@@ -918,6 +918,15 @@ describe("ci.yml", () => {
       expect(await decided({ ...pr, BASE_SHA: before, HEAD_REPO: "ovis-sh/ovis" })).toMatch(/^draft=false\ncode=true\nbrowser=(true|false)\ninstaller=0123abc\nserver=(true|false)\n$/);
       expect(await decided({ ...pr, BASE_SHA: before, HEAD_REPO: "someone/ovis" })).not.toContain("installer=");
       for (const event of ["push", "workflow_dispatch"]) expect(await decided({ EVENT_NAME: event, PR_DRAFT: "", BASE_SHA: "", HEAD_SHA: "", HEAD_REPO: "", REPOSITORY: "ovis-sh/ovis" })).not.toContain("installer=");
+      const fresh = (Bun.YAML.parse(read(".github/workflows/windows-install.yml")) as { on: { pull_request: { paths: string[] } } }).on.pull_request.paths;
+      for (const path of ["apps/cli/plugin-launch.ts", "scripts/plugin-launch.ts", "apps/cli/plugin.ts", "scripts/plugin.ts", "apps/host/managed.ts", "server/managed.ts", "apps/host/supervisor.ts", "server/supervisor.ts", "apps/cli/plugin-entry.ts", "apps/cli/plugin-link.ts", "scripts/plugin-link.ts", "apps/host/index.ts", "server/index.ts"]) {
+        const parent = git("rev-parse", "HEAD");
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), "export {};\n");
+        git("add", path); git("commit", "-qm", path);
+        expect(await decided({ ...pr, BASE_SHA: parent, HEAD_REPO: "ovis-sh/ovis" }), `-StopHerdr: ${path}`).toContain("installer=0123abc\n");
+        expect(fresh.some((glob) => new Bun.Glob(glob).match(path)), `-Fresh: ${path}`).toBe(true);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

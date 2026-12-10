@@ -4,12 +4,12 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
-import { startBunRelay } from "../relay/bun.ts";
-import { fileInfo, fileResponse, pagePolicy } from "../server/file-view.ts";
-import { herdrRpc, sessionSnapshot, workspaceClose } from "../server/herdr/client.ts";
-import { opencodeImage } from "../server/opencode.ts";
-import { decodeOffer, encodeOffer } from "../shared/relay-offer.ts";
-import { relayResourcePath } from "../shared/relay-mux.ts";
+import { startBunRelay } from "../apps/relay/bun.ts";
+import { fileInfo, fileResponse, pagePolicy } from "../apps/host/services/files/file-view.ts";
+import { herdrRpc, sessionSnapshot, workspaceClose } from "../apps/host/herdr/client.ts";
+import { opencodeImage } from "../apps/host/agents/opencode/opencode.ts";
+import { decodeOffer, encodeOffer } from "../packages/mux/relay-offer.ts";
+import { relayResourcePath } from "../packages/mux/relay-mux.ts";
 import { fileUrl } from "../src/lib/api.ts";
 import { userMessageImages } from "../src/lib/chatImages.ts";
 import { readerHref } from "../src/lib/fileReader.ts";
@@ -691,9 +691,9 @@ export async function relayMediaQa(tree: RelayServerTree): Promise<void> {
       await bounded(Promise.all([disconnected, browser.close()]), "browser close");
       assert.equal(browser.isConnected(), false);
       const ports = [shell.port, remote?.port, relay.port, ...pcs.map((p) => p.app.port)];
-      shell.stop(true);
-      remote?.stop(true);
-      for (const p of pcs) { await bounded(p.service.shutdown(), `${p.name} relay service shutdown`); p.app.stop(); }
+      await shell.stop(true);
+      await remote?.stop(true);
+      for (const p of pcs) { await bounded(p.service.shutdown(), `${p.name} relay service shutdown`); await p.app.stop(); }
       await bounded(relay.stop(), "relay stop");
       for (const workspace of workspaces) await bounded(workspaceClose(workspace), `workspace ${workspace} close`);
       for (const port of ports) if (port !== undefined) {

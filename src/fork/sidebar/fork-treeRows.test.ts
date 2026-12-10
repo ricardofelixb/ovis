@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Machine } from "../../../shared/machines.ts";
-import type { HerdrPane } from "../../../shared/protocol.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { agentRowTitle } from "../../components/AgentSidebar.tsx";
 import { agentRoster } from "../../lib/agentRoster.ts";
 import { agentTabName } from "../../lib/sidebarAgents.ts";

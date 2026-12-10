@@ -1,4 +1,4 @@
-import { PI_VOICE_FEATURES, type PhoneToPiFrame, type PiToPhoneFrame, type PiVoiceRequest } from "../../shared/pi-voice.ts";
+import { PI_VOICE_FEATURES, type PhoneToPiFrame, type PiToPhoneFrame, type PiVoiceRequest } from "../../packages/protocol/pi-voice.ts";
 import { nativeCallAudio } from "./nativeApp.ts";
 
 /**

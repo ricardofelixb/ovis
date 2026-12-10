@@ -1,21 +1,21 @@
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { act, createElement, StrictMode } from "react";
 import { unitHerdrOnly } from "../../../scripts/test-herdr.ts";
-import { bounded, deferred, relayConnection, relayDevice, relayFixture, TestClock } from "../../../server/relay/test-helpers.ts";
-import type { RelaySessionOptions } from "../../../server/relay/session.ts";
-import type { WsStream } from "../../../shared/relay-mux-engine.ts";
+import { bounded, deferred, relayConnection, relayDevice, relayFixture, TestClock } from "../../../apps/host/relay/test-helpers.ts";
+import type { RelaySessionOptions } from "../../../apps/host/relay/session.ts";
+import type { WsStream } from "../../../packages/mux/relay-mux-engine.ts";
 import { openPage, type Page } from "../page.fixture.ts";
 import { nativeTransport, setTransport } from "../transport.ts";
 import type { WebSocketLike } from "../transport.ts";
 import { useResourceUrlState } from "../useResourceUrl.ts";
 import type { ResourceUrlState } from "../useResourceUrl.ts";
 import { RelayPcOfflineError, RelayUnreachableError } from "./channel.ts";
-import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../shared/relay-regions.ts";
+import { GLOBAL_RELAY, REGIONAL_RELAYS } from "../../../packages/protocol/relay-regions.ts";
 import type { RelayChannelOptions, RelaySocket } from "./channel.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
 import { CARRIER_PROBE_MIN_MS, CARRIER_PROBE_MS, DIRECT_BUDGET_MS, isFatalRelayError, openRelayTransport, RECONNECT_PC_ANSWER_MS, RelayWebSocket, RERACE_EVERY_MS, RETRY_AT_ONCE_AFTER_MS, RETRY_FIRST_MS, RETRY_HIDDEN_FIRST_MS, SSE_BUFFER_LIMIT } from "./transport.ts";
 import { PING, relayStubs } from "./relayRace.fixture.ts";
-import { LIMITS_V1, MuxProtocolError } from "../../../shared/relay-mux.ts";
+import { LIMITS_V1, MuxProtocolError } from "../../../packages/mux/relay-mux.ts";
 import { RelayResourceTooLargeError } from "./resources.ts";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,13 +24,13 @@ let restoreHerdr: (() => void) | undefined;
 beforeAll(() => { restoreHerdr = unitHerdrOnly(); });
 afterAll(() => { restoreHerdr?.(); restoreHerdr = undefined; });
 
-const cleanups: (() => void)[] = [];
+const cleanups: (() => void | Promise<void>)[] = [];
 let browserPage: Page | undefined;
 function openBrowserPage(): Page {
   return browserPage = openPage();
 }
 afterEach(async () => {
-  for (const close of cleanups.splice(0).reverse()) close();
+  for (const close of cleanups.splice(0).reverse()) await close();
   await browserPage?.close();
   browserPage = undefined;
   setTransport(nativeTransport);
@@ -553,7 +553,7 @@ it("spreads the pauses from two seconds on, but not the first ones, so a dropped
     f.clock.advance(2000 * spread);
     await f.transport.connect();
     expect(f.attempts.count).toBe(5);
-    for (const close of cleanups.splice(0).reverse()) close();
+    for (const close of cleanups.splice(0).reverse()) await close();
   }
 });
 
@@ -752,11 +752,12 @@ it("signs in again on renew, so a session proves the key the saved pairing holds
   const f = await fixture({ dispatch: async () => Response.json({ ok: true }) });
   const first = f.connections.at(-1);
   if (!first) throw new Error("Missing relay connection");
-  f.transport.renew();
+  const renewed = f.transport.renew();
   await bounded(first.closed);
   expect([...f.clock.tasks.values()].map((task) => task.at - f.clock.now())).toEqual([RETRY_FIRST_MS]);
   f.clock.advance(RETRY_FIRST_MS);
   await f.transport.connect();
+  await renewed;
   expect(f.attempts.count).toBe(2);
   expect(f.fatal).toEqual([]);
   expect((await f.transport.fetch("/api/health")).status).toBe(200);

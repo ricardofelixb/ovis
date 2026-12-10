@@ -3,8 +3,8 @@ import { ArrowLeft, ChevronRight, ChevronUp, CircleDot, CircleX, FolderGit2, Lis
 
 import { RowMenu } from "../../components/RowMenu.tsx";
 
-import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../shared/github.ts";
-import type { WorktreeOpened } from "../../../shared/protocol.ts";
+import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../packages/protocol/github.ts";
+import type { WorktreeOpened } from "../../../packages/protocol/protocol.ts";
 import { ApiError, getJson } from "../../lib/api.ts";
 import { openExternal } from "../../lib/externalLink.ts";
 import { useT } from "../../lib/i18n.ts";

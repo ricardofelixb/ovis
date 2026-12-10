@@ -14,16 +14,14 @@ import { PaneCachedContext, PaneWatchedContext, PanePresentedContext, PaneFollow
 import { NO_MODIFIER_LATCH, NO_STICKY_MODIFIERS, releaseLatched, type ModifierLatch, type StickyModifiers } from "../lib/keys.ts";
 import { EMPTY_DRAFT, draftIsEmpty, HELD_RECORD_VERSION, restoreDraft, type InputDraft } from "../lib/draft.ts";
 import { useReconnectGrace } from "../lib/reconnectGrace.ts";
-import { looksLikeKey } from "../../shared/secret-prompt.ts";
+import { looksLikeKey } from "../../packages/protocol/secret-prompt.ts";
 import { messageQueues } from "../lib/messageQueue.ts";
 import { pendingMessages } from "../lib/pendingMessages.ts";
 import { useQuietReceipts } from "../fork/chat/pendingReceipt.ts";
 import { heldOpenAtFold, heldOpenOnFocus, heldRefocusDue, heldRowError, heldRowsFold, heldRowsHidden, heldToggleShown, SHORT_PHONE_QUERY } from "../lib/heldRows.ts";
 import { arrangeNotices, dismissNotice, NO_DISMISSALS, settleDismissed, type DismissedNotices } from "../lib/composerNotices.ts";
-import { MAX_COMPOSER_CHARS, QUEUE_READY_STATUS, agentDisplayLabel, claudeMainAtRest, typedTerminalCommand } from "../lib/compose.ts";
-import { usePaneCommands } from "../lib/usePaneCommands.ts";
-import { paneCommandsNow } from "../lib/paneCommandCache.ts";
-import { autoReturnArmed, paneLensFlags, screenReturnArmed, type PeekRequest, type TerminalPeek } from "../lib/terminalPeek.ts";
+import { MAX_COMPOSER_CHARS, QUEUE_READY_STATUS, agentDisplayLabel, claudeMainAtRest } from "../lib/compose.ts";
+import { paneLensFlags, type PeekRequest, type TerminalPeek } from "../lib/terminalPeek.ts";
 import { chatComposerMounted } from "../lib/paneLens.ts";
 import { FrameGate, inputRowState, readScreen, readScreenLines, readsInputRow, type InputRowState } from "../lib/inputRow.ts";
 import { frameRows, viewRows } from "../lib/terminalScreen.ts";
@@ -35,8 +33,8 @@ import { appendQuote, formatTerminalQuote } from "../lib/terminalQuote.ts";
 import { canReadClipboardText, clipboardReadRefusal, copyText, readClipboardText } from "../lib/clipboard.ts";
 import { useMachineApi, useMachineId } from "../lib/machineContext.tsx";
 import { useSessionHistoryOffered } from "../lib/useSessionHistoryOffered.ts";
-import { paneStorageId } from "../../shared/machines.ts";
-import { labelledAgent } from "../../shared/supported-agents.ts";
+import { paneStorageId } from "../../packages/protocol/machines.ts";
+import { labelledAgent } from "../../packages/protocol/supported-agents.ts";
 import { KeyBar, LineKeysButton } from "./KeyBar.tsx";
 import { PaneFindContext } from "./PaneCanvas.tsx";
 import { TerminalInput, type TerminalInputHandle } from "./TerminalInput.tsx";
@@ -50,7 +48,7 @@ import { RenderBoundary } from "./RenderBoundary.tsx";
 import { Composer } from "./Composer.tsx";
 import { ComposerNotices, type ComposerNoticeRow } from "./ComposerNotices.tsx";
 import { PendingMessages } from "./PendingMessages.tsx";
-import type { AgentStatus, ClientRole, PlanSummary, ServerMessage } from "../../shared/protocol.ts";
+import type { AgentStatus, ClientRole, PlanSummary, ServerMessage } from "../../packages/protocol/protocol.ts";
 import { rememberUploadedImage } from "../lib/uploadedImages.ts";
 import type { PaneControls, PaneView } from "../lib/actions.ts";
 import { usePaneLane } from "../lib/chatLane.ts";
@@ -111,7 +109,7 @@ export interface PaneTerminalProps {
   readsDrags?: boolean;
   agentStatus?: AgentStatus;
   agentSession?: string | null;
-  /** the session is only the one last seen on the pane's screen (shared/opencode-session.ts) */
+  /** the session is only the one last seen on the pane's screen (packages/protocol/opencode-session.ts) */
   agentSessionLastSeen?: boolean;
   backgroundTasks?: number;
   plan?: PlanSummary | null;
@@ -245,7 +243,6 @@ export function PaneTerminal({
   openFileRef.current = openFile;
   const openWebPage = useContext(WebPanelContext);
   const machineId = useMachineId();
-  const commands = usePaneCommands(paneId, agent);
   const openWebRef = useRef((uri: string, shiftKey: boolean) => openWebPage?.(uri, shiftKey, machineId) ?? false);
   openWebRef.current = (uri, shiftKey) => openWebPage?.(uri, shiftKey, machineId) ?? false;
   const machineSessions = useMachineSessions();
@@ -492,8 +489,6 @@ export function PaneTerminal({
   const knownOutcomesRef = useRef<{ pane: string; ids: readonly string[] } | null>(null);
   const onChatOutcomes = useCallback((pane: string, ids: readonly string[]) => { knownOutcomesRef.current = { pane, ids }; }, []);
   const knownOutcomes = (pane: string | null): readonly string[] | null => pane !== null && knownOutcomesRef.current?.pane === pane ? knownOutcomesRef.current.ids : null;
-  const commandsRef = useRef(commands);
-  commandsRef.current = commands;
   const machineIdRef = useRef(machineId); machineIdRef.current = machineId;
   const agentRef = useRef(agent); agentRef.current = agent;
   const readsDragsRef = useRef(readsDrags); readsDragsRef.current = readsDrags;
@@ -516,18 +511,7 @@ export function PaneTerminal({
   // The row as the send's receipt came, before the peek's own resize: the watch starts from it, since
   // the first frame for a new grid may be herdr's reflow of the old screen (FrameGate reflowing)
   const receiptRowRef = useRef<{ pane: string; text: string; state: InputRowState } | null>(null);
-  const showSentCommand = useCallback((pane: string, text: string, known: readonly string[] | null, seen: boolean) => {
-    const command = typedTerminalCommand(paneCommandsNow(pane, machineIdRef.current, agentRef.current) ?? commandsRef.current, text);
-    const open = onPeekRef.current;
-    if (command === null || open === undefined || paneRef.current !== pane || !activeRef.current || !presentedRef.current || !shownRef.current
-      || !chatMountedRef.current || observeRef.current || heldRef.current || endedRef.current || unsupportedRef.current) return;
-    if (coarseRef.current) stackRef.current?.querySelector<HTMLTextAreaElement>(".composer-text")?.blur();
-    const recorded = known !== null && autoReturnArmed(kindRef.current, text, command.name);
-    const watch = seen && kindRef.current !== null && screenReturnArmed(kindRef.current, text, command.name) ? kindRef.current : null;
-    const atReceipt = watch === null || frameGateRef.current.reflowing ? null : inputRowNow();
-    receiptRowRef.current = atReceipt === null ? null : { pane, text, state: atReceipt };
-    open({ command: `${command.trigger ?? "/"}${command.name}`, text, knownOutcomeIds: known, auto: recorded || watch !== null, watch, inputRowSeen: seen });
-  }, []);
+  const showSentCommand = useCallback((_pane: string, _text: string, _known: readonly string[] | null, _seen: boolean) => {}, []);
   const peekOutcome = useCallback((text: string) => {
     const open = onPeekRef.current;
     if (open === undefined || heldRef.current || unsupportedRef.current || text === "") { onOpenTerminalRef.current?.(); return; }

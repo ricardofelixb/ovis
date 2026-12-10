@@ -3,7 +3,7 @@
  * components/Composer.tsx (with SOURCE_LABEL), components/SideQuestions.tsx, components/ComposerModel.tsx, components/ComposerNotices.tsx,
  * components/VoiceInput.tsx, components/SecretInput.tsx, components/TerminalInput.tsx,
  * components/PendingMessages.tsx, lib/compose.ts, components/PromptCard.tsx, lib/promptAnswer.ts,
- * and ../../../shared/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
+ * and ../../../packages/protocol/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
  * Register and fixed terms follow ../i18n.zh.ts; a key another feature also uses goes there.
  */
 export const COMPOSER_ZH: Record<string, string> = {
@@ -136,7 +136,6 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Transcription failed": "转录失败",
   "Use the suggestion": "使用建议",
   "Send “{reply}”": "发送“{reply}”",
-  "Terminal commands": "终端命令",
   "Skills and files": "技能和文件",
   "Plugins": "插件",
   "Your skills": "我的 Skill",

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { GithubClonePlace, GithubPull } from "../../../shared/github.ts";
+import type { GithubClonePlace, GithubPull } from "../../../packages/protocol/github.ts";
 import { ApiError, createWorkspace, getJson, sendJson } from "../../lib/api.ts";
 import { useT } from "../../lib/i18n.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";

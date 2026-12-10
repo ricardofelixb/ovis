@@ -4,8 +4,8 @@ import { ArrowLeft, Check, ChevronDown, CircleAlert, CircleCheck, CircleDot, Cir
 import { Markdown } from "../../components/Markdown.tsx";
 import { Segmented } from "../../components/SettingsControls.tsx";
 
-import type { GithubCheck, GithubPull, GithubPullDetail } from "../../../shared/github.ts";
-import type { WorktreeOpened } from "../../../shared/protocol.ts";
+import type { GithubCheck, GithubPull, GithubPullDetail } from "../../../packages/protocol/github.ts";
+import type { WorktreeOpened } from "../../../packages/protocol/protocol.ts";
 import { ApiError, createWorktree, fetchPullRequestBranch, getJson, listWorktrees, openWorktree } from "../../lib/api.ts";
 import { ExternalLink } from "../../lib/externalLink.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";

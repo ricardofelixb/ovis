@@ -2,8 +2,8 @@ import { PagePcs } from "./components/PagePcs.tsx";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronDown, Eye, Plus, CircleHelp, Ellipsis, FolderOpen, Link, Menu, MessageSquare, PanelLeft, PanelsTopLeft, Search, SquareTerminal, Target, TextSearch, X } from "lucide-react";
 
-import type { HerdrPane, PaneDirection } from "../shared/protocol.ts";
-import { OPENCODE_LAST_SEEN_SOURCE } from "../shared/opencode-session.ts";
+import type { HerdrPane, PaneDirection } from "../packages/protocol/protocol.ts";
+import { OPENCODE_LAST_SEEN_SOURCE } from "../packages/protocol/opencode-session.ts";
 import { authenticate, createTab, declinePendingKey, movePaneBeside, moveTabToWorkspace, moveWorkspace, paneSessionKey, shareSeen, swapPaneWith } from "./lib/api.ts";
 import { openGroupItems, useGroupClosedWhenEmpty, useMoreMenu } from "./lib/moreMenu.ts";
 import { layoutActions } from "./lib/layoutActions.ts";
@@ -65,7 +65,7 @@ import { openPresentation } from "./lib/filePresentation.ts";
 import { MachineDialog } from "./components/MachineDialog.tsx";
 import { RowMenu, type RowMenuItem } from "./components/RowMenu.tsx";
 import { headerCrumb, showsChat } from "./lib/headerCrumb.ts";
-import { LOCAL_MACHINE, pairedPc, paneStorageId } from "../shared/machines.ts";
+import { LOCAL_MACHINE, pairedPc, paneStorageId } from "../packages/protocol/machines.ts";
 import { inNativeApp } from "./lib/nativeApp.ts";
 import { useTellAppWhichPc } from "./lib/useTellAppWhichPc.ts";
 import { serverIdOfPath, shellMode } from "./lib/shellMode.ts";
@@ -313,7 +313,7 @@ export function App() {
   const { notifications, setNotifications, pushOn, setPushOn, pushOnRef, screenMachineId, setScreenMachineId, machineName, openPaneLink, forgetComputerLogins, computerView, phoneVoice } = useForkApp({ machines, allMachines, openWebPage });
   const { receive: receivePreferences, saveError: settingsSaveError, paused: settingsSavePaused, retrying: settingsSaveRetrying, retry: retrySettingsSave, resubscribed: preferencesResubscribed, disconnected: preferencesDisconnected, closed: preferencesClosed, known: sharedSettingsKnown } = usePreferencesSync(locked === false);
   useTabLabelLearning(machines, settings.autoTabNames, auth?.role === "watch");
-  // a file is edited only from a browser that drives this PC, as the server checks too (server/file-edit.ts)
+  // a file is edited only from a browser that drives this PC, as the server checks too (apps/host/services/files/file-edit.ts)
   const fileEditable = auth?.role === "drive" && auth.via !== "portal" && auth.via !== "open";
   const receivePreferencesRef = useRef(receivePreferences); receivePreferencesRef.current = receivePreferences;
   const preferencesResubscribedRef = useRef(preferencesResubscribed); preferencesResubscribedRef.current = preferencesResubscribed;

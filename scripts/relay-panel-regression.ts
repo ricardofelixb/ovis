@@ -19,13 +19,13 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, BrowserContext, ConsoleMessage, Page, Request, Response, WebSocket } from "playwright-core";
-import { startBunRelay } from "../relay/bun.ts";
-import { createServer } from "../server/index.ts";
-import { RelayService } from "../server/relay/service.ts";
-import { UsageService } from "../server/usage.ts";
-import { FakeAccountService } from "../shared/account-service-fake.ts";
-import type { PairedDevice, PairingCode, RelayStatus, RemoteAccess } from "../shared/protocol.ts";
-import { decodeOffer } from "../shared/relay-offer.ts";
+import { startBunRelay } from "../apps/relay/bun.ts";
+import { createServer } from "../apps/host/index.ts";
+import { RelayService } from "../apps/host/relay/service.ts";
+import { UsageService } from "../apps/host/services/usage/usage.ts";
+import { FakeAccountService } from "../packages/mux/account-service-fake.ts";
+import type { PairedDevice, PairingCode, RelayStatus, RemoteAccess } from "../packages/protocol/protocol.ts";
+import { decodeOffer } from "../packages/mux/relay-offer.ts";
 import { appContext } from "./app-context.ts";
 import { routeDrained } from "./drained-route.ts";
 import { openSettingsPage } from "./settings-page.ts";
@@ -72,7 +72,7 @@ export function startRelayFixture(options: { serveOnly?: boolean } = {}): RelayF
     },
     async stop() {
       await service.shutdown();
-      server.stop();
+      await server.stop();
       await relay.stop();
       rmSync(stateDir, { recursive: true, force: true });
     },

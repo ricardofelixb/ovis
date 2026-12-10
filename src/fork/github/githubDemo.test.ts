@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { WorkspaceInfo } from "../../../shared/protocol.ts";
+import type { WorkspaceInfo } from "../../../packages/protocol/protocol.ts";
 import { demoGithubPulls } from "./githubDemo.ts";
 
 test("demo GitHub feed has both groups across two repositories and resolves current workspace IDs", () => {

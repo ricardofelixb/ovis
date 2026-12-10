@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
-import { encodePiVoiceFrame, parsePhoneFrame, type PhoneToPiFrame } from "../shared/pi-voice.ts";
+import { encodePiVoiceFrame, parsePhoneFrame, type PhoneToPiFrame } from "../packages/protocol/pi-voice.ts";
 import panes from "../site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 

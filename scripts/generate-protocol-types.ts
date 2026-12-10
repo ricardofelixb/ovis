@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- *   bun run scripts/generate-protocol-types.ts            # write shared/herdr-api.generated.ts
+ *   bun run scripts/generate-protocol-types.ts            # write packages/protocol/herdr-api.generated.ts
  *   bun run scripts/generate-protocol-types.ts --check     # fail if the committed output is stale
  *   bun run scripts/generate-protocol-types.ts --refresh   # re-read the schema from `herdr api schema --json`
  *                                                           (OVIS_HERDR_BIN picks the herdr binary)
@@ -24,9 +24,9 @@ import { generateHcTypes } from "./hc-types.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SCHEMA_PATH = join(ROOT, "scripts", "herdr-schema.json");
-const OUTPUT_PATH = join(ROOT, "shared", "herdr-api.generated.ts");
+const OUTPUT_PATH = join(ROOT, "packages", "protocol", "herdr-api.generated.ts");
 const HC_SCHEMA_PATH = join(ROOT, "scripts", "hc-schema.json");
-const HC_OUTPUT_PATH = join(ROOT, "server", "herdr-core", "hc-api.generated.ts");
+const HC_OUTPUT_PATH = join(ROOT, "packages", "hc", "hc-api.generated.ts");
 
 const ROOTS: Record<string, string[]> = {
   success_response: ["SessionSnapshot", "PaneReadResult", "AgentManifestInfo", "PaneProcessInfo"],

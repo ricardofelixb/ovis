@@ -1,22 +1,22 @@
-import { NO_AGENT_MESSAGE } from "../../shared/submit-outcome.ts";
-import { pcLinks } from "../../shared/pc-links.ts";
-import { resolveHerdrKeys } from "../../shared/herdr-keys.ts";
-import type { AgentIntegration, AgentStatus, CommandForm, CommandOutcome, ConversationTurn, DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, Machine, MachineEvent, OmoActivity, OmoTask, PairedDevice, PairingCode, PaneBackgroundAgentDetail, PaneDirection, PaneFindMatch, PaneFindRequest, PaneMoved, PanePlan, PaneResized, PaneSplit, PaneSwapped, PaneZoomed, PendingMessage, PlanStep, PluginActionResult, PluginActions, PluginActionsResponse, PortalStatus, RelayStatus, SecuritySummary, ServerMessage, SessionSnapshot, SideQuestionAnswer, SlashCommand, TabMoved, TabMovedToWorkspace, UsageReport, WorkspaceCreated, WorkspaceInfo, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved, PullRequestEntry, PullRequestListing } from "../../shared/protocol.ts";
-import type { PushSubscriptionStatus, RepoBranchComparison, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffRepository, RepoDiffScope, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../shared/protocol.ts";
-import { nextTabLabels, normalizeThemeChange, preferencesConflict, preferencesPutBody, type SharedPreferences } from "../../shared/preferences.ts";
-import type { PullRequestCheckLog, PullRequestView } from "../../shared/pull-request.ts";
-import type { SystemReport } from "../../shared/system.ts";
-import { VOICE_DEFAULTS, type VoiceStatus } from "../../shared/voice.ts";
-import { ALERT_WEBHOOK_PRESETS, type AlertWebhookSave, type AlertWebhookView } from "../../shared/alert-webhook.ts";
-import { DEFAULT_ALERTS } from "../../shared/notify-policy.ts";
-import { isAgentName } from "../../shared/agent-name.ts";
-import { skillSyntax } from "../../shared/skill-syntax.ts";
-import { firstMessageFault } from "../../shared/launch-rules.ts";
-import { insertTextProblem } from "../../shared/terminal-insert.ts";
-import { encodeOffer } from "../../shared/relay-offer.ts";
-import { searchPattern, searchTurns, MAX_SEARCH_QUERY, type ConversationSearchResponse } from "../../shared/conversation-search.ts";
-import { PANE_SUMMARY_MAX_IDS, summaryOf, type PaneSummaries } from "../../shared/pane-summary.ts";
-import { HIDDEN_WORKSPACE_ID } from "../../shared/fork/pane.ts";
+import { NO_AGENT_MESSAGE } from "../../packages/protocol/submit-outcome.ts";
+import { pcLinks } from "../../packages/protocol/pc-links.ts";
+import { resolveHerdrKeys } from "../../packages/protocol/herdr-keys.ts";
+import type { AgentIntegration, AgentStatus, CommandForm, CommandOutcome, ConversationTurn, DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, Machine, MachineEvent, OmoActivity, OmoTask, PairedDevice, PairingCode, PaneBackgroundAgentDetail, PaneDirection, PaneFindMatch, PaneFindRequest, PaneMoved, PanePlan, PaneResized, PaneSplit, PaneSwapped, PaneZoomed, PendingMessage, PlanStep, PluginActionResult, PluginActions, PluginActionsResponse, PortalStatus, RelayStatus, SecuritySummary, ServerMessage, SessionSnapshot, SideQuestionAnswer, SlashCommand, TabMoved, TabMovedToWorkspace, UsageReport, WorkspaceCreated, WorkspaceInfo, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved, PullRequestEntry, PullRequestListing } from "../../packages/protocol/protocol.ts";
+import type { PushSubscriptionStatus, RepoBranchComparison, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffRepository, RepoDiffScope, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../packages/protocol/protocol.ts";
+import { nextTabLabels, normalizeThemeChange, preferencesConflict, preferencesPutBody, type SharedPreferences } from "../../packages/protocol/preferences.ts";
+import type { PullRequestCheckLog, PullRequestView } from "../../packages/protocol/pull-request.ts";
+import type { SystemReport } from "../../packages/protocol/system.ts";
+import { VOICE_DEFAULTS, type VoiceStatus } from "../../packages/protocol/voice.ts";
+import { ALERT_WEBHOOK_PRESETS, type AlertWebhookSave, type AlertWebhookView } from "../../packages/protocol/alert-webhook.ts";
+import { DEFAULT_ALERTS } from "../../packages/protocol/notify-policy.ts";
+import { isAgentName } from "../../packages/protocol/agent-name.ts";
+import { skillSyntax } from "../../packages/protocol/skill-syntax.ts";
+import { firstMessageFault } from "../../packages/protocol/launch-rules.ts";
+import { insertTextProblem } from "../../packages/protocol/terminal-insert.ts";
+import { encodeOffer } from "../../packages/mux/relay-offer.ts";
+import { searchPattern, searchTurns, MAX_SEARCH_QUERY, type ConversationSearchResponse } from "../../packages/protocol/conversation-search.ts";
+import { PANE_SUMMARY_MAX_IDS, summaryOf, type PaneSummaries } from "../../packages/protocol/pane-summary.ts";
+import { HIDDEN_WORKSPACE_ID } from "../../packages/protocol/fork/pane.ts";
 import { neighborPane } from "../../src/lib/layoutMap.ts";
 import { closeLayoutPane, moveLayoutPane, resizeLayout, setLayoutSplitRatio, splitLayout, swapLayoutPanes } from "../../src/lib/layoutTree.ts";
 import { thisDeviceLabel } from "../../src/lib/phone.ts";
@@ -643,10 +643,6 @@ function agentOf(paneId: string): string {
 const CLAUDE_FORMS: Record<string, CommandForm[]> = {
   clear: [{ match: "bare", interaction: "none" }],
   compact: [{ match: "bare", interaction: "none" }, { match: "other", interaction: "none" }],
-  config: [{ match: "bare", interaction: "terminal" }],
-  cost: [{ match: "bare", interaction: "terminal" }],
-  doctor: [{ match: "bare", interaction: "terminal" }],
-  help: [{ match: "bare", interaction: "terminal" }],
   init: [{ match: "bare", interaction: "none" }],
   login: [{ match: "bare", interaction: "dialog", dialog: "login" }],
   logout: [{ match: "bare", interaction: "none" }],
@@ -654,44 +650,41 @@ const CLAUDE_FORMS: Record<string, CommandForm[]> = {
   model: [{ match: "bare", interaction: "dialog", dialog: "model" }, { match: "other", interaction: "none" }],
   permissions: [{ match: "bare", interaction: "dialog", dialog: "permissions" }],
   "pr-comments": [{ match: "bare", interaction: "none" }, { match: "other", interaction: "none" }],
-  "release-notes": [{ match: "bare", interaction: "terminal" }],
   review: [{ match: "bare", interaction: "none" }, { match: "other", interaction: "none" }],
-  status: [{ match: "bare", interaction: "terminal" }],
-  "terminal-setup": [{ match: "bare", interaction: "terminal" }],
   vim: [{ match: "bare", interaction: "none" }],
 };
+const DEMO_OMITTED_CLAUDE = new Set(["config", "cost", "doctor", "help", "release-notes", "status", "terminal-setup"]);
 /** Claude's own menu hides these; they still run when typed, so the chat sends them as typed and never lists them. */
 const CLAUDE_HIDDEN: SlashCommand[] = [
   { name: "agents", description: "Manage agent configurations", source: "builtin", visibility: "agent-hidden", forms: [{ match: "bare", interaction: "dialog", dialog: "agents" }] },
   { name: "heapdump", description: "Write a heap snapshot", source: "builtin", visibility: "agent-hidden", forms: [{ match: "bare", interaction: "none" }] },
 ];
 /**
- * Claude builtins the recording predates: a side question answered on the screen alone (Chat asks it beside the
- * conversation instead, POST /api/pane/side-question), a context report the transcript keeps, a picker its screen
- * opens (/advisor), and the terminal's session picker (the chat opens the folder's
- * earlier sessions for it, components/SessionHistory.tsx).
+ * Claude builtins the recording predates: a side question (Chat asks it beside the conversation,
+ * POST /api/pane/side-question), a context report the transcript keeps, /advisor with an argument,
+ * and /resume (Chat opens the folder's earlier sessions for it, components/SessionHistory.tsx).
  */
 const CLAUDE_LATER: SlashCommand[] = [
-  { name: "btw", description: "Ask a side question without adding it to the conversation", source: "builtin", forms: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }] },
-  { name: "resume", description: "Resume a conversation by ID or name", source: "builtin", forms: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }] },
+  { name: "btw", description: "Ask a side question without adding it to the conversation", source: "builtin" },
+  { name: "resume", description: "Resume a conversation by ID or name", source: "builtin" },
   { name: "context", description: "Show how the context window is used", source: "builtin", forms: [{ match: "bare", interaction: "none" }] },
-  { name: "advisor", description: "Choose the advisor model", source: "builtin", forms: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "none" }] },
+  { name: "advisor", description: "Choose the advisor model", source: "builtin", forms: [{ match: "other", interaction: "none" }] },
 ];
 
 /**
- * omp's terminal screens the demo draws (site/demo/agentScreens.ts), as server/skills/omp.ts
- * describes them: /settings opens a panel over the editor, /copy prints in an empty session.
+ * The terminal screens the demo draws, by agent (site/demo/agentScreens.ts): Claude's panels Chat leaves out of
+ * its menu, and omp's /settings panel and /copy in an empty session (apps/host/skills/omp.ts). Another agent's
+ * `/help` is a message.
  */
-const OMP_TERMINAL: SlashCommand[] = [
-  { name: "settings", description: "Open the settings", source: "builtin", forms: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }] },
-  { name: "copy", description: "Copy the last answer", source: "builtin", forms: [{ match: "bare", interaction: "terminal" }, { match: "other", interaction: "terminal" }] },
-];
+const DEMO_TERMINAL_PANELS: Readonly<Record<string, ReadonlySet<string>>> = {
+  claude: DEMO_OMITTED_CLAUDE,
+  omp: new Set(["settings", "copy"]),
+};
 
 function paneCommandRows(paneId: string): SlashCommand[] {
   const rows = (commandsFixture as { commands: SlashCommand[] }).commands;
-  if (agentOf(paneId) === "omp") return [...rows, ...OMP_TERMINAL.map((row) => ({ ...row, provenance: { transport: "static" as const, verified: false }, id: row.name }))];
   if (agentOf(paneId) !== "claude") return rows;
-  const described = rows.map((row) => {
+  const described = rows.filter((row) => !DEMO_OMITTED_CLAUDE.has(row.name)).map((row) => {
     const forms = CLAUDE_FORMS[row.name];
     return { ...row, provenance: { transport: "static" as const, verified: false }, ...(forms ? { forms, id: row.name } : {}) };
   });
@@ -850,19 +843,19 @@ function submitToChat(paneId: string, text: string): void {
   const chat = key ? chats.get(key) : undefined;
   if (!chat) return;
   const command = sentCommand(paneId, text);
-  if (command?.form?.interaction === "terminal") {
-    const outcome = recordOutcome(paneId, text, "terminal-required");
-    const closes = agentOf(paneId) === "claude" ? CLAUDE_PANEL_CLOSED[command.name] : undefined;
-    if (closes !== undefined) openPanels.set(paneId, closes); else openPanels.delete(paneId);
-    openAgentScreen(paneId, text, command.name);
-    setTimeout(() => { outcome.preview = terminalPreview(paneId, text, command.name); outcome.updated_at = now(); }, OUTCOME_PREVIEW_MS);
-    return;
-  }
   const printed = agentOf(paneId) === "hermes" && command !== null ? HERMES_PRINTED[command.name] : undefined;
   if (printed !== undefined) {
     // Hermes prints /status on its screen and keeps no turn for it: the bridge's result reader shows what it printed
     const outcome = recordOutcome(paneId, text, "accepted");
     setTimeout(() => { outcome.result_text = printed; settleOutcome(outcome, "result-observed", "recognized-result"); }, OUTCOME_PREVIEW_MS);
+    return;
+  }
+  if (command !== null && DEMO_TERMINAL_PANELS[agentOf(paneId)]?.has(command.name)) {
+    const outcome = recordOutcome(paneId, text, "terminal-required");
+    const closes = agentOf(paneId) === "claude" ? CLAUDE_PANEL_CLOSED[command.name] : undefined;
+    if (closes !== undefined) openPanels.set(paneId, closes); else openPanels.delete(paneId);
+    openAgentScreen(paneId, text, command.name);
+    setTimeout(() => { outcome.preview = terminalPreview(paneId, text, command.name); outcome.updated_at = now(); }, OUTCOME_PREVIEW_MS);
     return;
   }
   if (command !== null) {
@@ -1119,7 +1112,7 @@ function systemReport(): SystemReport {
 
 /**
  * `?demo_sign_in=1`: the in-browser sign-in plays the flows recorded from Claude Code 2.1.312 and
- * codex-cli 0.163.0 (server/fixtures/usage-login): Claude starts with no account, so its row offers
+ * codex-cli 0.163.0 (apps/host/fixtures/usage-login): Claude starts with no account, so its row offers
  * Sign in; its page wants a code pasted back, and a sent code signs it in. Codex shows its device page
  * and code, and signs in after a few reads. Without the switch the demo runs no login.
  */
@@ -1319,7 +1312,7 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/herdr/update": () => noStore({ supported: false, phase: "idle", server_version: null, binary_version: null, stale: false, output: null, finished_at: null }),
   "/api/portal": () => noStore(demoPortal()),
   "/api/relay": () => noStore(demoRelayStatus()),
-  // the demo is this PC's own window, with no account join waiting or Tailscale device kept out, nor one asking to get back in (server/tailnet-nodes.ts)
+  // the demo is this PC's own window, with no account join waiting or Tailscale device kept out, nor one asking to get back in (apps/host/services/access/tailnet-nodes.ts)
   "/api/relay/joins": () => noStore({ joins: [] }),
   "/api/devices/tailnet-nodes": () => noStore({ pending: null, nodes: [] }),
   ...sameRoutes(["/api/portal/start", "/api/portal/stop", "/api/portal/invite"], () => error("portal_unsupported", "The demo opens no public address.", 409)),
@@ -2652,7 +2645,7 @@ class DemoSocket extends EventTarget {
           const queued = message.delivery === "queue" || message.delivery === "hold";
           for (const [key, receipt] of heldCopyResends) if (Date.now() - receipt.at >= 60_000) heldCopyResends.delete(key);
           const text = message.text.replace(/[\r\n]+$/, "").replace(/\r\n?/g, "\n");
-          // an immediate submit's framing, as the bridge checks it (server/core/composer.ts submitFraming):
+          // an immediate submit's framing, as the bridge checks it (apps/host/core/composer.ts submitFraming):
           // before a held-copy receipt is replayed or reserved, so a refusal never claims its resend id
           const body = text.replace(/\n/g, "\r");
           const framingLimit = message.typed === true ? 32_768 : 20_000;

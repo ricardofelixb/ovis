@@ -1,4 +1,4 @@
-import type { PullRequestChecks, PullRequestEntry } from "../../../shared/protocol.ts";
+import type { PullRequestChecks, PullRequestEntry } from "../../../packages/protocol/protocol.ts";
 import type { Translate } from "../../lib/i18n.ts";
 
 /** Shared by the repository dialog and the GitHub inbox. */

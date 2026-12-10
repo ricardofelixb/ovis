@@ -4,11 +4,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { FrameGate, inputRowState, readScreen, readScreenLines, readsInputRow, type InputRowState, type ScreenSnapshot } from "./inputRow.ts";
-import { drawsColour, screenFromAnsi, typedDraft } from "../../shared/input-row.ts";
+import { drawsColour, screenFromAnsi, typedDraft } from "../../packages/protocol/input-row.ts";
 import { SCREEN_AUTO_RETURN, watchReturn } from "./terminalPeek.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures-input-rows");
-const CLAUDE = join(import.meta.dir, "../../server/fixtures");
+const CLAUDE = join(import.meta.dir, "../../apps/host/fixtures");
 
 const parse = (term: TestTerminal, data: string): Promise<void> => new Promise((resolve) => term.write(data, resolve));
 const terminal = (cols: number, rows = 40) => testTerminal({ cols, rows });
@@ -190,7 +190,7 @@ describe("inputRowState on recorded screens", () => {
     expect(files).toEqual(listed);
   });
 
-  test("Claude Code's box (server/prompt.ts claudeInputBox): ready under its rules, gone under a panel", async () => {
+  test("Claude Code's box (apps/host/panes/prompt.ts claudeInputBox): ready under its rules, gone under a panel", async () => {
     const claude = readdirSync(CLAUDE).filter((file) => file.startsWith("claude-") && file.endsWith(".txt"));
     const found = Object.fromEntries(await Promise.all(claude.map(async (file) =>
       [file, inputRowState("claude", await screenOf(readFileSync(join(CLAUDE, file), "utf8"), columnsOf(file)))] as const)));
@@ -284,7 +284,7 @@ describe("FrameGate", () => {
     expect(gate.settle(gate.enqueue("\u001b[2J\u001b[Hscreen", true), true)).toBe(true);
   });
 
-  // hc 0.1.21's attach paint (server/herdr-core/adapter.test.ts): CAN, DECSTR and an end of synchronized update, then the
+  // hc 0.1.21's attach paint (apps/host/herdr-core/adapter.test.ts): CAN, DECSTR and an end of synchronized update, then the
   // screen outside any block ending at win32-input-mode (?9001l/h); the server puts its history clear (attach-session.ts CLEAR_HISTORY) ahead of it
   const CORE_PAINT = "\u001b[?1049l\u001b[3J\u001b[H\u001b[2J\u0018\u001b[!p\u001b[?2026l\u001b[H\u001b[2J\u00bb Ask Codex to do anything\u001b[?9001l";
 
@@ -582,7 +582,7 @@ describe("recorded frame streams", () => {
   });
 });
 
-describe("the chat send's read of the same screens (shared/input-row.ts)", () => {
+describe("the chat send's read of the same screens (packages/protocol/input-row.ts)", () => {
   const agents = readdirSync(FIXTURES).filter((name) => !name.includes(".") && name !== "codex-0.167.0");
   const files = agents.flatMap((agent) => readdirSync(join(FIXTURES, agent)).filter((file) => file.endsWith(".ansi")).map((file) => [agent, file] as const));
   test.each(files)("%s %s", async (agent, file) => {
@@ -662,7 +662,7 @@ describe("the chat send's read of the same screens (shared/input-row.ts)", () =>
   test("loads and reads a screen where the runtime has no Intl.Segmenter (Safari 14, Firefox before 125)", async () => {
     const script = `delete Intl.Segmenter;
       const row = await import(${JSON.stringify(join(import.meta.dir, "inputRow.ts"))});
-      const shared = await import(${JSON.stringify(join(import.meta.dir, "../../shared/input-row.ts"))});
+      const shared = await import(${JSON.stringify(join(import.meta.dir, "../../packages/protocol/input-row.ts"))});
       console.log(typeof row.FrameGate, shared.screenFromAnsi("\\u276f typed").rows[0].text);`;
     const child = Bun.spawn([process.execPath, "-e", script], { env: process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);

@@ -4,11 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { createServer } from "../server/index.ts";
-import { PcAccountState } from "../server/account/pc-binding.ts";
-import { RelayService } from "../server/relay/service.ts";
-import { startBunRelay } from "../relay/bun.ts";
-import { FakeAccountService } from "../shared/account-service-fake.ts";
+import { createServer } from "../apps/host/index.ts";
+import { PcAccountState } from "../apps/host/account/pc-binding.ts";
+import { RelayService } from "../apps/host/relay/service.ts";
+import { startBunRelay } from "../apps/relay/bun.ts";
+import { FakeAccountService } from "../packages/mux/account-service-fake.ts";
 import { chromePath } from "./chrome-path.ts";
 import { openSettingsPage, sheetRisen } from "./settings-page.ts";
 
@@ -78,6 +78,6 @@ try {
     } finally { await context.close(); }
   }
 } finally {
-  await browser.close(); await app.stop(); await service.shutdown(); relay.stop();
+  await browser.close(); await app.stop(); await service.shutdown(); await relay.stop();
   rmSync(dir, { recursive: true, force: true });
 }

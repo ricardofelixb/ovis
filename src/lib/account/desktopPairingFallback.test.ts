@@ -1,10 +1,10 @@
 import { expect, it, jest, spyOn } from "bun:test";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, createElement, useEffect } from "react";
-import { bounded } from "../../../server/relay/test-helpers.ts";
-import { windowPcId } from "../../../shared/machines.ts";
-import { generateKeyPair } from "../../../shared/relay-e2ee.ts";
-import { deriveServerId } from "../../../shared/relay-server-proof.ts";
+import { bounded } from "../../../apps/host/relay/test-helpers.ts";
+import { windowPcId } from "../../../packages/protocol/machines.ts";
+import { generateKeyPair } from "../../../packages/mux/relay-e2ee.ts";
+import { deriveServerId } from "../../../packages/crypto/relay-server-proof.ts";
 import { openPage } from "../page.fixture.ts";
 import { ACCOUNT_READ_WAIT_MS } from "../relay/pcHub.ts";
 import { accountOpenablePcs } from "../relay/pcPick.ts";
@@ -51,6 +51,9 @@ it.each([
         case "old new-PC window": return [{ ...row, new_until: new Date(Date.now() + 3_600_000).toISOString(), relay: "wss://fresh.example" }];
         case "before first heartbeat": return [{ ...row, last_seen_at: null, relay: "wss://fresh.example" }];
         case "not_trusted": return [{ ...row, public_key: null }];
+        case "open":
+        case "key refused":
+        case "timed-out read then refresh":
         default: return [{ ...row, relay: "wss://fresh.example" }];
       }
     });

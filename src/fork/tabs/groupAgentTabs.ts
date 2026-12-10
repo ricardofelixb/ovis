@@ -1,4 +1,4 @@
-import type { HerdrPane, HerdrTab } from "../../../shared/protocol.ts";
+import type { HerdrPane, HerdrTab } from "../../../packages/protocol/protocol.ts";
 import { adjacentTabBoundary } from "../../lib/tabOrder.ts";
 
 type Tab = Pick<HerdrTab, "tab_id" | "workspace_id">;

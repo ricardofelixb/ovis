@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { LOCAL_MACHINE } from "../../../shared/machines.ts";
-import { encodePiVoiceFrame, parsePiFrame, PI_VOICE_PATH, type PhoneToPiFrame, type PiToPhoneFrame, type PiVoice, type PiVoiceEndCode, type PiVoicePhase } from "../../../shared/pi-voice.ts";
+import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
+import { encodePiVoiceFrame, parsePiFrame, PI_VOICE_PATH, type PhoneToPiFrame, type PiToPhoneFrame, type PiVoice, type PiVoiceEndCode, type PiVoicePhase } from "../../../packages/protocol/pi-voice.ts";
 import { fetchPiVoiceStatus } from "../../lib/api.ts";
 import { t, type Translate } from "../../lib/i18n.ts";
 import { useMachineId } from "../../lib/machineContext.tsx";

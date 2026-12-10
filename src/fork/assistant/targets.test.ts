@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import type { Machine } from "../../../shared/machines.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
 import { assistantTargets } from "./targets.ts";
 
 describe("side-button assistant targets", () => {

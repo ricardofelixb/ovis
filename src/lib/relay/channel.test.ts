@@ -1,42 +1,45 @@
 import { afterAll, afterEach, beforeAll, expect, it, jest } from "bun:test";
 import { unitHerdrOnly } from "../../../scripts/test-herdr.ts";
-import { PENDING_MS } from "../../../server/account/pending.ts";
+import { PENDING_MS } from "../../../apps/host/account/pending.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { DeviceStore } from "../../../server/devices.ts";
-import { RelaySession } from "../../../server/relay/session.ts";
-import { bounded, relayFixture } from "../../../server/relay/test-helpers.ts";
-import type { RelayPairingRequest } from "../../../shared/machines.ts";
-import type { RelayOffer } from "../../../shared/relay-offer.ts";
-import { exportPublicKey, generateKeyPair, openDaemonSecureChannel } from "../../../shared/relay-e2ee.ts";
-import type { SecureChannel, Transport } from "../../../shared/relay-e2ee.ts";
-import { decodeFrame, encodeFrame, FrameType, LIMITS_V1, MuxProtocolError } from "../../../shared/relay-mux.ts";
-import { KEEPALIVE_PING, KEEPALIVE_PONG } from "../../../relay/core.ts";
-import type { MuxFrame } from "../../../shared/relay-mux.ts";
-import { MuxEngine } from "../../../shared/relay-mux-engine.ts";
-import type { RelayChannelOptions } from "../../../shared/relay-channel.ts";
+import { DeviceStore } from "../../../apps/host/services/access/devices.ts";
+import { RelaySession } from "../../../apps/host/relay/session.ts";
+import { bounded, relayFixture } from "../../../apps/host/relay/test-helpers.ts";
+import type { RelayPairingRequest } from "../../../packages/protocol/machines.ts";
+import type { RelayOffer } from "../../../packages/mux/relay-offer.ts";
+import { exportPublicKey, generateKeyPair, openDaemonSecureChannel } from "../../../packages/mux/relay-e2ee.ts";
+import type { SecureChannel, Transport } from "../../../packages/mux/relay-e2ee.ts";
+import { decodeFrame, encodeFrame, FrameType, LIMITS_V1, MuxProtocolError } from "../../../packages/mux/relay-mux.ts";
+import { KEEPALIVE_PING, KEEPALIVE_PONG } from "../../../apps/relay/core.ts";
+import type { MuxFrame } from "../../../packages/mux/relay-mux.ts";
+import { MuxEngine } from "../../../packages/mux/relay-mux-engine.ts";
+import type { RelayChannelOptions } from "../../../packages/mux/relay-channel.ts";
 import { withAccountDevice } from "../account/accountDevice.ts";
 import type { RelayDevice, RelayDeviceStore } from "./device.ts";
-import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../shared/relay-mux.ts";
-import { pairFingerprint, verifyPairProof } from "../../../shared/pair-fingerprint.ts";
+import { ACCOUNT_OPENS_ALL_FEATURE } from "../../../packages/mux/relay-mux.ts";
+import { pairFingerprint, verifyPairProof } from "../../../packages/protocol/pair-fingerprint.ts";
 import { ADMISSION_MS, ASSIGNMENT_MS, openRelayChannel, PC_ANSWER_MS, RelayAdmissionTimeoutError, RelayNewSessionsRefusedError, RelayPcOfflineError, RelayRefusedError, RelayUnreachableError } from "./channel.ts";
-import { probePc } from "../../../shared/relay-channel.ts";
+import { probePc } from "../../../packages/mux/relay-channel.ts";
 import { isFatalRelayError } from "./transport.ts";
-import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PENDING_FULL } from "../../../shared/relay-pass.ts";
+import { RELAY_NEW_SESSIONS_CLOSE, RELAY_NEW_SESSIONS_REFUSED, RELAY_PENDING_FULL } from "../../../packages/protocol/relay-pass.ts";
 import type { RelaySocket } from "./channel.ts";
 import { failureOf, pairsAgainWithoutKey } from "./shellState.ts";
 import { base64url, getDevice } from "./device.ts";
 import { MemoryDeviceStore } from "./device.test.ts";
-import { GLOBAL_RELAY } from "../../../shared/relay-regions.ts";
+import { GLOBAL_RELAY } from "../../../packages/protocol/relay-regions.ts";
 import { PING, relayStubs } from "./relayRace.fixture.ts";
 
 let restoreHerdr: (() => void) | undefined;
 beforeAll(() => { restoreHerdr = unitHerdrOnly(); });
 afterAll(() => { restoreHerdr?.(); restoreHerdr = undefined; });
 
-const cleanups: (() => void)[] = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); jest.useRealTimers(); });
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  try { for (const cleanup of cleanups.splice(0)) await cleanup(); }
+  finally { jest.useRealTimers(); }
+});
 
 class FakeSocket implements RelaySocket {
   binaryType: BinaryType = "arraybuffer";
@@ -58,7 +61,7 @@ class FakeSocket implements RelaySocket {
     if (this.closing) return;
     if (typeof data !== "string" && !(data instanceof ArrayBuffer)) throw new Error("Unexpected carrier type");
     this.sentAt.push(this.clock());
-    // the relay answers its own keepalive (relay/core.ts), and the PC behind it never sees it
+    // the relay answers its own keepalive (apps/relay/core.ts), and the PC behind it never sees it
     if (data === KEEPALIVE_PING) { this.pings += 1; queueMicrotask(() => this.deliver(KEEPALIVE_PONG)); return; }
     this.daemon.onmessage?.({ data, isBinary: typeof data !== "string" });
   }

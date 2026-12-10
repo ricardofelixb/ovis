@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { Machine } from "../../shared/machines.ts";
+import type { Machine } from "../../packages/protocol/machines.ts";
 import { setTabLabelLearning, settleTabLabels, subscribeTabLabels } from "./tabLabels.ts";
 
 /** Labels from first messages (#2019): keyed once their pane is seen, gone with their pane, all gone with the setting off. */

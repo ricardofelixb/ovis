@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { act } from "react";
-import type { Machine } from "../../../shared/machines.ts";
-import type { ServerMessage } from "../../../shared/protocol.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
+import type { ServerMessage } from "../../../packages/protocol/protocol.ts";
 import machinesFixture from "../../../site/demo/fixtures/machines.json";
 import { MachineSessionRegistry, type MachineSession } from "../../lib/machineSession.ts";
 import { MachineSessionsProvider } from "../../lib/machineSessionContext.tsx";

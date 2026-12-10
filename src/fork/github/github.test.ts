@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { GithubPull, GithubPulls } from "../../../shared/github.ts";
+import type { GithubPull, GithubPulls } from "../../../packages/protocol/github.ts";
 import { githubGroups, githubStacks } from "./github.ts";
 
 const row = (repository: string, number: number): GithubPull => ({ repository, number, title: "Title", url: `https://github.com/${repository}/pull/${number}`, branch: "topic", author: "me", draft: false, fork: false, updated_at: `2026-01-0${number}`, checks: "none", review: "none", checkout: null });

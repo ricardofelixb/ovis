@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 import { useMemo, useState } from "react";
-import { paneStorageId, type Machine } from "../../../shared/machines.ts";
+import { paneStorageId, type Machine } from "../../../packages/protocol/machines.ts";
 import { useAgentOwnMenu } from "../../components/agentOwnMenu.ts";
 import { AgentRowBody, agentRowTitle } from "../../components/AgentSidebar.tsx";
 import { RowMenu } from "../../components/RowMenu.tsx";

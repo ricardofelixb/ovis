@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import type { PendingKey, RelayPairingRequest } from "../../shared/machines.ts";
+import type { PendingKey, RelayPairingRequest } from "../../packages/protocol/machines.ts";
 import { useOwnJoins } from "../components/OwnJoins.tsx";
 import { firstJoinPrompts, pendingKeyPrompts, tailnetPrompts, type PromptPairing } from "../components/RelayPairingPrompt.tsx";
 import { GONE_CHECK_MS, moveFromGoneAccount, resumePcMove } from "./account/movePc.ts";
@@ -11,7 +11,7 @@ import { useTailnetNodes } from "./useTailnetNodes.ts";
 /**
  * What this PC's window asks in one place (RelayPairingPrompt): devices waiting with digits, and, in the PC's own window
  * alone, a first join with Approve beside its digits, a key waiting for its screen beside a button that opens the confirm
- * page, and a removed Tailscale device asking to get back in (server/tailnet-nodes.ts). `ownWindow` is a display hint
+ * page, and a removed Tailscale device asking to get back in (apps/host/services/access/tailnet-nodes.ts). `ownWindow` is a display hint
  * only: the routes and the confirm page enforce their own rules. `reread` reads the PC's local prompts again.
  */
 export function useOwnWindowPrompts(relayPairings: readonly RelayPairingRequest[], pendingKeys: readonly PendingKey[], { ownWindow, unlocked = true, machineSessions }: {

@@ -3,7 +3,7 @@
  * components/Composer.tsx (with SOURCE_LABEL), components/SideQuestions.tsx, components/ComposerModel.tsx, components/ComposerNotices.tsx,
  * components/VoiceInput.tsx, components/SecretInput.tsx, components/TerminalInput.tsx,
  * components/PendingMessages.tsx, lib/compose.ts, components/PromptCard.tsx, lib/promptAnswer.ts,
- * and ../../../shared/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
+ * and ../../../packages/protocol/card-text.ts (CARD_TEXT, the card text the bridge writes itself).
  * Register and fixed terms follow ../i18n.ko.ts; a key another feature also uses goes there.
  */
 export const COMPOSER_KO: Record<string, string> = {
@@ -136,7 +136,6 @@ export const COMPOSER_KO: Record<string, string> = {
   "Transcription failed": "음성 변환에 실패했습니다",
   "Use the suggestion": "제안 사용",
   "Send “{reply}”": "“{reply}” 보내기",
-  "Terminal commands": "터미널 명령",
   "Skills and files": "스킬과 파일",
   "Plugins": "플러그인",
   "Your skills": "내 스킬",

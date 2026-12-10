@@ -9,8 +9,8 @@ import { Check, ChevronDown, LoaderCircle, RotateCw, Search, TriangleAlert } fro
 
 import "./ComposerModel.css";
 
-import type { ConversationMetadata } from "../../shared/protocol.ts";
-import type { PaneModelChoice, PaneModelState, PaneModelVia } from "../../shared/pane-model.ts";
+import type { ConversationMetadata } from "../../packages/protocol/protocol.ts";
+import type { PaneModelChoice, PaneModelState, PaneModelVia } from "../../packages/protocol/pane-model.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { useRowMenuPosition } from "./useRowMenuPosition.ts";
 import { ApiError } from "../lib/api.ts";
@@ -40,7 +40,7 @@ export function reportedModelName(id: string, offered: readonly PaneModelChoice[
   return spelled.length === 1 ? { text: spelled[0]!.label, named: spelled[0]!.label !== id } : known;
 }
 
-/** The id a conversation will give the model an agent answered with: OmO and a plain pi name a model `<provider>/<id>` (server/pane-models/omo-model.ts, pi-model.ts) and their conversation reports that id alone; any other agent's id is the same in both. */
+/** The id a conversation will give the model an agent answered with: OmO and a plain pi name a model `<provider>/<id>` (apps/host/pane-models/omo-model.ts, pi-model.ts) and their conversation reports that id alone; any other agent's id is the same in both. */
 const conversationId = (via: PaneModelVia, id: string | null): string | null => (via === "omo" || via === "pi") && id !== null && id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
 type Phase = { kind: "idle" } | { kind: "changing"; of: "model" | "effort" } | { kind: "failed"; reason: string };
 /**

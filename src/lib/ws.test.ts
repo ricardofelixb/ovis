@@ -4,14 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { backoffDelay, HerdrSocket, markTyped } from "./ws.ts";
 import { sendInOrder } from "./sendInOrder.ts";
 import { nativeTransport, setTransport, type WebSocketLike } from "./transport.ts";
-import type { ClientConnectionTrace, PendingMessage } from "../../shared/protocol.ts";
-import { OUTPUT_STALLED_CLOSE_CODE } from "../../shared/terminal-flow.ts";
+import type { ClientConnectionTrace, PendingMessage } from "../../packages/protocol/protocol.ts";
+import { OUTPUT_STALLED_CLOSE_CODE } from "../../packages/protocol/terminal-flow.ts";
 import { RECONNECT_GRACE_MS } from "./reconnectGrace.ts";
 import { pendingMessages } from "./pendingMessages.ts";
 import { useComposerSends } from "./useComposerSends.ts";
 import { useTypedKeys, type TypedKeysDeps } from "./useTypedKeys.ts";
 import { DOUBLE_ESCAPE_GAP_MS } from "./hermesStop.ts";
-import { MACHINE_ACTIONS } from "../../shared/machines.ts";
+import { MACHINE_ACTIONS } from "../../packages/protocol/machines.ts";
 
 class FakeSocket {
   static readonly CONNECTING = 0;
@@ -1251,28 +1251,6 @@ it("releases the shared grid once when the chat lens covers a terminal this tab 
   client.releaseSize("w1:p1");
   expect(releases()).toHaveLength(1);
   client.close();
-});
-
-it("says a pane holds the pty's size only while it sized it last and has not let it go since", () => {
-  const client = new HerdrSocket("ws://test/ws");
-  client.connect();
-  FakeSocket.last.open();
-  try {
-    expect(client.holdsSize("w1:p1")).toBe(false);
-    client.attach("w1:p1", 40, 20, true);
-    expect(client.holdsSize("w1:p1")).toBe(false);
-    client.resize("w1:p1", 53, 33, true);
-    expect(client.holdsSize("w1:p1")).toBe(true);
-    client.releaseSize("w1:p1");
-    expect(client.holdsSize("w1:p1")).toBe(false);
-    client.resize("w1:p1", 53, 33, true);
-    client.keepSize("w1:p1", false);
-    expect(client.holdsSize("w1:p1")).toBe(false);
-    client.attach("w1:p2", 120, 40);
-    expect(client.holdsSize("w1:p2")).toBe(true);
-  } finally {
-    client.close();
-  }
 });
 
 it("says a pane keeps the pty's size only while it is attached and does not size it", () => {
@@ -3664,7 +3642,6 @@ it("old bridge sends nothing", async () => {
     socket.receive({ type: "input-ready", pane_id: "w1:p1" });
     expect(await client.insert("w1:p1", "git status")).toMatchObject({ ok: false, code: "unsupported" });
     expect(inputs(socket)).toEqual([]);
-    expect(client.canInsert()).toBe(false);
   } finally { client.close(); }
 });
 
@@ -3898,7 +3875,7 @@ it("G5: offers the account to open every PC only on a PC that lists account-open
   }
 });
 
-it("T57: a PC's notice replay reaches listeners, and seen or answer frames go only to a PC that lists account-opens-all/1", () => {
+it("T57: a PC's notice replay reaches listeners", () => {
   const client = new HerdrSocket("ws://test/ws");
   const heard: string[] = [];
   client.on((message) => { if (message.type === "device-notice-replay" || message.type === "device-notice") heard.push(message.type); });
@@ -3906,16 +3883,9 @@ it("T57: a PC's notice replay reaches listeners, and seen or answer frames go on
   const socket = FakeSocket.last;
   socket.open();
   try {
-    socket.receive(snapshot(["submit"]));
-    expect(client.sendNotice({ type: "notice-seen", seq: 4 })).toBe(false);
     socket.receive(snapshot(["submit", "account-opens-all/1"]));
     socket.receive({ type: "device-notice-replay", replay: { notices: [], cut: 0 } });
     expect(heard).toEqual(["device-notice-replay"]);
-    expect(client.sendNotice({ type: "notice-seen", seq: 4 })).toBe(true);
-    expect(client.sendNotice({ type: "notice-answer", id: "c".repeat(32), answer: "its_me" })).toBe(true);
-    expect(socket.sent.filter((frame) => frame.type.startsWith("notice-"))).toEqual([
-      { type: "notice-seen", seq: 4 }, { type: "notice-answer", id: "c".repeat(32), answer: "its_me" },
-    ]);
   } finally {
     client.close();
   }

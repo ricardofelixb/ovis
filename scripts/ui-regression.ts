@@ -5,13 +5,13 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { chromium } from "playwright-core";
 import type { BrowserContext, Page, Request as BrowserRequest, Response as BrowserResponse } from "playwright-core";
-import { createServer } from "../server/index.ts";
-import { herdrRpc, sessionSnapshot, workspaceCreate, workspaceClose } from "../server/herdr/client.ts";
-import type { SessionSnapshot, WorkspaceCreated, WorktreeOpened } from "../shared/protocol.ts";
-import type { Machine } from "../shared/machines.ts";
-import type { PluginActionsResponse } from "../shared/plugins.ts";
+import { createServer } from "../apps/host/index.ts";
+import { herdrRpc, sessionSnapshot, workspaceCreate, workspaceClose } from "../apps/host/herdr/client.ts";
+import type { SessionSnapshot, WorkspaceCreated, WorktreeOpened } from "../packages/protocol/protocol.ts";
+import type { Machine } from "../packages/protocol/machines.ts";
+import type { PluginActionsResponse } from "../packages/protocol/plugins.ts";
 import { offeredPluginActions } from "../src/lib/paletteSearch.ts";
-import { MAX_ATTACHMENT_BYTES } from "../shared/attachments.ts";
+import { MAX_ATTACHMENT_BYTES } from "../packages/protocol/attachments.ts";
 import { alertsOffMarked, alertsState, runMoreItem } from "./header-more.ts";
 import { rosterRead, rosterStream, routeDrained } from "./drained-route.ts";
 import { contextMenuKey } from "./context-menu-key.ts";
@@ -31,7 +31,7 @@ import { checkPaletteKeys } from "./palette-keys-regression.ts";
 import { checkFollowHerdrFocus } from "./follow-focus-regression.ts";
 import { checkRelayPanel } from "./relay-panel-regression.ts";
 import { checkConnectDialogScroll } from "./connect-dialog-scroll-regression.ts";
-import { systemUsageContext, UsageService } from "../server/usage.ts";
+import { systemUsageContext, UsageService } from "../apps/host/services/usage/usage.ts";
 import { openSettingsFolds, openSettingsPage } from "./settings-page.ts";
 import { assertCspClean, watchCsp } from "./csp-violations.ts";
 import type { CspWatch } from "./csp-violations.ts";
@@ -45,7 +45,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "ovis-ui-")));
 const workspaces: string[] = [];
 const worktreeWorkspaces: string[] = [];
 let repo: string | null = null;
-const releases: Array<() => void> = [];
+const releases: Array<() => void | Promise<void>> = [];
 const errors: string[] = [];
 const csp: CspWatch[] = [];
 let server: ReturnType<typeof createServer> | undefined;
@@ -153,7 +153,7 @@ try {
     const workspaceGroup = (workspaceId: string) => page.locator(`.workspace-group[data-workspace="${workspaceId}"]`);
     const workspaceHeader = (workspaceId: string) => workspaceGroup(workspaceId).locator(":scope > .workspace-header");
     const agentRow = (paneId: string) => page.locator(`.agents-sidebar .agent-item[data-machine="local"][data-pane="${paneId}"]`);
-    // the header under test is the app's own (server/static.ts), so this is where a broken
+    // the header under test is the app's own (apps/host/routes/static.ts), so this is where a broken
     // directive shows up: every page below loads through this same server
     csp.push(await watchCsp(page));
     let holdSubmitResult = false;
@@ -2604,9 +2604,9 @@ try {
   throw error;
 } finally {
   for (const evidence of evidenceSessions) await evidence.finish();
-  for (const release of releases) release();
+  await Promise.all(releases.map(async (release) => { await release(); }));
   await browser?.close();
-  server?.stop();
+  await server?.stop();
   // a worktree checkout the run made goes with it: herdr removes the checkout, then its workspace.
   // The roster says what was made, so a create whose answer never arrived is removed too.
   if (repo) {

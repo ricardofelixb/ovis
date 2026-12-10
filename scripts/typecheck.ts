@@ -15,7 +15,7 @@ const env = {
 
 // Build the vendor boundary first: importing it must not recheck upstream sources
 // with the application's noUncheckedIndexedAccess policy.
-const vendor = "shared/vendor/paseo-e2ee/tsconfig.json";
+const vendor = "packages/crypto/vendor/paseo-e2ee/tsconfig.json";
 if (existsSync(vendor)) {
   const child = Bun.spawn([process.execPath, "--bun", "tsc", "-p", vendor, "--emitDeclarationOnly"], {
     env, stdin: "inherit", stdout: "inherit", stderr: "inherit",
@@ -24,11 +24,13 @@ if (existsSync(vendor)) {
   if (code !== 0) process.exit(code);
 }
 
-// tui/ has a project of its own without the DOM library: the terminal screen must not need it. The browser code
+// apps/tui/ has a project of its own without the DOM library: the terminal screen must not need it. So has the server
+// (tsconfig.server.json): what runs on Bun must not use document or window. Its tests and test support stay in
+// tsconfig.json, and so does apps/cli/main.ts, whose plugin and TUI entries reach browser code. The browser code
 // has one without Bun's and Node's types (tsconfig.web.json): what runs in a browser must not call them. Its tests,
 // fixtures, fakes and test helpers run on Bun and stay in tsconfig.json; its ES2024.Promise is Promise.withResolvers,
 // which src/lib/builtins.ts fills in where Safari lacks it.
-for (const args of [[], ["-p", "tsconfig.tools.json"], ["-p", "tui/tsconfig.json"], ["-p", "tsconfig.web.json"]]) {
+for (const args of [[], ["-p", "tsconfig.tools.json"], ["-p", "apps/tui/tsconfig.json"], ["-p", "tsconfig.server.json"], ["-p", "tsconfig.web.json"]]) {
   const child = Bun.spawn([process.execPath, "--bun", "tsc", "--noEmit", ...args], {
     env, stdin: "inherit", stdout: "inherit", stderr: "inherit",
   });

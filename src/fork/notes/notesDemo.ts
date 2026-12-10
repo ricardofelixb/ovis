@@ -1,4 +1,4 @@
-import { noteTitle, type Note, type NoteFile } from "../../../shared/fork/notes.ts";
+import { noteTitle, type Note, type NoteFile } from "../../../packages/protocol/fork/notes.ts";
 
 /** The demo's notes (site/demo/transport.ts): kept in memory, as the server keeps them in `~/Notes`. */
 const minutes = (count: number) => new Date(Date.now() - count * 60_000).toISOString();

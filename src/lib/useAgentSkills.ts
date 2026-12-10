@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 
-import type { SlashCommand } from "../../shared/protocol.ts";
+import type { SlashCommand } from "../../packages/protocol/protocol.ts";
 import { ApiError } from "./api.ts";
 import type { useT } from "./i18n.ts";
 import { userErrorMessage } from "./userError.ts";
@@ -12,7 +12,7 @@ const MAX_BUSY_WAIT_MS = 60_000;
 export type AgentSkills = { rows: SlashCommand[]; note: string | null } | null;
 
 function skillRows(commands: readonly SlashCommand[]): SlashCommand[] {
-  return commands.filter((command) => command.source === "skill" && command.visibility !== "terminal");
+  return commands.filter((command) => command.source === "skill");
 }
 
 export function useAgentSkills(open: boolean, agent: string, folder: string | null, fetchAgentCommands: (agent: string, cwd: string | null) => Promise<SlashCommand[]>, t: ReturnType<typeof useT>): [AgentSkills, Dispatch<SetStateAction<AgentSkills>>] {

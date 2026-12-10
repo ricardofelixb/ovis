@@ -1,4 +1,4 @@
-import type { Machine } from "../../../shared/machines.ts";
+import type { Machine } from "../../../packages/protocol/machines.ts";
 
 /** Use the unfiltered roster: a hidden Pi can be the phone's assistant. */
 export function assistantTargets(machines: readonly Machine[]) {

@@ -13,7 +13,7 @@ import { ExternalLink as ExternalLinkIcon, GitPullRequest, X } from "lucide-reac
 import "../../components/WorktreeDialog.css";
 import "./PullRequestsDialog.css";
 
-import type { PullRequestEntry, PullRequestListing, WorkspaceInfo, WorktreeOpened } from "../../../shared/protocol.ts";
+import type { PullRequestEntry, PullRequestListing, WorkspaceInfo, WorktreeOpened } from "../../../packages/protocol/protocol.ts";
 import { ApiError } from "../../lib/api.ts";
 import { ExternalLink } from "../../lib/externalLink.ts";
 import { currentLocale, useT } from "../../lib/i18n.ts";

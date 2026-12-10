@@ -4,21 +4,24 @@ Ovis includes material from the projects below, under their own licenses.
 
 ## Paseo endpoint encryption
 
-`shared/vendor/paseo-e2ee/` vendors the Noise NK endpoint encryption from
+`packages/crypto/vendor/paseo-e2ee/` is Ovis's fork of the Noise NK endpoint encryption from
 [getpaseo/paseo](https://github.com/getpaseo/paseo) at revision
 `1aef1ec6625f2c32cbd62cfbeb02cffb43a275d2`, under Apache-2.0,
 Copyright (c) 2025-present Mohamed Boudra. The full upstream license is included
-at `shared/vendor/paseo-e2ee/LICENSE`; the Apache-2.0 text below also applies.
+at `packages/crypto/vendor/paseo-e2ee/LICENSE`; the Apache-2.0 text below also applies.
 The Noise fixture retains its rweather/noise-c source URLs. Its vector assertions
-are ported to `shared/relay-e2ee.spike.test.ts`. The vendored sources and LICENSE are unchanged;
-only `tsconfig.json` is adapted to the flattened layout, as that directory's README says.
+are ported to `packages/mux/relay-e2ee.spike.test.ts`. Ovis may change the forked files in place;
+that directory's README lists every file with its upstream SHA-256 and says which ones Ovis modified,
+and each modified file says what changed. LICENSE is upstream's, unchanged.
 
-The relay code also bundles the MIT-licensed packages those files and `shared/relay-mux.ts` import.
+The relay code also bundles the MIT-licensed packages those files and `packages/mux/relay-mux.ts` import.
 The MIT license text below applies, with these copyright notices:
 
 - `@noble/ciphers` 2.4.0: `Copyright (c) 2022 Paul Miller (https://paulmillr.com)` and
   `Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>`
 - `@noble/curves` 2.4.0 and `@noble/hashes` 2.4.0: `Copyright (c) 2022 Paul Miller (https://paulmillr.com)`
+- `@noble/post-quantum` 0.7.1 (installed for a planned ML-KEM-768 hybrid key exchange; no shipped code imports it
+  yet): `Copyright (c) 2024 Paul Miller (https://paulmillr.com)`
 - `base64-js` 1.5.1: `Copyright (c) 2014 Jameson Little`
 - `jsonc-parser` 3.3.1: `Copyright (c) Microsoft`
 
@@ -63,7 +66,7 @@ any of them.
 
 ## Agent of Empires request correlation
 
-`server/request-log.ts` adapts the request-completion boundary and client correlation-ID
+`apps/host/routes/request-log.ts` adapts the request-completion boundary and client correlation-ID
 validation approach from
 [`agent-of-empires/agent-of-empires`](https://github.com/agent-of-empires/agent-of-empires),
 `src/server/router.rs` and `src/server/access.rs`, under MIT, Copyright (c) 2026 Nathan Brake.
@@ -100,11 +103,11 @@ preedit and commit handling, not that project's hidden-input model.
 
 ## Collie Muse record mapping
 
-`server/muse.ts` adapts the choice of Muse Code session records that carry a conversation, and
+`apps/host/agents/muse/muse.ts` adapts the choice of Muse Code session records that carry a conversation, and
 the reading of a tool result's JSON envelope and `tool denied:` / `tool failed:` verdicts, from
 [`AltanS/collie`](https://github.com/AltanS/collie), `bridge/journal/muse.ts`, under MIT,
 Copyright (c) 2026 Altan Sarisin. The MIT license text below applies. The session binding in
-`server/muse-store.ts` is Ovis's own.
+`apps/host/agents/muse/muse-store.ts` is Ovis's own.
 
 ## GOAT FleetGraph orbit layout and spring drag
 
@@ -152,7 +155,7 @@ Ovis's own.
 
 ## oh-my-pi theme dim colors
 
-`server/omp-input.ts` lists the `dim` colors of oh-my-pi's built-in themes (`OMP_DIM_TRUECOLOR`,
+`apps/host/agents/omp/omp-input.ts` lists the `dim` colors of oh-my-pi's built-in themes (`OMP_DIM_TRUECOLOR`,
 `OMP_DIM_256`), taken from [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi)
 `packages/tui/src/theme/defaults.json`, `dark.json` and `light.json` (omp 18.18), under MIT,
 Copyright (c) 2025 Mario Zechner, Copyright (c) 2025-2026 Can Bölük, Copyright (c) 2026 Stencil
@@ -1623,7 +1626,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## libghostty-vt
 
-`shared/ghostty/ghostty-vt.wasm` is libghostty-vt from [Ghostty](https://github.com/ghostty-org/ghostty) at
+`packages/ghostty-wasm/ghostty-vt.wasm` is libghostty-vt from [Ghostty](https://github.com/ghostty-org/ghostty) at
 commit e95bed6, built for wasm32 by `scripts/ghostty-vt/build.sh` with `kitty-on-wasm.patch`
 (Kitty graphics on, file media off), `screen-generation.patch` (a read-only screen generation
 for TUI selections) and `erase-ends-wrap.patch` (ends soft wraps on erases and line feeds as in xterm),
@@ -2037,8 +2040,8 @@ Copyright 2024 Mozilla Foundation, under the Apache License 2.0, whose full text
 
 ## Mermaid
 
-The chat's diagrams and the file viewer's are drawn by [Mermaid](https://github.com/mermaid-js/mermaid),
-which `dist/` carries as its own chunk. Its bundled dependencies keep their own licenses, which
+The chat's diagrams and the file viewer's are drawn by [Mermaid](https://github.com/mermaid-js/mermaid)
+(`mermaid` 12.1.0), which `dist/` carries as its own chunk. Its bundled dependencies keep their own licenses, which
 [Mermaid's repository](https://github.com/mermaid-js/mermaid) lists.
 
 ```
@@ -2672,4 +2675,127 @@ schemes in d3-scale-chromatic.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+```
+
+## Runtime packages under the MIT license
+
+`dist/`, the server and the mobile shell carry these packages, unmodified, under the MIT license below,
+with these copyright notices:
+
+- `react` and `react-dom` 19.3.0: `Copyright (c) Meta Platforms, Inc. and affiliates.`
+- `katex` 0.18.9: `Copyright (c) 2013-2020 Khan Academy and other contributors`
+- `qrcode-generator` 2.0.4: `Copyright (c) 2009 Kazuhiko Arase`
+- `@sindresorhus/slugify` 2.2.1: `Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)`
+- `khroma` 2.1.0 (through Mermaid): `Copyright (c) 2019-present Fabio Spampinato, Andrew Maney`
+- `@capacitor/core`, `@capacitor/android` and `@capacitor/ios` 8.5.3: `Copyright (c) 2017-present Drifty Co.`
+- `@capacitor/barcode-scanner` 3.1.3: `Copyright (c) 2024 OutSystems`
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Lucide
+
+The app's icons come from [lucide-react](https://github.com/lucide-icons/lucide) 1.47.0, unmodified:
+
+```
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## web-push
+
+The server sends Web Push notifications with [web-push](https://github.com/web-push-libs/web-push)
+3.6.7, unmodified, under the [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/). Its source is
+published on npm and at the link above.
+
+Copyright 2015 Marco Castelluccio.
+
+## FAP link contract
+
+`packages/fap-link/link.ts` states the Link (`hello`, `call`, `subscribe`, `close`) and its pipe
+frames as the public FAP specification describes them,
+[sisyphuslabs/fap](https://github.com/sisyphuslabs/fap) at revision
+`4a91ea69030fc625cc74df02824c151fed382f0b` (`docs/protocol/link.mdx`, `docs/protocol/events.mdx`, `schema/ops.json` and `schema/events.json`), under the MIT
+license below. The type shapes follow those documents; no code was copied.
+
+```
+MIT License
+
+Copyright (c) 2026 Sisyphus Labs
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```

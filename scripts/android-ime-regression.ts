@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _android } from "playwright-core";
-import { createServer } from "../server/index.ts";
-import { workspaceCreate, workspaceClose, paneSendText } from "../server/herdr/client.ts";
+import { createServer } from "../apps/host/index.ts";
+import { workspaceCreate, workspaceClose, paneSendText } from "../apps/host/herdr/client.ts";
 import { KEY_BAR_LEAN_ITEMS } from "../src/lib/keyBar.ts";
 
 const serial = process.env.ANDROID_IME_SERIAL;
@@ -149,7 +149,7 @@ try {
   await device.close().catch(() => {});
   await adbRun("reverse", "--remove", `tcp:${server.port}`).catch(() => {});
   try {
-    server.stop();
+    await server.stop();
   } finally {
     try {
       if (workspace) await workspaceClose(workspace).catch((error) => { if (error?.code !== "workspace_not_found") throw error; });

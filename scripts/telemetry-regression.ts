@@ -4,11 +4,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright-core";
-import { type TelemetryActive, type TelemetryCounts, type TelemetryChange, type TelemetryEvent, type TelemetrySettings, type TelemetryStatus } from "../shared/telemetry.ts";
-import { NOTICE_VERSION } from "../shared/telemetry-notice.ts";
-import { createServer } from "../server/index.ts";
-import { Telemetry } from "../server/telemetry.ts";
-import { UsageService } from "../server/usage.ts";
+import { type TelemetryActive, type TelemetryCounts, type TelemetryChange, type TelemetryEvent, type TelemetrySettings, type TelemetryStatus } from "../packages/protocol/telemetry.ts";
+import { NOTICE_VERSION } from "../packages/protocol/telemetry-notice.ts";
+import { createServer } from "../apps/host/index.ts";
+import { Telemetry } from "../apps/host/services/telemetry.ts";
+import { UsageService } from "../apps/host/services/usage/usage.ts";
 import { waitUntil, withBrowserPage } from "./browser-page.ts";
 import { withLiveBrowser } from "./live-browser-harness.ts";
 import { openSettingsPage, themeSide } from "./settings-page.ts";
@@ -207,7 +207,7 @@ export async function checkTelemetrySettings(browser: Browser): Promise<void> {
     });
   } finally {
     telemetry?.stop();
-    server?.stop();
+    await server?.stop();
     rmSync(root, { recursive: true, force: true });
   }
 }

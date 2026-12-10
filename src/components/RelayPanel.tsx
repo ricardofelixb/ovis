@@ -8,9 +8,9 @@ import { ApiError, cancelRelayCode, endPairing, requestRelayCode, requestRelayLi
 import { t, useT } from "../lib/i18n.ts";
 import { callNative, hasNativePlugin } from "../lib/nativeApp.ts";
 import { announcePairingCode, PAIRING_CODE_EVENT, QR_CODE_ENDED_CHANNEL, tellOtherWindowsQrCodeEnded, type AnnouncedCode, type RelayState } from "../lib/useRelay.ts";
-import type { DirectFirewall, RelayStatus } from "../../shared/protocol.ts";
-import { GLOBAL_APP, REGIONAL_APPS } from "../../shared/relay-regions.ts";
-import { decodeOffer } from "../../shared/relay-offer.ts";
+import type { DirectFirewall, RelayStatus } from "../../packages/protocol/protocol.ts";
+import { GLOBAL_APP, REGIONAL_APPS } from "../../packages/protocol/relay-regions.ts";
+import { decodeOffer } from "../../packages/mux/relay-offer.ts";
 import { QrReveal, ShareLink } from "./PhonePanel.tsx";
 import { KeyId } from "./KeyId.tsx";
 import { QrCode } from "./QrCode.tsx";
@@ -158,7 +158,7 @@ export function RelayPairing({ phone = false, compact = false, qrOnly = false, o
   refused.current = onInAccount;
   const drawn = useRef(onOffer);
   drawn.current = onOffer;
-  // a six-digit code started anywhere else ends the typed code on the PC (server/relay/pair-code.ts): its words go too
+  // a six-digit code started anywhere else ends the typed code on the PC (apps/host/relay/pair-code.ts): its words go too
   const [typedReset, setTypedReset] = useState(0);
   const [typedId, setTypedId] = useState<string | null>(null);
   const dropTyped = () => setTypedReset((value) => value + 1);

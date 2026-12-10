@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { HerdrPane } from "../../../shared/protocol.ts";
+import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { useSettings } from "../../lib/settings.ts";
 
 export type AgentRole = NonNullable<HerdrPane["agent_role"]>;
