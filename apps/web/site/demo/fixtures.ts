@@ -72,6 +72,11 @@ const RESUME_FLAGS: Record<SessionHistoryAgent, string[]> = {
 };
 export const SESSION_HISTORY_AGENTS = Object.keys(RESUME_FLAGS) as SessionHistoryAgent[];
 
+export const AGENT_TRANSCRIPT_SOURCES: Record<string, string> = {
+  claude: "claude-transcript", codex: "codex-transcript", gjc: "gjc-transcript", omo: "omo-transcript",
+  pi: "pi-transcript", cmd: "cmd-transcript", devin: "devin-transcript", hermes: "hermes-transcript",
+};
+
 /**
  * The session a launch's arguments resume: the agent's own resume flags, then the id, as its history
  * rows give them (`claude --resume <id>`, `codex resume <id>`); any other arguments resume none.

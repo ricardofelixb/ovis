@@ -23,7 +23,7 @@ import { rollupStatus } from "../../src/lib/status.ts";
 import { addHiddenDemo, demoWorkspaceIndex, forkDemoRoute } from "./fork-demo.ts";
 import { error, json, noContent, noStore, readOnly } from "./responses.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
-import { agentSkillRows, CHATS, DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_IMPORTED_THEME, DEMO_PUSH, PROMPT, resumedSession, SESSION_HISTORY_AGENTS, sessionHistoryRows, SIDE_QUESTION_ANSWER, SPECS, type DemoSpec } from "./fixtures.ts";
+import { agentSkillRows, AGENT_TRANSCRIPT_SOURCES, CHATS, DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_IMPORTED_THEME, DEMO_PUSH, PROMPT, resumedSession, SESSION_HISTORY_AGENTS, sessionHistoryRows, SIDE_QUESTION_ANSWER, SPECS, type DemoSpec } from "./fixtures.ts";
 import { DemoHistory } from "./history.ts";
 import { scheduleChatTurnEnd } from "./chatTurnHold.ts";
 import { screenAgent, screenCommand, screenFrame } from "./agentScreens.ts";
@@ -940,11 +940,6 @@ const demoRepoContext = (paneId: string, query: URLSearchParams) => {
   const branch = [...repositories.values()].flatMap((repo) => repo.checkouts).find((checkout) => checkout.path === root)?.branch ?? "main";
   return { root, branch };
 };
-const AGENT_TRANSCRIPT_SOURCES: Record<string, string> = {
-  claude: "claude-transcript", codex: "codex-transcript", gjc: "gjc-transcript", omo: "omo-transcript",
-  pi: "pi-transcript", cmd: "cmd-transcript", devin: "devin-transcript", hermes: "hermes-transcript",
-};
-
 async function bodyOf(init: RequestInit | undefined, input: RequestInfo | URL): Promise<Record<string, unknown>> {
   try {
     if (init?.body) return JSON.parse(String(init.body)) as Record<string, unknown>;
