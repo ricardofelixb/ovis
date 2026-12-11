@@ -108,6 +108,7 @@ export class InboxWidget {
   private sending = false;
   private delivery = Promise.resolve();
   private stopped = false;
+  private localEpoch = 0;
   private lastRows = "[]";
   private snapshot: { rows: InboxWidgetRow[]; rendered: string } = { rows: [], rendered: "[]" };
 
@@ -171,6 +172,13 @@ export class InboxWidget {
     return inboxOrder([...this.agents.values()].map(({ row, at }) => ({ ...row, t: Math.floor(at / 1000) })));
   }
 
+  resetLocal(): void {
+    this.localEpoch++;
+    for (const key of this.words.keys()) if (key.startsWith("local\u0000")) this.words.delete(key);
+    this.lastRows = "";
+    this.panes([]);
+  }
+
   stop(): void {
     this.stopped = true;
     this.clearTimer();
@@ -208,7 +216,7 @@ export class InboxWidget {
   }
 
   /** The rows with their last words: read again for a row whose status moved, and for a working one, which goes on talking. */
-  private async withWords(rows: InboxWidgetRow[]): Promise<InboxWidgetRow[]> {
+  private async withWords(rows: InboxWidgetRow[], epoch: number): Promise<InboxWidgetRow[]> {
     const read = this.options.lastWords;
     if (!read) return rows;
     const keyOf = (row: InboxWidgetRow) => `${row.m ?? "local"}\u0000${row.p}`;
@@ -222,8 +230,10 @@ export class InboxWidget {
     }
     await Promise.all([...wanted].map(async ([machine, asked]) => {
       const words = await read(machine, asked.map((row) => row.p)).catch(() => null);
+      if (machine === "local" && epoch !== this.localEpoch) return;
       for (const row of asked) if (words && row.p in words) this.words.set(keyOf(row), { stamp: stampOf(row), text: words[row.p] ?? null });
     }));
+    if (epoch !== this.localEpoch) return rows;
     const shown = new Set(rows.map(keyOf));
     for (const key of this.words.keys()) if (!shown.has(key)) this.words.delete(key);
     return rows.map((row) => {
@@ -260,7 +270,9 @@ export class InboxWidget {
     const signature = JSON.stringify(bare);
     if (signature !== this.lastRows || this.now() - this.lastChecked >= MIN_GAP_MS) {
       this.lastRows = signature;
-      const rows = await this.withWords(bare);
+      const epoch = this.localEpoch;
+      const rows = await this.withWords(bare, epoch);
+      if (epoch !== this.localEpoch) return;
       const rendered = JSON.stringify(rows);
       // Placement sends to just one endpoint; the others still need to compare this snapshot.
       if (rendered !== this.snapshot.rendered) {
@@ -297,11 +309,12 @@ export class InboxWidget {
 
 const widgets = new WeakMap<PushService, InboxWidget>();
 
-/** The push service, watched for the widget: the one hook in server/core/status.ts. */
+/** The push service, watched for the widget from apps/host/core/status.ts. */
 export function watchInbox(push: PushService, options: ConstructorParameters<typeof InboxWidget>[1]): PushService {
   const widget = new InboxWidget(push, options);
   const watched: PushService = {
     ...push,
+    resetLocal() { push.resetLocal(); widget.resetLocal(); },
     seed(panes, ...options) { push.seed(panes, ...options); widget.panes(panes, options[0]); },
     resync(panes, newer, machineId) { push.resync(panes, newer, machineId); widget.panes(panes, machineId); },
     onStatus(paneId, status, machineId) { widget.status(paneId, status, machineId); return push.onStatus(paneId, status, machineId); },

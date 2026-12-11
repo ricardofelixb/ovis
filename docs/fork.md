@@ -7,6 +7,7 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 - `apps/host/core/status.ts` uses upstream's raw snapshot reader and keeps the fork's helper alert muting, inbox digests and pane-move workspace ID.
 - `apps/web/package.json` adds upstream's account workspace without dropping the Notes editor dependencies. Bun regenerated the upstream lockfile.
 - `scripts/conventions.test.ts` uses upstream's convention self-tests and checks fork HTTP demo routes alongside upstream's routes. The WebSocket scan still reads only the upstream demo transport.
+- The inbox widget registers with the status hub's runtime lifetime, dropping retired local rows and reads without clearing remote rows or widget placements.
 - No fork feature was retired. The host mailbox still reports the disabled-service error before attempting a fetch.
 
 ## Upstream sync to a1b64fb69

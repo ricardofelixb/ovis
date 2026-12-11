@@ -97,7 +97,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   const canDeliver = (id: string | null | undefined): boolean => id === null || (id === undefined ? !devices.gated : devices.has(id));
   const alertWebhook = createAlertWebhook({ stateDir: options.stateDir ?? defaultStateDir(), canDeliver });
   // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
-  const push = watchInbox(lifetime.register(createPushService({
+  const push = lifetime.register(watchInbox(createPushService({
     stateDir: options.stateDir ?? defaultStateDir(),
     webhook: alertWebhook,
     serverId: options.serverId,
@@ -118,7 +118,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       return { title: pushPaneTitle(pane), ...(kind ? { agent_kind: kind } : {}) };
     },
     onAlertDelivered: () => options.telemetry?.tally("alerts_delivered"),
-  }), service => service.resetLocal()), { stateDir: options.stateDir ?? defaultStateDir(), serverId: options.serverId, now: options.statusNow, lastWords: paneLastWords(options, (id) => machines?.endpoint(id)) });
+  }), { stateDir: options.stateDir ?? defaultStateDir(), serverId: options.serverId, now: options.statusNow, lastWords: paneLastWords(options, (id) => machines?.endpoint(id)) }), service => service.resetLocal());
   const stopMutes = preferences.subscribe(() => push.mutesChanged());
 
   // on herdr-core every status is the program's own report (completion.ts reportedOnly)
