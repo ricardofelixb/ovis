@@ -1,6 +1,13 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `4a0958946041afb0bcf95ee53ff1459d28307662`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `79dcf9bfa96d4b9fe2f3dfdc3a6afc40e8ba38df`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 79dcf9bfa
+
+- Upstream moves the legacy herdr socket and the in-process subscription behind the runtime selector in `79dcf9bfa`. The status collector pins cover both paths and still record the fork's pane-move workspace ID. `apps/host/core/fork-status-collector.test.ts` covers the handoff.
+- Upstream splits the relay shell in `ef3ad290d` without changing the fork's relay routes or detached conversation watches.
+- Bun regenerated `bun.lock` from upstream after its dependency updates in `44affb232`, keeping the Notes editor dependencies in `apps/web/package.json`. Upstream's install stamp checks the merged lockfile and patches.
+- No fork feature was retired.
 
 ## Upstream sync to 4a0958946
 
