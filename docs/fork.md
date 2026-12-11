@@ -5,9 +5,10 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 ## Upstream sync to 3572635a7
 
 - `apps/web/site/demo/transport.ts` uses upstream's chat turn hold from `1593633c2` and keeps the fork's demo routes, hidden fixtures and shared response helpers.
-- `apps/web/src/lib/i18n.test.ts` checks the extracted terminal modules and keeps the corrected workspace paths for protocol labels.
+- `apps/web/src/lib/i18n.test.ts` checks the extracted terminal modules and uses upstream's workspace paths for protocol labels.
 - `apps/web/src/lib/useTerminalMount.ts` and `apps/web/src/lib/useTerminalMount.hook.test.ts` follow upstream's mount split from `39fb198e5`. `apps/web/src/lib/terminalMouseSelection.ts` reads the fork's `readsDragsRef` for OpenCode and zoe, without changing Codex's setting. The shared fixture supplies the ref, and `apps/web/src/lib/fork-terminal-drags.test.ts` covers both programs.
-- No fork feature was replaced, and upstream did not change the lockfile.
+- The unused fork copy of the chat failure row is gone. The chat and terminal fallback both use upstream's `ChatFallback.tsx` from `a5feebd31`.
+- Upstream did not change the lockfile.
 
 ## Upstream sync to d75515e73
 
