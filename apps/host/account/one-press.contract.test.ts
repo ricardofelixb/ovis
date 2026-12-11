@@ -14,6 +14,7 @@ import { channelBinding, importPublicKey } from "../../../packages/mux/relay-e2e
 import { fromBase64Url, pairCommitment, pairDigits, randomPairNonce, toBase64Url } from "../../../packages/crypto/relay-pair-sas.ts";
 import { handleRequest, type ServerContext } from "../routes/dispatch.ts";
 import { createServer } from "../index.ts";
+import * as herdr from "../herdr/client.ts";
 import { ask, firstPairingRead, linkRecord, memberRow, pairingPc, phone, provingDevice, sendLink, setUpFor, signedInWith, vouchFor, type Pc, type Phone } from "./pairing.test-helpers.ts";
 import { bounded, relayConnection, TestClock } from "../relay/test-helpers.ts";
 import { ACCOUNT_OPENS_ALL_FEATURE, FrameType, PAIR_INTENT_ACCOUNT, PAIR_SAS_FEATURE } from "../../../packages/mux/relay-mux.ts";
@@ -851,6 +852,8 @@ test("a device-list outage does not suspend the local pairing of a linked phone"
   f.account.opensAll = false;
   clock.advance(60 * 60_000);
   expect(f.devices.isAccountApprover(paired.id)).toBe(true);
+  // The outage concerns the account service, not the local runtime queried by health.
+  using ping = spyOn(herdr, "ping").mockResolvedValue({ version: "fixture", protocol: 22, terminal_attach: false, terminal_mirror: true });
   const health = await ask(open, "/api/health");
   expect(health.status).toBe(200);
   expect(health.body.auth).toMatchObject({ authenticated: true, via: "relay", role: "drive" });
