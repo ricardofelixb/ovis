@@ -1,6 +1,12 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `3572635a7b8b50ed8fca2573361dabc788257c74`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `4a0958946041afb0bcf95ee53ff1459d28307662`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 4a0958946
+
+- `apps/host/core/status.ts` uses upstream's collector split from `703a4e2c5` and still starts and stops inbox digests and mutes helper alerts. `apps/host/core/status-collector.ts` forwards the moved pane's workspace ID to the push service for the widget.
+- The runtime type split from `992d19ea2` keeps the fork's protocol exports alongside the shared runtime types.
+- Bun regenerated the upstream lockfile with no change. No fork feature was retired.
 
 ## Upstream sync to 3572635a7
 
