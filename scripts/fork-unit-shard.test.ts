@@ -18,9 +18,9 @@ function fixture(files: Record<string, string>): string {
 }
 
 it("uses upstream's unit file boundary, including Copilot, with no hidden exclusions", () => {
-  const unit = ["src/a.test.tsx", "server/a.test.ts", "scripts/a.test.ts", "apps/host/agents/copilot/a.test.ts", "apps/host/integrations/a.test.ts", "apps/telemetry/a.test.ts", "apps/push-relay/a.test.ts", "apps/relay/a.test.ts", "apps/cli/a.test.ts", "apps/tui/a.test.ts", "packages/protocol/a.test.ts"];
+  const unit = ["apps/web/src/a.test.tsx", "server/a.test.ts", "scripts/a.test.ts", "apps/host/agents/copilot/a.test.ts", "apps/host/integrations/a.test.ts", "apps/telemetry/a.test.ts", "apps/push-relay/a.test.ts", "apps/relay/a.test.ts", "apps/cli/a.test.ts", "apps/tui/a.test.ts", "packages/protocol/a.test.ts"];
   const integration = ["apps/host/a.contract.test.ts", "apps/host/services/updates/updater.test.ts", "apps/host/herdr/a.test.ts", "apps/host/pty/a.test.ts"];
-  const root = fixture(Object.fromEntries([...unit, ...integration, "shared/stale.test.ts", "other/a.test.ts", "src/not-a-test.ts"].map((name) => [name, ""])));
+  const root = fixture(Object.fromEntries([...unit, ...integration, "shared/stale.test.ts", "other/a.test.ts", "apps/web/src/not-a-test.ts", "src/stale.test.tsx"].map((name) => [name, ""])));
   expect(selectUnitFiles(root)).toEqual(unit.sort());
 });
 
@@ -39,15 +39,15 @@ it.each(["0/4", "5/4", "1/0", "1.5/4", "bad", "1/Infinity"])("rejects invalid sh
 
 it("runs each file in isolation and propagates a failed file", () => {
   const root = fixture({
-    "src/pass.test.ts": 'import {expect,it} from "bun:test"; it("unit mode",()=>expect(process.env.HERDR_TEST_MODE).toBe("unit"));',
-    "src/fail.test.ts": 'import {expect,it} from "bun:test"; it("failure is not hidden",()=>expect(1).toBe(2));',
-    "src/empty.test.ts": "process.exit(0);",
+    "apps/web/src/pass.test.ts": 'import {expect,it} from "bun:test"; it("unit mode",()=>expect(process.env.HERDR_TEST_MODE).toBe("unit"));',
+    "apps/web/src/fail.test.ts": 'import {expect,it} from "bun:test"; it("failure is not hidden",()=>expect(1).toBe(2));',
+    "apps/web/src/empty.test.ts": "process.exit(0);"
   });
   const result = Bun.spawnSync([process.execPath, resolve(import.meta.dir, "fork-unit-shard.ts"), "--shard", "1/1"], {
     cwd: root, env: { ...process.env, UNIT_TEST_WORKERS: "2" }, stdout: "pipe", stderr: "pipe",
   });
   expect(result.exitCode).toBe(1);
-  expect(result.stdout.toString()).toContain("FAILED src/fail.test.ts");
-  expect(result.stdout.toString()).toContain("FAILED src/empty.test.ts");
-  expect(result.stdout.toString()).not.toContain("FAILED src/pass.test.ts");
+  expect(result.stdout.toString()).toContain("FAILED apps/web/src/fail.test.ts");
+  expect(result.stdout.toString()).toContain("FAILED apps/web/src/empty.test.ts");
+  expect(result.stdout.toString()).not.toContain("FAILED apps/web/src/pass.test.ts");
 });
