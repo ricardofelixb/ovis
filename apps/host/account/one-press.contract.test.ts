@@ -856,6 +856,7 @@ test("a device-list outage does not suspend the local pairing of a linked phone"
   using ping = spyOn(herdr, "ping").mockResolvedValue({ version: "fixture", protocol: 22, terminal_attach: false, terminal_mirror: true });
   const health = await ask(open, "/api/health");
   expect(health.status).toBe(200);
+  expect(ping).toHaveBeenCalled();
   expect(health.body.auth).toMatchObject({ authenticated: true, via: "relay", role: "drive" });
   const again = await relayConnection(f);
   expect(await again.auth({ id: paired.id, keys: key.keys, publicKey: key.spki })).toMatchObject({ role: "drive" });
