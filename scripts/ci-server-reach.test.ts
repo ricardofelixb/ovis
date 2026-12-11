@@ -100,7 +100,16 @@ describe("a pull request's reach into the server-side jobs", () => {
     expect(files.has("apps/host/remote-entry.ts"), "a file a test reads through new URL(..., import.meta.url) is counted").toBe(true);
     expect(files.size).toBeGreaterThan(300);
     for (const id of SERVER_JOBS) expect([...files.values()].some((by) => by === `ci.yml ${id}`), `found no bun test of ${id} in ci.yml`).toBe(true);
-    const result = spawnSync("bash", ["-c", "while IFS= read -r path; do printf '%s\\n' \"$path\" | bash \"$0\" | grep -q server=false && echo \"$path\"; done; true", join(root, "scripts/ci-server-reach.sh")], { input: [...files.keys()].map((path) => `${path}\n`).join(""), encoding: "utf8" });
+    // Each path still runs through the classifier alone. Source it in the
+    // command substitution so its exit stays local without starting bash and grep for every file.
+    const result = spawnSync("bash", ["-c", `while IFS= read -r path; do
+      verdict=$(source "$0" <<< "$path") || exit 1
+      case "$verdict" in
+        server=false) printf '%s\\n' "$path" ;;
+        server=true) ;;
+        *) exit 1 ;;
+      esac
+    done`, join(root, "scripts/ci-server-reach.sh")], { input: [...files.keys()].map((path) => `${path}\n`).join(""), encoding: "utf8" });
     expect(result.status, result.stderr).toBe(0);
     const leftOut = result.stdout.split("\n").filter((path) => path !== "").map((path) => `${path} (loaded by ${files.get(path)})`);
     expect(leftOut, "A test of a server-side job loads a file that scripts/ci-server-reach.sh leaves out, so a pull request changing only that file would skip the job that tests it: take the path out of the script's list").toEqual([]);
