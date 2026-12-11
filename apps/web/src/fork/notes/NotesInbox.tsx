@@ -193,8 +193,13 @@ function NotePage({ path, wide, watching }: { path: string; wide: boolean; watch
     document.addEventListener("visibilitychange", hidden);
     return () => { document.removeEventListener("visibilitychange", hidden); void flush(true); };
   }, [flush]);
-  // a new note asks for its name first
-  useEffect(() => { if (file?.text === "" && /^Untitled( \d+)?$/.test(title)) titleField.current?.select(); }, [file === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new note asks for its name on the first loaded render, not on later edits.
+  const titleOffered = useRef(false);
+  useEffect(() => {
+    if (file === null || titleOffered.current) return;
+    titleOffered.current = true;
+    if (file.text === "" && /^Untitled( \d+)?$/.test(title)) titleField.current?.select();
+  }, [file, title]);
 
   const rename = async (): Promise<void> => {
     const name = title.trim();

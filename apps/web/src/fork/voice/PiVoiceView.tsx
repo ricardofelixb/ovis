@@ -46,7 +46,7 @@ function useOrbExit(shown: boolean, voice: PiVoiceState): PiVoiceState | null {
     setLeaving(was);
     const timer = setTimeout(() => setLeaving(null), ORB_EXIT_MS);
     return () => clearTimeout(timer);
-  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown]);
   return leaving;
 }
 
