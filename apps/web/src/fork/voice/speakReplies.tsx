@@ -13,14 +13,14 @@ import type { RowMenuItem } from "../../components/RowMenu.tsx";
 import { fetchPaneConversation } from "../../lib/api.ts";
 import { useHiddenMachines } from "../../lib/hiddenMachines.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";
-import { useSettings, type Settings } from "../../lib/settings.ts";
+import { useSettings } from "../../lib/settings.ts";
 import { pruneSidebarPins, sidebarPinKey } from "../../lib/sidebarPins.ts";
 import { turnSegments } from "../../lib/workBlocks.ts";
 import type { ForkSettings } from "../settings/settings.ts";
 import { dropSpeech, dropSpeechUnless, queueSpeech, stopSpeech, unlockSpeech } from "./speech.ts";
 
 type Speaking = Pick<ForkSettings, "readAloud" | "speakingAgents" | "speakEveryone" | "mutedAgents">;
-type Update = (change: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
+type Update = ReturnType<typeof useSettings>["update"];
 
 // the sub-agents (a pane another agent started) the mounted watcher (useSpeakReplies) last saw
 let subAgents: ReadonlySet<string> = new Set();
