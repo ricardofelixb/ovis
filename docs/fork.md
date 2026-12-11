@@ -4,7 +4,7 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 
 ## Upstream sync to 4a0958946
 
-- `apps/host/core/status.ts` uses upstream's collector split from `703a4e2c5` and still starts and stops inbox digests and mutes helper alerts. `apps/host/core/status-collector.ts` forwards the moved pane's workspace ID to the push service for the widget.
+- `apps/host/core/status.ts` uses upstream's collector split from `703a4e2c5` and still starts and stops inbox digests and mutes helper alerts. `apps/host/core/status-collector.ts` forwards the moved pane's workspace ID so push alerts use its new workspace and helper relationships. `apps/host/core/fork-status-collector.test.ts` checks the handoff.
 - The runtime type split from `992d19ea2` keeps the fork's protocol exports alongside the shared runtime types.
 - `apps/web/src/lib/ws.ts` keeps detached conversation watches after `c6372b071` by checking the capability on the connection state.
 - Bun regenerated the upstream lockfile with no change. No fork feature was retired.
