@@ -694,7 +694,7 @@ export class HerdrSocket {
 
   /** Read-only interest without attaching a terminal. The caller restores it after reconnect. */
   watchDetachedConversation(paneId: string, enabled: boolean): boolean {
-    if (!this.connected || !this.features.has("conversation-watch-detached")) return false;
+    if (!this.connected || !this.conn.features.has("conversation-watch-detached")) return false;
     this.rawSend({ type: "conversation-watch", pane_id: paneId, enabled, detached: true });
     return true;
   }
