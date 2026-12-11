@@ -30,7 +30,7 @@ import { jsonResponse } from "../platform/http.ts";
 import type { EventStreamBudget } from "../routes/machine-api.ts";
 import { forkRelayVoice } from "../fork/routes/services.ts";
 import type { PiVoiceSocketData } from "../fork/services/pi-voice.ts";
-import type { SocketData } from "../core/connections.ts";
+import type { SocketData } from "../core/index.ts";
 import { VirtualSocket, type RelaySocketHandlers } from "./virtual-socket.ts";
 import { logAccess } from "../platform/connection-diagnostics.ts";
 import { RELAY_ORIGIN, relayClock } from "./clock.ts";

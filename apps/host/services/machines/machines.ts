@@ -24,7 +24,7 @@ import { holdsDocument, readStateDocument, setAsideDamaged } from "../../platfor
 import { AgentChanges } from "../../panes/agent-changes.ts";
 import { type RemoteHost } from "./remote-host.ts";
 import { discard, readCappedJson, REMOTE_LIMITS } from "../../platform/remote-json.ts";
-import { capabilities } from "../../runtime/capabilities.ts";
+import { runtimeName } from "../../runtime/capabilities.ts";
 import { SshConnection, waitsOnTailscale } from "./ssh.ts";
 import { decodeOffer, SERVER_ID_PATTERN, isWssOrigin, type RelayOffer } from "../../../../packages/mux/relay-offer.ts";
 import { offerFromCode, TypedCodeError } from "../../../../packages/mux/relay-code-offer.ts";
@@ -34,7 +34,7 @@ import { followOwnUpdate, offerFromStatus, readOwnStatus, OwnUpdateCancelled } f
 import { appRelease, INSTALLER, PcInstaller, samePc, type InstallConnect, type InstallPlan } from "./pc-install.ts";
 import { BRIDGE_ANSWER_MS, bridgeUnreachable, CHANGED_OFFER, independentBridge, MachineActionRequired, newerBridge, newerBundle, OWN_CHECK_RUNNING, OWN_OVIS_AWAY, OWN_OVIS_GONE, OWN_OVIS_UNANSWERED, setupStepWords } from "./machine-setup.ts";
 import { type PrepareManager, prepareRun } from "./prepare-run.ts";
-import { type OwnUpdateManager, ownUpdateOffer, runOwnUpdate } from "./own-update.ts";
+import { type OwnUpdateManager, ownUpdateOffer, pastThisApp, runOwnUpdate, sameRelease } from "./own-update.ts";
 import { freePort, openWebForward, type WebForwards } from "./port-forward.ts";
 import { AccountPcError, accountPcOffer } from "./account-pc-offer.ts";
 import { warmSshAddresses } from "./ssh-address.ts";
@@ -205,28 +205,6 @@ const JOBS_FULL = "Finish or cancel the current connection jobs first";
 const SETUP_JOBS_AT_ONCE = 4;
 const DEFAULT_SESSION_ONLY = "Installing from here sets Ovis up for herdr's default session only, and this PC is added with a named session. Install it on that PC, or add it without a session.";
 const UNREAD_RELEASE = "That PC's Ovis did not tell which release it would install, so it was not updated from here. Reconnect it, then try again.";
-const NEWER_THAN_APP = "That release is newer than this app, which would then refuse to connect to that PC: update this app first, then this PC.";
-const UNKNOWN_RELEASE = "That PC offers a release that does not tell its version, so this app cannot check that it would still connect to that PC: update it on that PC.";
-const releaseRank = (version: string): number[] | null => {
-  const parts = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-beta\.(\d{1,6}))?$/.exec(version);
-  return parts ? [Number(parts[1]), Number(parts[2]), Number(parts[3]), parts[4] === undefined ? Infinity : Number(parts[4])] : null;
-};
-function sameRelease(a: string | null | undefined, b: string): boolean {
-  const [x, y] = [a ? releaseRank(a.replace(/^v/, "").replace(/\+.*$/, "")) : null, releaseRank(b.replace(/^v/, "").replace(/\+.*$/, ""))];
-  return !!x && !!y && x.every((part, i) => part === y[i]);
-}
-function newerThanThisApp(version: string | null | undefined): boolean {
-  if (!version) return false;
-  const [a, b] = [releaseRank(version), releaseRank(appBuild.version())];
-  if (!a || !b) return true;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
-  return false;
-}
-/** why an offered own update may not be started from here: a release past this app (which would then refuse that PC), or one it cannot check */
-function pastThisApp(offer: { updatable: boolean; latest_version: string | null } | null | undefined): string | null {
-  if (!offer?.updatable) return null;
-  return !offer.latest_version ? UNKNOWN_RELEASE : newerThanThisApp(offer.latest_version) ? NEWER_THAN_APP : null;
-}
 // A preview app (the Mac staging profile) runs its own Ovis in a home of its own, so the Ovis it finds on a PC over SSH
 // is always another, released one: it never connects to that one, updates it or takes it into the preview's account
 const PREVIEW_INSTALLS_NOTHING = "A preview app installs and starts no Ovis on another PC: install it on that PC itself.";
@@ -641,7 +619,7 @@ export class MachineManager {
   private runtime(machine: Machine): Runtime { return { machine, attempts: 0, generation: 0, refreshing: false, refreshQueued: false, snapshotRevision: 0, terminals: new Set(), finishes: new FinishEpochLedger(machine.snapshot) }; }
   list(): Machine[] {
     const own = this.serverId?.();
-    this.local.runtime = this.local.state === "connected" ? capabilities().runtime === "herdr-core" ? "herdr-core" : "herdr" : undefined;
+    this.local.runtime = this.local.state === "connected" ? runtimeName() : undefined;
     for (const runtime of this.machines.values()) {
       runtime.machine.runtime = runtime.machine.state === "connected" && runtime.machine.herdr ? runtime.machine.herdr.runtime ?? "herdr" : undefined;
       if (runtime.machine.kind !== "hc") runtime.machine.ovis_update = this.updateOffer(runtime);

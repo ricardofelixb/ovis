@@ -3,7 +3,7 @@
  * at import, and `ovis tui` reads them without that import (apps/cli/plugin-tui.ts).
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { adoptLegacyEnv, RENAMED } from "../host/platform/legacy-env.ts";
 
 /**
@@ -13,6 +13,15 @@ import { adoptLegacyEnv, RENAMED } from "../host/platform/legacy-env.ts";
 export const ENV_FILES = ["env", ".env"];
 export const PLUGIN_ID = "devswha.ovis";
 export const LEGACY_PLUGIN_ID = "devswha.herdr-web-ui";
+
+/** The default session's socket, from the one herdr handed this plugin: a named session's is sessions/<name>/herdr.sock beside it */
+export function defaultHookSocket(env: Readonly<Record<string, string | undefined>>): string {
+  const own = env["HERDR_SOCKET_PATH"] ?? "";
+  const session = env["HERDR_SESSION"] ?? "";
+  if (own === "" || session === "" || session === "default") return own;
+  const sessions = dirname(dirname(own));
+  return basename(sessions) === "sessions" ? join(dirname(sessions), basename(own)) : own;
+}
 
 /** An installed launcher from before the app's first start after an upgrade has only its config directory. */
 export function desktopCommandRecord(env: Readonly<Record<string, string | undefined>>): string | undefined {

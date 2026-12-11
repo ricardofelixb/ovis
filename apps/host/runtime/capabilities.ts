@@ -1,11 +1,11 @@
-import type { HerdrCoreLayout, HerdrIdentity } from "../../../packages/protocol/machines.ts";
+import type { HerdrCoreLayout, HerdrIdentity, RuntimeName } from "../../../packages/protocol/machines.ts";
 
 export interface RuntimeCapabilities {
   /**
    * The runtime's own name. Read only where the question is which program this is (`herdr update`
    * updates herdr; herdr starts two agent kinds without a manifest), never for what it can do.
    */
-  readonly runtime: string;
+  readonly runtime: RuntimeName;
   /**
    * How a live terminal is attached. `pty-cli`: a PTY runs the runtime's own attach command (herdr's
    * `terminal attach`), which scrolls by itself and lets a second viewer watch the one who holds the
@@ -55,6 +55,11 @@ let served: RuntimeCapabilities | null = null;
 
 export function capabilities(): RuntimeCapabilities {
   return served ?? HERDR;
+}
+
+/** The runtime label to show on this PC's card, not a capability check. */
+export function runtimeName(): RuntimeName {
+  return capabilities().runtime;
 }
 
 export function serveRuntime(runtime: RuntimeCapabilities | null): void {

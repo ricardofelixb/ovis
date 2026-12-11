@@ -48,7 +48,7 @@ import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
 import { dispatchBareCommand, isBareTui, runTui } from "./plugin-tui.ts";
 import { parseCommand, shortAccount, unknownCommand, type CliContext } from "./plugin-cli.ts";
 import { discardTyped } from "../../scripts/libc.ts";
-import { desktopCommandRecord, ENV_FILES, fileSettings, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile, renameLegacySettings } from "./plugin-settings.ts";
+import { defaultHookSocket, desktopCommandRecord, ENV_FILES, fileSettings, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile, renameLegacySettings } from "./plugin-settings.ts";
 import { adoptLegacyEnv, logRenamed } from "../host/platform/legacy-env.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../host/routes/static.ts";
 import { herdrStateDir } from "./plugin-state.ts";
@@ -177,15 +177,7 @@ const GIVEN_STATE_DIR = givenStateDir === "" ? "" : resolve(givenStateDir);
 delete env[GIVEN_STATE_DIR_VARIABLE];
 const configuredSocketValue = Object.assign({}, ...fileVars)["HERDR_SOCKET"] ?? "";
 const configuredSocket = configuredSocketValue !== "";
-/** The default session's socket, from the one herdr handed this plugin: a named session's is sessions/<name>/herdr.sock beside it */
-function defaultSocket(own: string): string {
-  const session = env["HERDR_SESSION"] ?? "";
-  if (session === "" || session === "default") return own;
-  const sessions = dirname(dirname(own));
-  return basename(sessions) === "sessions" ? join(dirname(sessions), basename(own)) : own;
-}
-const hookSocketPath = env["HERDR_SOCKET_PATH"] ?? "";
-const hookSocket = hookSocketPath === "" ? "" : defaultSocket(hookSocketPath);
+const hookSocket = defaultHookSocket(env);
 const PATH_KEY = platform() === "win32" ? Object.keys(env).sort().find(key => key.toLowerCase() === "path") ?? "PATH" : "PATH";
 const APP_STATE_DIR = defaultStateDir(env);
 const PORT_FILE = join(APP_STATE_DIR, "plugin-port");
@@ -194,7 +186,6 @@ let port = settledPort(env, PORT_FILE);
 const host = env["HOST"] ?? "127.0.0.1";
 const ipv6Loopback = env["OVIS_IPV6_LOOPBACK"] === "1";
 let origin = originOf(host, port);
-
 const machineProfile = fleetPreview(env) && env["OVIS_PROFILE"] === "machine";
 const RECORD_MAX_BYTES = 4096;
 /**
