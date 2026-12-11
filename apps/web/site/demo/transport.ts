@@ -1,7 +1,7 @@
 import { NO_AGENT_MESSAGE } from "../../../../packages/protocol/submit-outcome.ts";
 import { pcLinks } from "../../../../packages/protocol/pc-links.ts";
 import { resolveHerdrKeys } from "../../../../packages/protocol/herdr-keys.ts";
-import type { AgentIntegration, AgentStatus, CommandForm, CommandOutcome, ConversationTurn, DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, Machine, MachineEvent, OmoActivity, OmoTask, PairedDevice, PairingCode, PaneBackgroundAgentDetail, PaneDirection, PaneFindMatch, PaneFindRequest, PaneMoved, PanePlan, PaneResized, PaneSplit, PaneSwapped, PaneZoomed, PendingMessage, PlanStep, PluginActionResult, PluginActions, PluginActionsResponse, PortalStatus, RelayStatus, SecuritySummary, ServerMessage, SessionSnapshot, SideQuestionAnswer, SlashCommand, TabMoved, TabMovedToWorkspace, UsageReport, WorkspaceCreated, WorkspaceInfo, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved, PullRequestEntry, PullRequestListing } from "../../../../packages/protocol/protocol.ts";
+import type { AgentIntegration, AgentStatus, CommandForm, CommandOutcome, ConversationTurn, DevicePairedEvent, DevicePairedSeenEvent, DevicesRevokedAll, HealthAuth, IntegrationsResponse, Machine, MachineEvent, OmoActivity, OmoTask, PairedDevice, PairingCode, PaneBackgroundAgentDetail, PaneDirection, PaneFindMatch, PaneFindRequest, PaneMoved, PanePlan, PaneResized, PaneSplit, PaneSwapped, PaneZoomed, PendingMessage, PlanStep, PluginActionResult, PluginActions, PluginActionsResponse, PortalStatus, RelayStatus, SecuritySummary, ServerMessage, SessionSnapshot, SideQuestionAnswer, SlashCommand, TabMoved, TabMovedToWorkspace, UsageReport, WorkspaceCreated, WorkspaceInfo, WorktreeEntry, WorktreeInventory, WorktreeListing, WorktreeOpened, WorktreeRemoved } from "../../../../packages/protocol/protocol.ts";
 import type { PushSubscriptionStatus, RepoBranchComparison, RepoDiffFile, RepoDiffFileList, RepoDiffFilePatch, RepoDiffRefs, RepoDiffRepository, RepoDiffScope, SessionHistoryAgent, SessionHistoryResponse, SessionResumeResponse } from "../../../../packages/protocol/protocol.ts";
 import { nextTabLabels, normalizeThemeChange, preferencesConflict, preferencesPutBody, type SharedPreferences } from "../../../../packages/protocol/preferences.ts";
 import type { PullRequestCheckLog, PullRequestView } from "../../../../packages/protocol/pull-request.ts";
@@ -16,13 +16,12 @@ import { insertTextProblem } from "../../../../packages/protocol/terminal-insert
 import { encodeOffer } from "../../../../packages/mux/relay-offer.ts";
 import { searchPattern, searchTurns, MAX_SEARCH_QUERY, type ConversationSearchResponse } from "../../../../packages/protocol/conversation-search.ts";
 import { PANE_SUMMARY_MAX_IDS, summaryOf, type PaneSummaries } from "../../../../packages/protocol/pane-summary.ts";
-import { HIDDEN_WORKSPACE_ID } from "../../../../packages/protocol/fork/pane.ts";
 import { neighborPane } from "../../src/lib/layoutMap.ts";
 import { closeLayoutPane, moveLayoutPane, resizeLayout, setLayoutSplitRatio, splitLayout, swapLayoutPanes } from "../../src/lib/layoutTree.ts";
 import { thisDeviceLabel } from "../../src/lib/phone.ts";
 import { rollupStatus } from "../../src/lib/status.ts";
-import { demoGithubFiles, demoGithubPull, demoGithubPulls } from "../../src/fork/github/githubDemo.ts";
-import { demoNotes } from "../../src/fork/notes/notesDemo.ts";
+import { addHiddenDemo, demoWorkspaceIndex, forkDemoRoute } from "./fork-demo.ts";
+import { error, json, noContent, noStore, readOnly } from "./responses.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
 import { agentSkillRows, CHATS, DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_IMPORTED_THEME, DEMO_PUSH, PROMPT, resumedSession, SESSION_HISTORY_AGENTS, sessionHistoryRows, SIDE_QUESTION_ANSWER, SPECS, type DemoSpec } from "./fixtures.ts";
 import { DemoHistory } from "./history.ts";
@@ -290,11 +289,9 @@ function createDemoWorkspace(cwd: string, label: string, agent: string | null, w
   snap.panes.push(pane);
   addAgent(pane);
   snap.tabs.push({ ...structuredClone(newTabTemplate), tab_id: `${id}:t1`, workspace_id: id, label, number: 1, agent_status: pane.agent_status, focused: false, pane_count: 1 });
-  // Like the herdr-core projection, the hidden workspace stays last, outside the visible move indices.
-  const hidden = snap.workspaces.findIndex((workspace) => workspace.workspace_id === HIDDEN_WORKSPACE_ID);
-  const index = hidden === -1 ? snap.workspaces.length : hidden;
+  const index = demoWorkspaceIndex(snap.workspaces);
   snap.workspaces.splice(index, 0, { ...structuredClone(newWorkspaceTemplate), workspace_id: id, label, number: index + 1, active_tab_id: `${id}:t1`, agent_status: pane.agent_status, focused: false, pane_count: 1, tab_count: 1, worktree: worktree ?? worktreeMetadata(repositoryAt(cwd)) });
-  if (hidden !== -1) snap.workspaces.forEach((workspace, at) => { workspace.number = at + 1; });
+  if (index !== snap.workspaces.length - 1) snap.workspaces.forEach((workspace, at) => { workspace.number = at + 1; });
   addDemoLayout(id, `${id}:t1`, pane.pane_id);
   if (agent) {
     keyOfPane.set(pane.pane_id, pane.pane_id);
@@ -932,13 +929,6 @@ function answerPrompt(paneId: string, optionIndex: number | undefined): void {
   }, PROMPT_ANSWER_TURN_MS);
 }
 
-
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
-const noStore = (body: unknown, status = 200) => json(body, status, { "cache-control": "no-store" });
-const noContent = () => new Response(null, { status: 204 });
-const error = (code: string, message: string, status: number) => json({ error: { code, message } }, status);
-const readOnly = () => error("read_only", "this device can only watch", 403);
 const holdClosedPane = (paneId: string): void => {
   forgetHeldReceipts(paneId);
   for (const socket of sockets) socket.holdPending(paneId, "pane_not_found", "This demo pane closed. Copy the message before discarding it.");
@@ -1302,7 +1292,6 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/agent-catalog": () => noStore(demoAgentCatalog()),
   ...sameRoutes(["/api/agent-catalog/install", "/api/agent-catalog/sign-in"], () => error("demo", "The demo installs nothing. Install agents on your own PC.", 409)),
   "/api/integrations": () => json({ integrations: integrationsFixture } satisfies IntegrationsResponse),
-  "/api/screen": () => error("unavailable", "The demo has no desktop to show.", 404),
   "/api/updates": () => noStore({ managed: false, auto_update: false, phase: "idle", current_revision: null, latest_revision: null, current_version: __APP_VERSION__, latest_version: null, available: false, checked_at: null, blocked_reason: null, error: null }),
   "/api/updates/notes": () => noStore({ revision: null, releases: [], omitted: 0 }),
   "/api/updates/installed": () => noStore({ revision: null, version: null, previous_version: null, installed_at: null, releases: [], omitted: 0 }),
@@ -1332,7 +1321,6 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/voice": () => noStore({ configured: false, source: null, ...VOICE_DEFAULTS } satisfies VoiceStatus),
   "/api/voice/config": () => error("demo", "the demo saves no OpenAI key", 409),
   "/api/voice/transcribe": () => error("voice_not_configured", "transcription is unavailable in the demo", 409),
-  "/api/speech": () => error("unavailable", "The demo cannot read aloud", 503),
 };
 
 async function route(url: URL, method: string, init: RequestInit | undefined, input: RequestInfo | URL): Promise<Response> {
@@ -1587,49 +1575,8 @@ async function route(url: URL, method: string, init: RequestInit | undefined, in
     return json({ action: "created", ...(await created.json() as { workspace_id: string; pane_id: string; agent_started: boolean }) } satisfies SessionResumeResponse);
   }
 
-  if (path === "/api/fork/notes" || path === "/api/fork/notes/file") return demoNotes(method, url, init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined);
-  // the Pixel office's board, resting on one workspace: two of its pull requests merged today
-  if (path === "/api/fork/github/merged") return method === "GET" ? json({ repository: "acme/checkout-api", merged: 2 }) : error("method_not_allowed", "use GET", 400);
-  if (path === "/api/fork/github/pulls") return method === "GET" ? json(demoGithubPulls(snapshot().workspaces)) : error("method_not_allowed", "use GET", 400);
-  if (path === "/api/fork/github/pull") {
-    const pull = demoGithubPull(snapshot().workspaces, url.searchParams.get("repo") ?? "", Number(url.searchParams.get("number")));
-    return pull ? json(pull) : error("not_found", "no such pull request in the demo", 404);
-  }
-  if (path === "/api/fork/github/pull/files") return json({ files: demoGithubFiles() });
-  if (path === "/api/fork/github/clone") {
-    if (method !== "GET") return error("gh_refused", "The demo clones nothing.", 409);
-    const name = (url.searchParams.get("repo") ?? "").split("/")[1] ?? "repo";
-    return json({ path: `/home/demo/Projects/${name}`, shown: `~/Projects/${name}`, state: "free" });
-  }
-  // the demo sends nothing to GitHub; the page shows this in place of GitHub's answer
-  if (path === "/api/fork/github/pull/action") return error("gh_refused", "The demo sends nothing to GitHub.", 409);
-
-  if (path === "/api/worktree/pull-requests" || path === "/api/worktree/pull-request-fetch") {
-    const listing = path === "/api/worktree/pull-requests";
-    if (method !== (listing ? "GET" : "POST")) return error("method_not_allowed", listing ? "use GET" : "use POST", 400);
-    const body = listing ? {} : await bodyOf(init, input);
-    const workspaceId = listing ? query.get("workspace_id") : body["workspace_id"];
-    const repo = snapshot().workspaces.find((candidate) => candidate.workspace_id === workspaceId)?.worktree;
-    const known = repo ? repositories.get(repo.repo_key) : undefined;
-    if (!repo || !known) return error("not_git_repository", "the workspace is not in a repository", 404);
-    if (!listing) return json({ ref: `origin/${String(body["branch"] ?? "")}` });
-    const now = Date.now();
-    const rows: Array<Pick<PullRequestEntry, "number" | "title" | "branch" | "draft" | "checks" | "review" | "author"> & { minutes: number }> = [
-      { number: 142, title: "Retry the export when the connection drops", branch: "feat/export-guard", draft: false, checks: "passing", review: "approved", author: "demo", minutes: 120 },
-      { number: 139, title: "Add the retry flag to the CLI", branch: "feat/retry-flag", draft: true, checks: "pending", review: "none", author: "demo", minutes: 600 },
-      { number: 131, title: "Fix the flaky retry test", branch: "fix/flaky-retry-test", draft: false, checks: "failing", review: "changes_requested", author: "maria", minutes: 3000 },
-      { number: 127, title: "Document the release steps", branch: "docs/release-steps", draft: false, checks: "passing", review: "review_required", author: "maria", minutes: 9000 },
-    ];
-    return json({
-      repository: `demo/${known.repoName}`,
-      account: "demo",
-      pull_requests: rows.map(({ minutes, ...row }) => {
-        const checkout = known.checkouts.find((candidate) => candidate.branch === row.branch);
-        const open = checkout && snapshot().workspaces.find((candidate) => candidate.worktree?.repo_key === known.repoKey && candidate.worktree.checkout_path === checkout.path);
-        return { ...row, url: `https://github.com/demo/${known.repoName}/pull/${row.number}`, fork: false, updated_at: new Date(now - minutes * 60_000).toISOString(), checkout: checkout ? { path: checkout.path, open_workspace_id: open?.workspace_id ?? null } : null };
-      }),
-    } satisfies PullRequestListing);
-  }
+  const fork = forkDemoRoute(url, method, init, { snapshot, repositories, body: () => bodyOf(init, input) });
+  if (fork) return fork;
 
   if (path === "/api/worktree/inventory") {
     if (method !== "GET") return error("method_not_allowed", "use GET", 400);
@@ -3033,13 +2980,4 @@ if ("serviceWorker" in navigator) {
 Object.defineProperty(globalThis, "PushManager", { value: undefined, configurable: true });
 
 declare const __APP_VERSION__: string;
-
-// A hidden hc terminal for the fork's inbox scenario, separate from the ordinary demo roster.
-if (new URLSearchParams(location.search).get("demo_hidden") === "1") {
-  const hiddenDemo = createDemoWorkspace("/home/demo/assistant", "assistant", null, undefined, HIDDEN_WORKSPACE_ID);
-  const hiddenPane = snapshot().panes.find((pane) => pane.pane_id === hiddenDemo.pane_id)!;
-  Object.assign(hiddenPane, { label: "Personal assistant", agent: "claude", agent_status: "idle", ovis_hidden: true });
-  addAgent(hiddenPane);
-  keyOfPane.set(hiddenPane.pane_id, hiddenPane.pane_id);
-  chats.set(hiddenPane.pane_id, { turns: [], metadata: { model: "claude-opus-5-5", reasoning_effort: "medium" } });
-}
+addHiddenDemo({ createDemoWorkspace, snapshot, addAgent, keyOfPane, chats });

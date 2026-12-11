@@ -725,7 +725,10 @@ describe("long files", () => {
     const text = base === null ? null : atBase(base, LONG_FILES);
     if (base === null || text === null) return;
     const baseRoots = atBase(base, ROOTS);
-    fail(raised(record, JSON.parse(text) as LongFiles, renamesSince(base), baseRoots === null ? roots : JSON.parse(baseRoots) as Roots),
+    const baseRecord = JSON.parse(text) as Omit<LongFiles, "roles"> & { roles?: string[] };
+    // The older check fixed its scan to these five roles instead of storing them in the record.
+    const roles = baseRecord.roles ?? ["web", "host", "shared", "tui", "hc"];
+    fail(raised(record, { ...baseRecord, roles }, renamesSince(base), baseRoots === null ? roots : JSON.parse(baseRoots) as Roots),
       `${LONG_FILES} may only shrink: split the file instead of raising its entry, and keep every role the base reads. A file renamed with git mv takes its entry along with the same count; a role added to "roles" lists its files at their sizes.`);
   });
 
@@ -1685,7 +1688,7 @@ describe("the demo app's file server", () => {
 describe("demo transport", () => {
   // Every push to main redeploys the browser demo, whose server is site/demo/transport.ts: an
   // endpoint or WS frame it does not answer is a 404 or a dropped frame there.
-  const demo = stripComments(read(`${site}/demo/transport.ts`));
+  const demo = stripComments(["transport.ts", "fork-demo.ts"].map((file) => read(`${site}/demo/${file}`)).join("\n"));
   const exact = new Set([...demo.matchAll(/["'](\/api\/[^"'?]*)["']/g)].map((match) => match[1]!));
   const prefixes = [...demo.matchAll(/\.startsWith\(\s*["'](\/api\/[^"']+)["']\s*\)/g)].map((match) => match[1]!).filter((prefix) => prefix !== "/api/");
   const answered = (route: string) => exact.has(route) || prefixes.some((prefix) => route.startsWith(prefix));
@@ -1748,7 +1751,7 @@ describe("demo transport", () => {
       .flatMap((file) => [...stripComments(read(file)).matchAll(/["'`](\/api\/[\w./-]*[\w.-])["'`]/g)].map((match) => match[1]!)));
     expect(routes.size).toBeGreaterThan(60);
     fail([...routes].filter((route) => !answered(route) && !(route in DEMO_404)).sort(),
-      `Answer these routes in route() in ${site}/demo/transport.ts (with fixtures from ${site}/demo/fixtures.ts), so the demo does not 404. Only a route the browser never asks the demo for (server to server, or behind a state the demo never reaches) goes into DEMO_404 in ${scripts}/conventions.test.ts instead, with its reason.`);
+      `Answer these routes in route() in ${site}/demo/transport.ts or in its fork route handler (with fixtures from ${site}/demo/fixtures.ts), so the demo does not 404. Only a route the browser never asks the demo for (server to server, or behind a state the demo never reaches) goes into DEMO_404 in ${scripts}/conventions.test.ts instead, with its reason.`);
     fail(Object.keys(DEMO_404).filter((route) => answered(route) || !routes.has(route)),
       `Remove these entries from DEMO_404 in ${scripts}/conventions.test.ts: the demo answers them now, or the server no longer has them.`);
   });
