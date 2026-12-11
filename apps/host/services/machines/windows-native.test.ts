@@ -16,14 +16,15 @@ import { claudeProcessSession, forgetClaudeSessions, processClaudeConfigDir } fr
 import { agentStartArgs } from "../../agents/claude/claude-settings-file.ts";
 import { Database } from "bun:sqlite";
 
-import { codexRolloutPath, directoryKey, sameDirectory, storedCwdCondition } from "../../agents/codex/codex.ts";
-import { gjcSessionFile, storeRelative } from "../../agents/gjc/gjc-runtime.ts";
+import { codexRolloutPath, storedCwdCondition } from "../../agents/codex/codex.ts";
+import { directoryKey, sameDirectory } from "../../platform/directory-key.ts";
+import { gjcSessionFile, storeRelative } from "../../agents/common/held-transcript.ts";
 import { descendantArgv, windowsProcessTable } from "../../platform/windows-processes.ts";
 import { windowsBridgeFiles, windowsHost } from "./remote-host.ts";
 import { bridgeRegistry } from "./bridge.ts";
 import type { SshConnection } from "./ssh.ts";
 import { psQuote } from "../../platform/powershell.ts";
-import { powershellNativeArgs, shellCommandLine } from "../../agents/common/shell-agent.ts";
+import { powershellNativeArgs, shellCommandLine } from "../../platform/shell-quote.ts";
 import { isAgyProcessName, windowsHolders } from "../../agents/agy/agy-store.ts";
 import { ancestorsToRepoRoot } from "../../skills/walk.ts";
 import { startInteractiveWindowsHerdr } from "../../herdr-host/windows-herdr-start.ts";
@@ -342,7 +343,7 @@ async function windowsPowerShell(script: string): Promise<string> {
 /**
  * Removes a fixture folder once Windows lets go of it, within `ms`. A process the test started can still be exiting
  * and hold its executable, its log or its folder; nothing waits for that process. Bun's rm takes `maxRetries` but
- * never reads it (bun 1.4.2, src/runtime/node/node_fs.rs: the options parser keeps it, and `rm` deletes the tree once),
+ * never reads it (bun 1.4.2, apps/web/src/runtime/node/node_fs.rs: the options parser keeps it, and `rm` deletes the tree once),
  * so the retry is here, on the codes Node's rm retries.
  */
 async function removeFixture(path: string, ms: number): Promise<void> {

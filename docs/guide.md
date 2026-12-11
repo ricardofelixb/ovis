@@ -119,7 +119,7 @@ The desktop app carries everything Ovis needs: the Ovis server, herdr-core (`hc`
 - **Windows (x64):** [Ovis-win-x64.exe](https://ovis.sh/Ovis-win-x64.exe); run it. If Windows shows **Windows protected your PC**, choose **More info** → **Run anyway**.
 - **Linux:** on Debian or Ubuntu, the `.deb` for [x64](https://ovis.sh/Ovis-linux-x64.deb) or [arm64](https://ovis.sh/Ovis-linux-arm64.deb) (`sudo apt install ./Ovis-linux-*.deb`); elsewhere the AppImage, [x64](https://ovis.sh/Ovis-linux-x64.AppImage) or [arm64](https://ovis.sh/Ovis-linux-arm64.AppImage) (`chmod +x Ovis-linux-*.AppImage`).
 
-Its terminals are its own. The app starts a herdr-core of its own (the session `ovis`), apart from herdr's sessions and from the Herdr app's terminals, so it shows neither of those: to see them in Ovis, install with the one line above instead ([Herdr app terminals](#herdr-app-terminals)). Closing the window leaves Ovis running in the tray, so a phone or a browser keeps reaching it; **Quit Ovis** there stops the server, and the terminals keep running for the next start. A phone connects as with any other install ([On your phone](#on-your-phone)). [app/electron/README.md](../app/electron/README.md) has the rest: where the app keeps its files, its tray menu and its updates.
+Its terminals are its own. The app starts a herdr-core of its own (the session `ovis`), apart from herdr's sessions and from the Herdr app's terminals, so it shows neither of those: to see them in Ovis, install with the one line above instead ([Herdr app terminals](#herdr-app-terminals)). Closing the window leaves Ovis running in the tray, so a phone or a browser keeps reaching it; **Quit Ovis** there stops the server, and the terminals keep running for the next start. A phone connects as with any other install ([On your phone](#on-your-phone)). [apps/desktop/README.md](../apps/desktop/README.md) has the rest: where the app keeps its files, its tray menu and its updates.
 
 ### In a terminal
 
@@ -835,7 +835,10 @@ See [INSTALL.md](../INSTALL.md#2-choose-the-install-method).
   reports none shows no status.
 - **Pins and read finishes** are shared with the Herdr app, through herdr-core's terminal labels.
 - **Terminal:** the terminal takes the size of the viewer that last typed in it or resized it, and
-  the browser keeps the scrollback: each attach starts with the terminal's last 2,000 lines.
+  the browser keeps the scrollback, 10 MB of it for each terminal unless Settings > Terminal >
+  Scrollback says otherwise (2 to 50 MB, for terminals opened after the change). Each attach starts
+  with all the history herdr-core keeps for the terminal, up to its last 10,000 lines; a second
+  device that opens a pane already open elsewhere starts with its newest 128 KB.
 - **Chat:** while a line the terminal wrapped is on screen, a grey suggestion Claude Code or Hermes
   leaves in an empty input box reads as typed text, and a send waits for you to confirm it. pi's
   chat needs the pi extension ([Supported agents](#supported-agents)); agents whose chat needs

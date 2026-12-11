@@ -576,8 +576,8 @@ describe("browser flake quarantine", () => {
   });
 
   /** The lane over one script that is not quarantined, whose stand-in fails its first run and passes after, or fails both. */
-  async function flakyLane(event: string, failsTwice = false, actions = false) {
-    const script = serialBrowserScripts().find((name) => !(name in QUARANTINE))!;
+  async function flakyLane(event: string, failsTwice = false, actions = false, soak = false, quarantined = false) {
+    const script = serialBrowserScripts().find((name) => quarantined === name in QUARANTINE)!;
     const name = script.replace(/^scripts\//, "").replace(/\.ts$/, "");
     const dir = mkdtempSync(join(tmpdir(), "browser-parallel-test-"));
     const bin = join(dir, "bin");
@@ -587,7 +587,7 @@ describe("browser flake quarantine", () => {
     try {
       const child = Bun.spawn([process.execPath, "scripts/ci-browser-parallel.ts"], {
         cwd: join(import.meta.dir, ".."),
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BROWSER_SCRIPTS: script, BROWSER_EXCLUDE: "", BROWSER_SHARD: "", BROWSER_RETRY: "", CHECK_DIR: dir, GITHUB_ACTIONS: actions ? "true" : "", GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event, GITHUB_RUN_ID: "", RUNNER_NAME: "", GITHUB_JOB: "" },
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BROWSER_SCRIPTS: script, BROWSER_EXCLUDE: "", BROWSER_SHARD: "", BROWSER_RETRY: "", CHECK_DIR: dir, GITHUB_ACTIONS: actions ? "true" : "", GITHUB_STEP_SUMMARY: "", GITHUB_EVENT_NAME: event, GITHUB_RUN_ID: "", GITHUB_RUN_ATTEMPT: "", GITHUB_SHA: "", RUNNER_NAME: "", GITHUB_JOB: "", OVIS_SOAK: soak ? "1" : "" },
         stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 15_000,
       });
       const [text, , code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
@@ -603,8 +603,8 @@ describe("browser flake quarantine", () => {
     }
   }
 
-  it("fails a pull request's lane when a script that is not quarantined passes only on its second run", async () => {
-    const { script, code, text, summary, retried, records } = await flakyLane("pull_request");
+  it("fails a pull request's lane when a script that is not quarantined passes only on its second run, and records it", async () => {
+    const { script, code, text, summary, retried, records } = await flakyLane("pull_request", false, true);
     expect(code).toBe(1);
     expect(text).toContain(`FLAKY ${script} (`);
     expect(text).toContain("It is not quarantined, so it fails the lane");
@@ -612,19 +612,37 @@ describe("browser flake quarantine", () => {
     expect(summary.flaky).toEqual([script]);
     expect(summary.notQuarantined).toEqual([script]);
     expect(retried).toBe(true);
-    expect(records).toBeNull();
+    expect(records).toMatchObject([{ suite: "browser", file: script, retry: "passed", event: "pull_request" }]);
+    expect(text).toContain("the job still fails, as only a merge queue run lets a flake pass");
   });
 
   it("passes a merge queue run's lane over such a script, and records it in a warning ahead of the lane's own", async () => {
     const { script, code, text, summary, records } = await flakyLane("merge_group", false, true);
     expect(code).toBe(0);
     // GitHub keeps a step's first 10 warnings: the record, which the tracking issue reads, comes first
-    expect(text.indexOf("::warning title=Flaky test in the merge queue::")).toBeGreaterThan(-1);
-    expect(text.indexOf("::warning title=Flaky test in the merge queue::")).toBeLessThan(text.indexOf("::warning title=Flaky browser script::"));
+    expect(text.indexOf("::warning title=Flaky test recorded::")).toBeGreaterThan(-1);
+    expect(text.indexOf("::warning title=Flaky test recorded::")).toBeLessThan(text.indexOf("::warning title=Flaky browser script::"));
     expect(text).toContain("In a merge queue run that does not fail the lane");
     expect(parseLaneLog(text)).toEqual([{ script, outcome: "flaky", site: null, message: "AssertionError: a stub race" }]);
     expect(summary.notQuarantined).toEqual([script]);
-    expect(records).toEqual([{ suite: "browser", file: script, tests: [], run: null, runner: null, job: null }]);
+    expect(records).toEqual([{
+      suite: "browser", file: script, tests: [], retry: "passed", run: null, attempt: null, event: "merge_group", sha: null, runner: null, job: null,
+      resources: expect.objectContaining({ seconds: expect.any(Number), infraSuspect: expect.any(Boolean) }),
+    }]);
+  });
+
+  // quarantine entries come and go: with none, there is nothing to excuse
+  it.skipIf(Object.keys(QUARANTINE).length === 0)("fails a soak run's lane over a quarantined script that passes only on its second run, and records it", async () => {
+    const { script, code, records, text } = await flakyLane("workflow_dispatch", false, true, true, true);
+    expect(script in QUARANTINE).toBe(true);
+    expect(code).toBe(1);
+    expect(text).toContain("A soak run of main excuses nothing");
+    expect(text).not.toContain("so it does not fail the lane");
+    expect(text).toContain("1 of them in a soak run, which excuses none (!), which fails the lane");
+    // its record is in the log as soon as the script settled, before the summary and the warnings at the end
+    expect(text.indexOf("ovis-flake: ")).toBeGreaterThan(-1);
+    expect(text.indexOf("ovis-flake: ")).toBeLessThan(text.indexOf("Browser script summary"));
+    expect(records).toMatchObject([{ suite: "browser", file: script, retry: "passed", event: "workflow_dispatch" }]);
   });
 
   it("fails a merge queue run's lane over a script that fails its second run too", async () => {
@@ -639,7 +657,7 @@ describe("the scripts a change to the server alone leaves out", () => {
   /** A repository of `files`, with the demo app's entries unless `files` names them. */
   const repoOf = (files: Record<string, string>): string => {
     const root = mkdtempSync(join(tmpdir(), "demo-only-"));
-    const app = { "scripts/demo-build.ts": "", "vite.config.ts": "import './scripts/build-plugin.ts';", "scripts/build-plugin.ts": "", "src/main.tsx": "import '../packages/protocol/protocol.ts';", "src/pwa.ts": "", "site/demo/transport.ts": "import '../../src/lib/api';", "src/lib/api.ts": "", "packages/protocol/protocol.ts": "" };
+    const app = { "scripts/demo-build.ts": "", "apps/web/vite.config.ts": "import '../../scripts/build-plugin.ts';", "scripts/build-plugin.ts": "", "apps/web/src/main.tsx": "import '../../../packages/protocol/protocol.ts';", "apps/web/src/pwa.ts": "", "apps/web/site/demo/transport.ts": "import '../../src/lib/api';", "apps/web/src/lib/api.ts": "", "packages/protocol/protocol.ts": "" };
     for (const [file, text] of Object.entries({ ...app, ...files })) {
       mkdirSync(join(root, file, ".."), { recursive: true });
       writeFileSync(join(root, file), text);
@@ -654,7 +672,7 @@ describe("the scripts a change to the server alone leaves out", () => {
   it("are the demo scripts that load no file of the server through any chain", () => {
     withRepo({
       "scripts/pure-demo-regression.ts": "import { x } from './lib/page.ts'; import '../packages/protocol/protocol.ts';",
-      "scripts/lib/page.ts": "import '../../src/lib/api';",
+      "scripts/lib/page.ts": "import '../../apps/web/src/lib/api';",
       "scripts/deep-demo-regression.ts": "import './lib/helper';",
       "scripts/lib/helper.ts": "export const load = () => import('../../apps/host/platform/http.ts');",
       "scripts/direct-demo-regression.ts": "import { createServer } from '../apps/host/index';",
@@ -665,7 +683,7 @@ describe("the scripts a change to the server alone leaves out", () => {
       "scripts/spaced-demo-regression.ts": "const helper = './lib/page.ts'; await import /* loader */ (helper);",
       "scripts/template-demo-regression.ts": "const access = readFileSync(`${process.cwd()}/server/access.ts`);",
       "scripts/rooted-demo-regression.ts": "import { x } from '/server/http.ts';",
-      "scripts/glob-demo-regression.ts": "const all = import.meta.glob('../src/*.ts');",
+      "scripts/glob-demo-regression.ts": "const all = import.meta.glob('../apps/web/src/*.ts');",
       "scripts/shell-demo-regression.ts": "Bun.spawnSync(['sh', '-c', 'cat apps/host/platform/http.ts']);",
       "scripts/broken-demo-regression.ts": "import { x } from './lib/page.ts'; const = ;",
       "scripts/typed-demo-regression.ts": "const page: typeof import('./lib/page.ts') = await import('./lib/page.ts'); await import(`data:text/javascript;base64,${code}`);",
@@ -678,20 +696,20 @@ describe("the scripts a change to the server alone leaves out", () => {
   });
 
   it("are none when the demo app itself loads a file of the server, or one it names as it runs", () => {
-    withRepo({ "scripts/pure-demo-regression.ts": "", "site/demo/transport.ts": "import { x } from '../../apps/host/entries';", "apps/host/platform/entries.ts": "" }, (root) => {
+    withRepo({ "scripts/pure-demo-regression.ts": "", "apps/web/site/demo/transport.ts": "import { x } from '../../../host/platform/entries';", "apps/host/platform/entries.ts": "" }, (root) => {
       expect(demoOnlyScripts(["scripts/pure-demo-regression.ts"], root)).toEqual([]);
     });
-    withRepo({ "scripts/pure-demo-regression.ts": "", "src/pwa.ts": "const worker = './sw.ts'; void import(worker);" }, (root) => {
+    withRepo({ "scripts/pure-demo-regression.ts": "", "apps/web/src/pwa.ts": "const worker = './sw.ts'; void import(worker);" }, (root) => {
       expect(demoOnlyScripts(["scripts/pure-demo-regression.ts"], root)).toEqual([]);
     });
     // an entry vite.config.ts's plugin bundles, and a config that reads a server file as it builds
-    withRepo({ "scripts/pure-demo-regression.ts": "", "scripts/build-plugin.ts": "const entry = new URL('../src/boot.ts', import.meta.url);", "src/boot.ts": "import { on } from '../apps/host/flags';", "apps/host/flags.ts": "" }, (root) => {
+    withRepo({ "scripts/pure-demo-regression.ts": "", "scripts/build-plugin.ts": "const entry = new URL('../apps/web/src/boot.ts', import.meta.url);", "apps/web/src/boot.ts": "import { on } from '../../host/flags';", "apps/host/flags.ts": "" }, (root) => {
       expect(demoOnlyScripts(["scripts/pure-demo-regression.ts"], root)).toEqual([]);
     });
-    withRepo({ "scripts/pure-demo-regression.ts": "", "scripts/build-plugin.ts": "const name = '../src/boot.ts'; const entry = new URL(name, import.meta.url);", "src/boot.ts": "" }, (root) => {
+    withRepo({ "scripts/pure-demo-regression.ts": "", "scripts/build-plugin.ts": "const name = '../apps/web/src/boot.ts'; const entry = new URL(name, import.meta.url);", "apps/web/src/boot.ts": "" }, (root) => {
       expect(demoOnlyScripts(["scripts/pure-demo-regression.ts"], root)).toEqual([]);
     });
-    withRepo({ "scripts/pure-demo-regression.ts": "", "vite.config.ts": "const revision = readFileSync('apps/host/services/updates/app-revision.ts', 'utf8');" }, (root) => {
+    withRepo({ "scripts/pure-demo-regression.ts": "", "apps/web/vite.config.ts": "const revision = readFileSync('apps/host/services/updates/app-revision.ts', 'utf8');" }, (root) => {
       expect(demoOnlyScripts(["scripts/pure-demo-regression.ts"], root)).toEqual([]);
     });
   });

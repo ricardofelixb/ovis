@@ -28,7 +28,7 @@ export async function buildBinary(platform: ServerPlatform, outfile: string, ent
     "--define", `OVIS_STATUSLINE_SOURCES=${JSON.stringify(statusline)}`,
     "--define", `OVIS_BUNDLE_REVISION=${JSON.stringify(sourceBundleVersion(root))}`,
     entry, "apps/host/file-worker.ts", "--outfile", outfile,
-  ], { cwd: root, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
+  ], { cwd: root, env: process.env, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
   const code = await build.exited;
   if (code !== 0) throw new Error(`bun build --compile for ${platform} exited with ${code}`);
 }

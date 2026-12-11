@@ -16,9 +16,13 @@ import { connect, createServer } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { finished } from "node:stream/promises";
+import { actionlintArchive, actionlintSupported, cacheActionlint } from "./actionlint-asset.ts";
 import { DISPOSABLE_CONFIG_ENV, DISPOSABLE_CONFIG_FILE } from "./disposable-config.ts";
-import { releaseAsset } from "./release-asset.ts";
+import { refuseHeavyHere } from "./no-heavy-here.ts";
+import { sanitizeCommand } from "./check-command.ts";
 import { testShellEnv } from "./test-shell.ts";
+import { admissionPortOf, MAX_LOCK_PORT, MAX_RUNS_LIMIT, QUEUE_TICKETS, slotPort, ticketDesk, ticketPorts } from "./check/slot-ports.ts";
+export { MAX_LOCK_PORT, MAX_RUNS_LIMIT, QUEUE_TICKETS, slotPort, ticketDesk, ticketPorts };
 import {
   artifactIdentity,
   artifactUnchangedAfterBuild,
@@ -61,35 +65,6 @@ export function plan(args: readonly string[]): { fast: boolean; lanes: Lane[]; c
 export function needsLock(todo: ReturnType<typeof plan>): boolean {
   return todo.lanes.length > 0 || todo.command !== null || todo.concurrent;
 }
-
-/** Keep command arguments useful without persisting common inline credentials. Environment values are never serialized. */
-export function sanitizeCommand(command: readonly string[]): string[] {
-  const sensitive = /token|secret|password|passwd|api[-_]?key|auth|cookie|credential|bearer/i;
-  let redactNext = false;
-  const sanitized = command.map((argument) => {
-    if (redactNext) { redactNext = false; return "[REDACTED]"; }
-    if (/^(?:authorization|cookie):\s*/i.test(argument)) return argument.replace(/:.*/, ":[REDACTED]");
-    if (/^--?[^=]+$/.test(argument) && sensitive.test(argument)) { redactNext = true; return argument; }
-    const equals = argument.indexOf("=");
-    if (equals > 0 && sensitive.test(argument.slice(0, equals))) return `${argument.slice(0, equals)}=[REDACTED]`;
-    return argument.replace(/([?&][^=]*(?:token|secret|password|key|auth|credential)[^=]*=)[^&]*/gi, "$1[REDACTED]");
-  });
-  let remaining = 8_192;
-  const bounded: string[] = [];
-  for (const argument of sanitized) {
-    if (remaining <= 0) { bounded.push("[ARGUMENTS TRUNCATED]"); break; }
-    if (argument.length > remaining) {
-      bounded.push(`${argument.slice(0, Math.max(0, remaining - 14))}[TRUNCATED]`);
-      break;
-    }
-    bounded.push(argument);
-    remaining -= argument.length;
-  }
-  return bounded;
-}
-
-/** actionlint as CI pins it. The archive is checked against its SHA-256 before it is unpacked. */
-const ACTIONLINT = { version: "1.7.12", sha256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8" };
 
 /** A unix socket's path holds about 104 bytes on macOS and 108 on Linux. */
 export const SOCKET_PATH_MAX = 100;
@@ -252,12 +227,9 @@ export function lockPort(env: Record<string, string | undefined>): number {
   if (!(port >= 1024 && port <= MAX_LOCK_PORT)) throw new Error(`CHECK_LOCK_PORT must be a whole number from 1024 to ${MAX_LOCK_PORT}, not "${asked}"`);
   return port;
 }
-export const MAX_RUNS_LIMIT = 8;
-export const QUEUE_TICKETS = 24;
-export const MAX_LOCK_PORT = 65535 - MAX_RUNS_LIMIT - 1 - QUEUE_TICKETS;
 
 /**
- * How many herdr-backed runs may share this PC: CHECK_MAX_RUNS (1 to 8), else one per eight cores,
+ * How many herdr-backed runs may share this PC: CHECK_MAX_RUNS (1 to 12), else one per eight cores,
  * at least one and at most two. On a 32-core PC two side by side stayed green; with three,
  * machine-conflict-regression.ts lost Chromium screenshots, and with four integration tests
  * that wait on live processes failed (measured for the PR that added slots).
@@ -478,15 +450,6 @@ export type SlotHolder = Holder & { port: number; queuedAt?: number };
 type MarkerOwner = { pid: number; checkout: string; start?: string };
 
 export type Ticket = { at: number; port: number };
-
-export function ticketDesk(base: number, slots: number, scan: number): number {
-  return base + Math.max(slots, scan) + 1;
-}
-
-export function ticketPorts(base: number, slots: number, scan: number): number[] {
-  const first = ticketDesk(base, slots, scan) + 1;
-  return Array.from({ length: QUEUE_TICKETS }, (_, index) => first + index);
-}
 
 const TICKET_LOOKUP_MS = 1_500;
 export const DESK_WAIT_MS = 2 * TICKET_LOOKUP_MS;
@@ -791,7 +754,7 @@ async function claimMarker(marker: string, pid: number, checkout: string, alive:
 export async function acquire(
   { slots, checkout, base = DEFAULT_LOCK_PORT, pid = process.pid, scan = MAX_RUNS_LIMIT, resources = [], reports = [], checkoutLock, ticket, retry = false, fileTakeover = process.platform !== "linux", dir }: { slots: number; checkout: string; base?: number; pid?: number; scan?: number; resources?: readonly string[]; reports?: readonly string[]; checkoutLock?: string; ticket?: Ticket; retry?: boolean; fileTakeover?: boolean; dir?: string },
 ): Promise<{ release: () => void; port: number | null } | { refused: "busy" | "same-checkout" | "resource"; holders: SlotHolder[]; resource?: string }> {
-  const admissionPort = base + Math.max(slots, scan);
+  const admissionPort = admissionPortOf(base, slots, scan);
   const claims = [...resources.map((path) => ({ path, report: false, checkout: false })), ...reports.map((path) => ({ path, report: true, checkout: false }))];
   if (checkoutLock) claims.push({ path: checkoutLock, report: true, checkout: true });
   // A waiting run (`retry`, with a ticket or without one when every ticket was held) with an older
@@ -836,13 +799,13 @@ export async function acquire(
       if (queued.length > 0) return { refused: "busy", holders: queued };
     }
     for (let index = 0; index < slots; index++) {
-      const port = base + index;
+      const port = slotPort(base, index);
       const result = await lock(port, pid, checkout, dir);
       if ("release" in result) { taken = { release: result.release, port }; break; }
     }
     const holders: SlotHolder[] = [];
     for (let index = 0; slots > 0 && index < Math.max(slots, scan); index++) {
-      const port = base + index;
+      const port = slotPort(base, index);
       if (port === taken?.port) continue;
       const holder = await ask(port, dir);
       if (holder) holders.push({ ...holder, port });
@@ -918,6 +881,7 @@ export async function main(groupSeams: GroupSeams & {
   probeSession?: (socket: string) => Promise<void>;
   scheduleDrainTimeout?: (expire: () => void, ms: number) => () => void;
 } = {}): Promise<void> {
+  refuseHeavyHere("bun run check");
   applyHostLimits(process.env);
   let todo: ReturnType<typeof plan>;
   const args = process.argv.slice(2);
@@ -1092,7 +1056,7 @@ export async function main(groupSeams: GroupSeams & {
     process.exit(1);
   }
   console.log(`check: report ${paths.reportPath}`);
-  const nodeVersion = spawnSync("node", ["--version"], { encoding: "utf8", timeout: 5_000 });
+  const nodeVersion = spawnSync("node", ["--version"], { encoding: "utf8", env: process.env, timeout: 5_000 });
   const nodeVersionLine = nodeVersion.stdout?.trim().split(/\r?\n/, 1)[0] ?? "";
   report.toolchain.nodeVersion = nodeVersion.status === 0 && /^v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(nodeVersionLine) ? nodeVersionLine : null;
   warnNodeVersionMismatch(report.toolchain.nodeVersion, (warning) => console.warn(warning));
@@ -1415,7 +1379,7 @@ export async function main(groupSeams: GroupSeams & {
   };
 
   // tests make commits in repositories of their own: an identity for a PC (or a runner) that has none
-  const identity = spawnSync("git", ["config", "user.email"], { encoding: "utf8" }).stdout?.trim()
+  const identity = spawnSync("git", ["config", "user.email"], { encoding: "utf8", env: process.env }).stdout?.trim()
     ? {}
     : { GIT_AUTHOR_NAME: "check", GIT_AUTHOR_EMAIL: "check@example.invalid", GIT_COMMITTER_NAME: "check", GIT_COMMITTER_EMAIL: "check@example.invalid" };
   const plain: Record<string, string | undefined> = { ...process.env, ...identity };
@@ -1437,7 +1401,7 @@ export async function main(groupSeams: GroupSeams & {
         // beside build and the unit tests, which neither read nor write what it checks; a type error
         // still fails the run, once they have ended
         // lint's type-aware rules read the vendor declarations typecheck builds, so it runs once typecheck passed
-        const typecheck = run("typecheck", [bun, "run", "typecheck"], plain)
+        const typecheck = run("typecheck", [bun, "run", "typecheck"], { ...plain, OVIS_PC_ROW_RULE: "1" })
           .then((typed) => typed === 0 && !ending ? run("lint", [bun, "run", "lint"], plain) : typed);
         code = await build(plain);
         if (todo.fast && code === 0 && !ending) code = await run("unit tests", [bun, "run", "test:unit"], plain);
@@ -1684,33 +1648,24 @@ async function actionlint(
   skip: (reason: string) => void,
   fail: (message: string) => void,
 ): Promise<number> {
-  if (process.platform !== "linux" || process.arch !== "x64") {
+  if (!actionlintSupported) {
     skip("actionlint is pinned for Linux x64; CI checks workflow syntax on other platforms");
     return 0;
   }
-  const dir = join("node_modules", ".cache", `actionlint-${ACTIONLINT.version}`);
-  const binary = join(dir, "actionlint");
-  if (!existsSync(binary)) {
-    const url = `https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT.version}/actionlint_${ACTIONLINT.version}_linux_amd64.tar.gz`;
-    let archive: Uint8Array | null = null;
-    let failure = "download failed";
-    for (let attempt = 1; attempt <= 3 && !archive; attempt++) {
-      try {
-        archive = new Uint8Array(await (await releaseAsset(url, { signal: AbortSignal.timeout(60_000) })).arrayBuffer());
-      } catch (error) {
-        failure = error instanceof Error ? error.message : failure;
-      }
-    }
-    if (!archive) { fail(`could not fetch pinned actionlint ${ACTIONLINT.version}: ${failure}`); return 1; }
-    const sha256 = createHash("sha256").update(archive).digest("hex");
-    if (sha256 !== ACTIONLINT.sha256) { fail(`actionlint ${ACTIONLINT.version} archive did not match its pinned SHA-256`); return 1; }
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "actionlint.tgz"), archive);
-    const unpacked = await run("unpack actionlint", ["tar", "xzf", "actionlint.tgz", "actionlint"], env, dir);
-    rmSync(join(dir, "actionlint.tgz"), { force: true });
-    if (unpacked !== 0) return 1;
+  try {
+    await cacheActionlint();
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+    return 1;
   }
-  return run("workflow syntax", [binary, "-shellcheck="], env);
+  const dir = mkdtempSync(join(dirname(actionlintArchive), "run-"));
+  try {
+    const unpacked = await run("unpack actionlint", ["tar", "xzf", actionlintArchive, "-C", dir, "actionlint"], env);
+    if (unpacked !== 0) return unpacked;
+    return await run("workflow syntax", [join(dir, "actionlint"), "-shellcheck="], env);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // last: main() uses every constant above

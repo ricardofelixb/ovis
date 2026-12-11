@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HerdrRuntimeFacts, RuntimeName } from "../../../../packages/protocol/machines.ts";
 import type { PaneInfo, PaneProcessInfo, SessionSnapshot } from "../../../../packages/protocol/herdr-api.generated.ts";
 import type { MovePlan, MovePlanResponse, MoveStatus, MoveStopAllOffer } from "../../../../packages/protocol/runtime-move.ts";
 import { agentLaunch } from "../../panes/agent-launch.ts";
-import { beginPersonResume, OVIS_AGENT_LAUNCH_LABEL, storedSessionOfLaunch } from "../../panes/session-resume.ts";
+import { beginPersonResume, storedSessionOfLaunch } from "../../panes/session-resume.ts";
 import { freeAgentName } from "../../panes/agent-name.ts";
 import { agentPrompt, agentStart, HerdrError, layoutSetSplitRatio, paneGet, paneProcessInfo, paneRename, paneSendKeys, paneSplitForMove, sessionSnapshot, tabCreate, tabRename, workspaceCreate } from "../../herdr/client.ts";
-import { MOVE_LABEL, startHerdrCoreAdapter } from "../../herdr-core/adapter.ts";
+import { MOVE_LABEL, startCoreWire } from "../../herdr-core/core-wire.ts";
 import { HcConnection } from "../../../../packages/hc/connection.ts";
 import { spawnHcConnect } from "../../herdr-core/hc-connect.ts";
 import { coreStartEnv, terminalEnvFor, userTerminalEnv } from "../../herdr-core/terminal-env.ts";
@@ -141,9 +141,9 @@ export async function coreDestination(stateDir: string, id: string): Promise<Mov
   const [found, terminalEnv] = await Promise.all([findHc(), userTerminalEnv(env)]);
   if (found === null) throw new Error("no herdr-core found");
   const hc = new HcConnection(() => spawnHcConnect(found.bin, coreStartEnv(env, terminalEnv)));
+  // the address the move's calls name (apps/host/herdr/wire.ts): served in this process, nothing listens there
   const socket = join(stateDir, `move-${id.slice(0, 8)}.sock`);
-  const adapter = await startHerdrCoreAdapter(hc, socket, undefined, { terminalEnv: terminalEnvFor(hc, terminalEnv, env) });
-  if (process.platform !== "win32") chmodSync(socket, 0o600);
+  const wire = startCoreWire(hc, socket, undefined, { terminalEnv: terminalEnvFor(hc, terminalEnv, env) });
   return {
     appArranged: async () => { const doc = await hc.call("doc.get", { name: LAYOUT_DOC }); return doc.value !== null && doc.value !== undefined; },
     createWorkspace: async (move, cwd, name) => {
@@ -167,7 +167,6 @@ export async function coreDestination(stateDir: string, id: string): Promise<Mov
       const resume = session ? await beginPersonResume(kind, session, () => sessionSnapshot(socket)) : null;
       if (resume && "error" in resume) throw new HerdrError(resume.error.code, resume.error.message);
       try {
-        if (process.platform === "linux") await hc.call("terminal.label", { terminal: paneId, labels: { [OVIS_AGENT_LAUNCH_LABEL]: "1" } });
         for (const deadline = Date.now() + 10_000; ;) {
           const names = (await sessionSnapshot(socket)).agents.map((agent) => agent.name);
           try {
@@ -211,7 +210,7 @@ export async function coreDestination(stateDir: string, id: string): Promise<Mov
         await Bun.sleep(200);
       }
     },
-    close: () => { void adapter.stop(); hc.close(); },
+    close: () => { void wire.stop(); hc.close(); },
   };
 }
 

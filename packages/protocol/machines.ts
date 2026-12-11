@@ -9,7 +9,7 @@ export const LOCAL_MACHINE = "local";
 /**
  * The desktop app's own window proves itself to the server it started with a secret made for each launch: the app hands
  * it to the server in this environment variable and adds it to every request its own window sends there, in this header
- * (app/electron/src/main.ts). Only such a request may sign for, open and drive the account PCs that window opened.
+ * (apps/desktop/src/main.ts). Only such a request may sign for, open and drive the account PCs that window opened.
  */
 export const WINDOW_SECRET_ENV = "OVIS_WINDOW_SECRET";
 export const WINDOW_SECRET_HEADER = "x-ovis-window";
@@ -67,6 +67,17 @@ export interface Machine {
   route?: "relay" | "direct";
   /** on a direct `route`, which network carries it: Tailscale's, or the PC's own (`lan`). Absent otherwise, and from an older server. */
   direct_via?: "lan" | "tailscale";
+  /**
+   * A connected relay PC's carrier runs a weaker suite than this server had with that PC (DESIGN 2.3): `pc_older`, it runs
+   * older Ovis; `pc_suite_off`, its owner turned the stronger suite off, used up once a device showed it
+   * (POST /api/machines/:id/security-notice-seen). Absent with no downgrade, while not connected, and from an older server.
+   */
+  security_notice?: "pc_older" | "pc_suite_off";
+  /**
+   * The carrier that names `security_notice`, with it: each carrier the server installs gets its own. A device keys its
+   * OK by it, and names it when it tells the server the notice was seen, so an OK never uses up a later carrier's.
+   */
+  security_carrier?: string;
   /**
    * Connected, its roster read every few seconds instead of pushed: the PC ended or refused its event stream to this
    * device (the hosted app's other PCs, relay/otherPcs.ts). No server sends it.

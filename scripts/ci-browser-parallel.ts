@@ -8,7 +8,9 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { QUARANTINE, QUARANTINE_MAX_DAYS, type QuarantineEntry } from "./ci-browser-quarantine.ts";
-import { flakeRecord, passesOnRetry, reportFlakes, workflowData } from "./queue-flakes.ts";
+import { flakeRecord, passesOnRetry, recordLines, recordsFlakes, reportFlakes, soakRun, workflowData } from "./queue-flakes.ts";
+import { refuseHeavyHere } from "./no-heavy-here.ts";
+import { reportResources, resourceClock, type Resources } from "./runner-resources.ts";
 
 const repo = join(import.meta.dir, "..");
 const FAILURE_TAIL_LINES = 400;
@@ -98,7 +100,7 @@ export function importClosure(root: string, entry: string, cache = new Map<strin
 }
 
 /** What scripts/demo-build.ts builds the demo from: the client's entries and the demo transport. */
-const DEMO_APP = ["scripts/demo-build.ts", "vite.config.ts", "src/main.tsx", "src/pwa.ts", "site/demo/transport.ts"];
+const DEMO_APP = ["scripts/demo-build.ts", "apps/web/vite.config.ts", "apps/web/src/main.tsx", "apps/web/src/pwa.ts", "apps/web/site/demo/transport.ts"];
 /** A string with server as one of its path's names: "server", "server/…", `${root}/server/…`, "cat apps/host/x", "//server/share". */
 const NAMES_SERVER = /(["'`])(?:(?:[^"'`\n]*\/)?(?:server|apps\/(?:host|cli)|packages\/hc)|(?:[^"'`\n]*[\s/])?(?:server|apps\/(?:host|cli)|packages\/hc)\/[^"'`\n]*)\1/;
 
@@ -113,7 +115,7 @@ export function demoOnlyScripts(scripts: string[], root = repo): string[] {
   const loadsServer = (entry: string): boolean => {
     const { files, unresolved } = importClosure(root, entry, cache);
     // the client and the demo run in the browser, where a server path names no file; anything else may read one
-    return unresolved || [...files].some((file) => /^(?:server|apps\/(?:host|cli)|packages\/hc)\//.test(file) || (!/^(src|packages\/(?:protocol|crypto|mux|ghostty-wasm)|site)\//.test(file) && NAMES_SERVER.test(readFileSync(join(root, file), "utf8"))));
+    return unresolved || [...files].some((file) => /^(?:server|apps\/(?:host|cli)|packages\/hc)\//.test(file) || (!/^(apps\/web\/(?:src|site)|packages\/(?:protocol|crypto|mux|ghostty-wasm))\//.test(file) && NAMES_SERVER.test(readFileSync(join(root, file), "utf8"))));
   };
   if (DEMO_APP.some((entry) => !isFile(join(root, entry)) || loadsServer(entry))) return [];
   return scripts.filter((script) => script.endsWith("-demo-regression.ts") && isFile(join(root, script)) && !loadsServer(script));
@@ -141,12 +143,12 @@ function timingEstimate(timings: Record<string, number>): (script: string) => nu
  * (at least a second a script, so an empty table still deals them out in turn), so the shards end
  * near the same time.
  */
-export function shardScripts(scripts: string[], timings: Record<string, number>, shard: string | undefined): string[] {
+export function shardScripts(scripts: string[], timings: Record<string, number>, shard: string | undefined, setting = "BROWSER_SHARD"): string[] {
   if (shard === undefined || shard.trim() === "") return scripts;
   const match = shard.trim().match(/^(\d+)\/(\d+)$/);
   const index = Number(match?.[1]);
   const total = Number(match?.[2]);
-  if (!match || !(total >= 1 && index >= 1 && index <= total)) throw new Error(`BROWSER_SHARD must be "k/n" with 1 <= k <= n, not "${shard}"`);
+  if (!match || !(total >= 1 && index >= 1 && index <= total)) throw new Error(`${setting} must be "k/n" with 1 <= k <= n, not "${shard}"`);
   const estimate = timingEstimate(timings);
   const loads = new Array<number>(total).fill(0);
   const mine = new Set<string>();
@@ -175,6 +177,7 @@ interface ScriptResult {
   code: number;
   log: string;
   firstLog?: string;
+  firstResources?: Resources;
   site?: string;
   message?: string;
   stopped?: boolean;
@@ -226,7 +229,8 @@ export function quarantineNote(status: QuarantineStatus): string {
 }
 
 /** What a script that passed only on its second run means for the lane: in a merge queue run it never fails it (scripts/queue-flakes.ts). */
-export function secondRunNote(status: QuarantineStatus, queueRun: boolean): string {
+export function secondRunNote(status: QuarantineStatus, queueRun: boolean, soak = false): string {
+  if (soak) return "A soak run of main excuses nothing, quarantined or not: it fails the lane, and it is recorded so that it gets fixed.";
   if (!queueRun || status.state === "quarantined") return quarantineNote(status);
   return "In a merge queue run that does not fail the lane: it is recorded so that it gets fixed (scripts/queue-flakes.ts).";
 }
@@ -488,6 +492,8 @@ async function runScript(script: string, env: Record<string, string>, log: strin
 }
 
 async function main(): Promise<void> {
+  // from the lane's start, Chromium's and the build's setup included (scripts/runner-resources.ts)
+  const clock = resourceClock();
   const startedAt = Date.now();
   const timings = readTimings();
   const shard = process.env.BROWSER_SHARD?.trim();
@@ -501,6 +507,7 @@ async function main(): Promise<void> {
     // only a part the demo-only scripts alone would have filled passes empty
     if (shardScripts(selected, timings, shard).length === 0) throw new Error(`No browser scripts selected${shard ? ` for shard ${shard}` : ""}`);
     console.log(`Browser lane: no script left for this part${shard ? ` (shard ${shard})` : ""} once the demo-only ones are left out`);
+    reportResources("browser", clock.since());
     return;
   }
 
@@ -527,7 +534,7 @@ async function main(): Promise<void> {
   const queueRun = passesOnRetry();
   const today = new Date().toISOString().slice(0, 10);
   const quarantine = (script: string): QuarantineStatus => quarantineStatus(script, QUARANTINE, today);
-  const note = (script: string): string => secondRunNote(quarantine(script), queueRun);
+  const note = (script: string): string => secondRunNote(quarantine(script), queueRun, soakRun());
   const timeoutSeconds = scriptTimeoutSeconds(process.env.BROWSER_SCRIPT_TIMEOUT_SECONDS);
   const queue = process.env.BROWSER_ORDER === "listed" ? [...scripts] : longestFirst(scripts, timings);
   const untimed = scripts.filter((script) => !Number.isFinite(timings[script]));
@@ -570,8 +577,9 @@ async function main(): Promise<void> {
         const firstLog = join(logDir, `${scriptName}.attempt-1.log`);
         renameSync(log, firstLog);
         console.log(`[worker-${workerId}] FAIL ${script} (${result.seconds.toFixed(1)}s) exit=${result.code}, log ${firstLog}; running it once more`);
+        const firstResources = clock.since();
         const second = await runScript(script, env, log, timeoutSeconds);
-        result = { ...second, seconds: result.seconds + second.seconds, firstLog };
+        result = { ...second, seconds: result.seconds + second.seconds, firstLog, firstResources };
       }
       if (result.stopped) {
         // Said now, not only in the summary: a hang is what the job's own timeout would otherwise end.
@@ -588,7 +596,12 @@ async function main(): Promise<void> {
       }
       results.push(result);
       const failure = outcome === "fail" ? ` exit=${result.code}, log ${log}`
-        : outcome === "flaky" ? `, failed once: ${result.firstLog}; ${quarantine(script).state === "quarantined" ? "quarantined" : queueRun ? "a merge queue run, so it does not fail the lane" : "not quarantined, so the lane fails"}` : "";
+        : outcome === "flaky" ? `, failed once: ${result.firstLog}; ${soakRun() ? "a soak run, so the lane fails" : quarantine(script).state === "quarantined" ? "quarantined" : queueRun ? "a merge queue run, so it does not fail the lane" : "not quarantined, so the lane fails"}` : "";
+      // a soak's record goes in the log as soon as the script is settled, so that a later one running the job out of
+      // time cannot keep it from the flake ledger (the warnings come at the end, with every record)
+      if (outcome !== "pass" && soakRun() && recordsFlakes() && process.env.GITHUB_ACTIONS) {
+        for (const line of recordLines(flakeRecord("browser", script, [], process.env, result.firstResources ?? null, outcome === "flaky" ? "passed" : result.firstLog === undefined ? "not-rerun" : "failed"))) console.log(line);
+      }
       console.log(`[worker-${workerId}] ${outcome.toUpperCase()} ${script} (${result.seconds.toFixed(1)}s)${failure}`);
       lock.active--;
     }
@@ -607,7 +620,8 @@ async function main(): Promise<void> {
   const ordered = scripts.map((s) => results.find((r) => r.script === s)!).filter(Boolean);
   const flaky = ordered.filter((r) => scriptOutcome(r.code, r.firstLog !== undefined) === "flaky");
   const notQuarantined = flaky.filter((r) => quarantine(r.script).state !== "quarantined");
-  const unexcused = queueRun ? [] : notQuarantined;
+  // a soak run of main excuses nothing, quarantined or not: finding these is what it is for
+  const unexcused = soakRun() ? flaky : queueRun ? [] : notQuarantined;
   for (const result of ordered) {
     const outcome = scriptOutcome(result.code, result.firstLog !== undefined);
     const status = outcome === "flaky" && unexcused.includes(result) ? "!" : { pass: " ", flaky: "~", fail: "!" }[outcome];
@@ -619,7 +633,7 @@ async function main(): Promise<void> {
   const failed = results.filter((r) => r.code !== 0);
 
   console.log("-".repeat(80));
-  const flakyNote = flaky.length === 0 ? "" : `, ${flaky.length} only on a second run (~)${unexcused.length > 0 ? `, ${unexcused.length} of them not quarantined (!), which fails the lane` : ""}`;
+  const flakyNote = flaky.length === 0 ? "" : `, ${flaky.length} only on a second run (~)${unexcused.length > 0 ? `, ${unexcused.length} of them ${soakRun() ? "in a soak run, which excuses none" : "not quarantined"} (!), which fails the lane` : ""}`;
   console.log(`Total: ${passed}/${results.length} passed in ${totalSeconds.toFixed(1)}s with ${workers} workers${flakyNote}`);
 
   writeFileSync(join(logDir, "summary.json"), JSON.stringify({
@@ -644,7 +658,13 @@ async function main(): Promise<void> {
   };
 
   // first: GitHub keeps only a step's first 10 warnings, and the records are what the tracking issue reads
-  if (queueRun) reportFlakes("browser", notQuarantined.map((r) => flakeRecord("browser", r.script, [])));
+  if (recordsFlakes()) {
+    reportFlakes("browser", [
+      ...flaky.map((r) => flakeRecord("browser", r.script, [], process.env, r.firstResources ?? null)),
+      ...(soakRun() ? failed.map((r) => flakeRecord("browser", r.script, [], process.env, r.firstResources ?? null, r.firstLog === undefined ? "not-rerun" : "failed")) : []),
+    ], process.env, console.log, failed.length > 0 || unexcused.length > 0);
+  }
+  reportResources("browser", clock.since());
   for (const result of flaky) {
     const detail = failureDetail(result);
     console.log(`\n${"=".repeat(80)}\nFLAKY ${result.script}: failed, then passed when run again; first log: ${result.firstLog}${detail ? `; ${detail}` : ""}. ${note(result.script)}`);
@@ -670,6 +690,7 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
+  refuseHeavyHere("bun scripts/ci-browser-parallel.ts");
   main().catch((error) => {
     console.error(error);
     process.exit(error instanceof ChromiumSetupError ? error.exitCode : 1);

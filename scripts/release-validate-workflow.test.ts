@@ -53,7 +53,8 @@ describe("release-validate.yml", () => {
     expect(wrapper.permissions).toEqual({ contents: "read" });
     expect(reuse.permissions).toEqual(READS);
     expect(fast.permissions).toBeUndefined();
-    expect(ci.permissions).toEqual(READS);
+    // CI verdict reads a pull request's title: the called ci.yml asks for pull-requests: read
+    expect(ci.permissions).toEqual({ ...READS, "pull-requests": "read" });
     expect(render.permissions).toEqual({ contents: "read" });
     expect(verdict.permissions).toEqual({});
     expect(JSON.stringify(wrapper)).not.toContain("secrets.");
@@ -135,7 +136,7 @@ describe("release-validate.yml", () => {
     const fastCheck = fast.steps!.findIndex(step => step.run === "bun run check fast");
     expect(fixtureStep).toBeGreaterThanOrEqual(0);
     expect(fixtureStep).toBeLessThan(fastCheck);
-    expect(stepList({ ...fast, steps: fast.steps!.filter(step => step.id !== "upgrade-fixtures") })).toEqual(["actions/checkout", "./.github/actions/setup-ci", "bun install --frozen-lockfile", "bun run check fast", "Release guards", "Say that Fast checks passed", "Preserve check report and verification logs"]);
+    expect(stepList({ ...fast, steps: fast.steps!.filter(step => step.id !== "upgrade-fixtures") })).toEqual(["actions/checkout", "./.github/actions/setup-ci", "bun install --frozen-lockfile", "Pinned actionlint", "bun run check fast", "Release guards", "Say that Fast checks passed", "Preserve check report and verification logs"]);
     expect(JSON.stringify(checks(theirs)), UPDATE).not.toMatch(/\b(?:needs|matrix|strategy)\./);
     expect([ciYml.env, (ciYml as { defaults?: unknown }).defaults], UPDATE).toEqual([wrapper.env, (wrapper as { defaults?: unknown }).defaults]);
     const names = (candidate: Job): string[] => (candidate.steps ?? []).filter(uploads).map((upload) => upload.with!["name"]!);
@@ -196,7 +197,7 @@ describe("release.yml", () => {
     expect(validate.needs).toBe("preflight");
     expect(validate.if).toBeUndefined();
     expect(validate.with).toEqual({ revalidate: "${{ inputs.revalidate }}" });
-    expect(validate.permissions).toEqual(READS);
+    expect(validate.permissions).toEqual({ ...READS, "pull-requests": "read" });
     expect((release.on["workflow_dispatch"] as { inputs: Record<string, Input> }).inputs["revalidate"]).toMatchObject(REVALIDATE);
     expect(Object.entries(release.jobs).filter(([, candidate]) => candidate.uses?.endsWith("/ci.yml")).map(([id]) => id)).toEqual([]);
   });
