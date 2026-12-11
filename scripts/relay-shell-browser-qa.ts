@@ -11,7 +11,7 @@ import { visitPcList } from "./relay-qa-list.ts";
  * frame to the same relay.
  *
  * The sign-in screen and the signed-in Add a PC need the account service, which the shell offers on app.ovis.sh alone
- * (lib/account/service.ts shellAccountServiceOf): that part routes https://app.ovis.sh to the same built shell and
+ * (packages/account/service.ts shellAccountServiceOf): that part routes https://app.ovis.sh to the same built shell and
  * https://account.ovis.sh to the in-memory account service (packages/mux/account-service-fake.ts), which its PCs use too.
  *
  * Headless Chrome has no push service: each PC's server pushes to a fake one (apps/host/services/notify/push.fake.ts,
@@ -43,11 +43,11 @@ import type { SecureChannel, Transport } from "../packages/mux/relay-e2ee.ts";
 import { encodeFrame, FrameType } from "../packages/mux/relay-mux.ts";
 import { decodeOffer, encodeOffer } from "../packages/mux/relay-offer.ts";
 import type { RelayOffer } from "../packages/mux/relay-offer.ts";
-import { ADMISSION_MS, ASSIGNMENT_MS, PC_ANSWER_MS } from "../src/lib/relay/channel.ts";
+import { ADMISSION_MS, ASSIGNMENT_MS, PC_ANSWER_MS } from "../apps/web/src/lib/relay/channel.ts";
 import { chromePath } from "./chrome-path.ts";
 import { assertCspClean, watchCsp } from "./csp-violations.ts";
 import type { CspWatch } from "./csp-violations.ts";
-import { servePagesSite } from "./pages-static.ts";
+import { fulfillFromPages, loadPagesSite, servePagesSite } from "./pages-static.ts";
 import { relayBrowserSocket, relayServerTree } from "./relay-browser-bridge.ts";
 import { closeMarked, whileOpen } from "./relay-qa-teardown.ts";
 import type { RelayServerTree } from "./relay-browser-bridge.ts";
@@ -148,7 +148,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
   };
 
   const shellDir = mkdtempSync(join(tmpdir(), "ovis-relay-shell-qa-site-"));
-  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+  const built = Bun.spawnSync([process.execPath, "--bun", join(repo, "node_modules/.bin/vite"), "build", "apps/web", "--mode", "shell", "--outDir", shellDir, "--emptyOutDir", "--logLevel", "warn"], { cwd: repo, stdout: "inherit", stderr: "inherit" });
   if (built.exitCode !== 0) throw new Error(`the shell build failed with exit code ${built.exitCode}`);
   const hostRequests: string[] = [];
   const site = servePagesSite(shellDir, 0, "127.0.0.1", (request) => {
@@ -157,6 +157,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
     hostRequests.push(`${request.method} ${url.pathname}${url.search}${referer ? ` referer=${referer}` : ""}`);
   });
   const origin = `http://127.0.0.1:${site.port}`;
+  const pages = loadPagesSite(shellDir);
 
   const serverOffer = async (name = "Desk PC"): Promise<RelayOffer> => {
     const response = await relayApi("/offer");
@@ -533,10 +534,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       contexts.push(context);
       const bridge = new Bridge();
       await bridgeRelay(context, bridge);
-      await context.route(/^https:\/\/app\.ovis\.sh\//, whileOpen(context, async (route) => {
-        const url = new URL(route.request().url());
-        await route.fulfill({ response: await route.fetch({ url: `${origin}${url.pathname}${url.search}` }) });
-      }));
+      await context.route(/^https:\/\/app\.ovis\.sh\//, whileOpen(context, (route) => fulfillFromPages(route, pages)));
       await context.route(/^https:\/\/account\.ovis\.sh\//, async (route) => {
         const request = route.request();
         const cors = { "access-control-allow-origin": APP, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, DELETE" };
@@ -1469,7 +1467,7 @@ async function legacyRelayShellQa(tree: RelayServerTree): Promise<void> {
       say(`push: fake A received ${fakeA.received.length}, fake B received ${fakeB.received.length}; ${requests.length} page requests, none to either PC's own address (${base}, ${base2})`);
       keep("task-18-push.txt", `# relay-shell-browser-qa (l): push alerts over the relay, two PCs in one shell origin\n${push.join("\n")}\n`);
 
-      // (l2) the sidebar's other PCs (src/lib/relay/otherPcs.ts): on PC A's page, Laptop (PC B) is a fold-able tree of its
+      // (l2) the sidebar's other PCs (apps/web/src/lib/relay/otherPcs.ts): on PC A's page, Laptop (PC B) is a fold-able tree of its
       // own, reached on a relay session the page opens while it is unfolded and drops while the page is hidden
       {
         const trees: string[] = [];

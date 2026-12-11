@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as herdr from "../herdr/client.ts";
 import * as processStart from "../platform/process-start.ts";
-import * as gjcRuntime from "../agents/gjc/gjc-runtime.ts";
+import * as agentProcesses from "../agents/common/agent-processes.ts";
 import * as omoModule from "../agents/omo/omo.ts";
 import { connectionData } from "./connections.ts";
 import { createPendingDelivery } from "./pending.ts";
@@ -160,7 +160,7 @@ it("presses nothing at Send now while Grok's prompt holds text typed in the term
 
 it("presses nothing at Send now into Grok's approval card drawn right after the read the Enter was decided on", async () => {
   const d = delivery({ pid: 41001, name: "grok" }, "working", undefined, "grok");
-  const card = readFileSync(join(import.meta.dir, "../../../src/lib/fixtures-input-rows/grok-1.0.77/permission-119.txt"), "utf8");
+  const card = readFileSync(join(import.meta.dir, "../../web/src/lib/fixtures-input-rows/grok-1.0.77/permission-119.txt"), "utf8");
   let reads = 0;
   const grok = grokStandIn(d, { onQueued: () => { d.hooks.read = () => { if (++reads < 2) return; d.hooks.read = undefined; d.screen(card); }; } });
   await d.submit(1, "hold");
@@ -265,7 +265,7 @@ it("judges the process by the last read: a shell that replaced Codex between two
 it("refuses an agent-only message on Windows, even with Codex running under the pane's shell", async () => {
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
-  spyOn(gjcRuntime, "recentProcessTable").mockResolvedValue([
+  spyOn(agentProcesses, "recentProcessTable").mockResolvedValue([
     { pid: 41000, parent: 1, path: "C:\\Windows\\pwsh.exe", commandLine: "pwsh.exe" },
     { pid: 41002, parent: 41000, path: "C:\\tools\\codex.exe", commandLine: "codex.exe" },
   ]);

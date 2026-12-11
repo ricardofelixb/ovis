@@ -1,4 +1,4 @@
-import type { AgentStatus, PaneInfo, TabInfo } from "./herdr-api.generated.ts";
+import type { AgentStatus, PaneInfo, TabInfo } from "./runtime-api.ts";
 import { MAX_LABEL_CHARS } from "./labels.ts";
 import { HC_OTHER_WORKSPACE_ID, paneStorageId } from "./machines.ts";
 import { shortPathTitle, stripPaneChrome } from "./pane-title.ts";
@@ -109,7 +109,7 @@ export function paneNotificationTag(paneId: string, machineId = "local"): string
  * (one both its own server and every roster know it by), else by its name; absent is none.
  */
 export type DoneAlerts = "off" | "long" | "always";
-/** The languages an alert's words come in: the app's own (src/lib/i18n/language.ts). */
+/** The languages an alert's words come in: the app's own (apps/web/src/lib/i18n/language.ts). */
 export type AlertLanguage = "en" | "ko" | "ja" | "zh";
 export interface AlertPrefs {
   input: boolean;

@@ -15,7 +15,8 @@ import { BRIDGE_PROTOCOL, type BridgeIdentity, type SetupJob, type SetupRequest 
 import { importPublicKey } from "../../../../packages/mux/relay-e2ee.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import type { CompletionTracker } from "../../panes/completion.ts";
-import { ACCOUNT_ADD_BRIDGE_ONLY, ACCOUNT_ADD_NO_OVIS, MachineManager } from "./machines.ts";
+import { MachineManager } from "./machines.ts";
+import { ACCOUNT_ADD_BRIDGE_ONLY, ACCOUNT_ADD_NO_OVIS } from "./prepare-run.ts";
 import type { PushService } from "../notify/push.ts";
 import { posixHost } from "./remote-host.ts";
 import { SshConnection } from "./ssh.ts";

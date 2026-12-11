@@ -1,0 +1,400 @@
+import type { ReactNode, RefObject } from "react";
+import { ChevronDown, Ellipsis, Eye, FolderOpen, Menu, PanelLeft, Plus, Search, Target, X } from "lucide-react";
+import { AgentAvatar } from "./fork/office/AgentAvatar.tsx";
+import { ForkOfficeHeaderSlot } from "./fork/office/headerSlot.tsx";
+import { knownStatus } from "./lib/status.ts";
+import { agentName } from "./lib/runtimeMove.ts";
+import { TabStrip } from "./components/TabStrip.tsx";
+import { machineTitle } from "./lib/relay/otherPcs.ts";
+import { RowMenu, type RowMenuItem } from "./components/RowMenu.tsx";
+import { useAnnouncedText } from "./lib/useAnnouncedText.ts";
+import { useT } from "./lib/i18n.ts";
+import { connectionWord, type HeaderConnection } from "./lib/headerConnection.ts";
+import { HeaderLens } from "./fork/HeaderLens.tsx";
+import logoDark from "./assets/brand/logo-dark.png";
+import logoLight from "./assets/brand/logo-light.png";
+import { PanePressContext } from "./lib/paneSubmitContext.ts";
+import { RegionCrash } from "./components/AppCrash.tsx";
+import { RenderBoundary } from "./components/RenderBoundary.tsx";
+import { goalStatusWord, type sessionMenuLines, type useSessionStats } from "./lib/sessionStats.ts";
+import type { useSettings } from "./lib/settings.ts";
+import type { useAccessState } from "./lib/useAccess.ts";
+import type { useLinkLanding, useSelectPane, useSelectTarget, useSelectedLayout, useSelectedMachine, useSelectedPane, useSelectionState } from "./lib/useSelection.ts";
+import type { useLocalHealth } from "./lib/useLocalHealth.ts";
+import type { useSidebarLayout } from "./lib/useSidebarLayout.ts";
+import type { useSidebarPeek } from "./lib/sidebarPeek.ts";
+import type { useCommandPalette } from "./lib/useCommandPalette.ts";
+import type { useRenameRequest } from "./lib/useRenameRequest.ts";
+import type { addPcExit } from "./components/MachineSidebar.tsx";
+import type { PaneActions } from "./components/PaneCanvas.tsx";
+import type { useFilePanels } from "./lib/useFilePanels.ts";
+import type { HerdrIdentity } from "../../../packages/protocol/machines.ts";
+import type { usePaneLens, usePaneViewPicks } from "./lib/usePaneLens.ts";
+import type { alertsBell } from "./lib/alertsBell.ts";
+import type { headerCrumb } from "./lib/headerCrumb.ts";
+import type { TabPosition } from "./lib/headerSessions.ts";
+import type { AppActions } from "./lib/actions.ts";
+import type { useHerdrPrefixKeys } from "./lib/herdrKeys.ts";
+import type { useMediaQuery } from "./lib/useMediaQuery.ts";
+import type { useTabSheet } from "./lib/useTabSheet.ts";
+import type { MoreMenu } from "./lib/moreMenu.ts";
+
+function HeaderNote({ note }: { note: string | null }) {
+  const shown = useAnnouncedText(note);
+  return (
+    <div className={shown === null ? "visually-hidden" : "context"}>
+      <span className={shown === null ? undefined : "pill header-note"} role="status" style={{ minWidth: 0 }}>
+        <span className="header-note-text">{shown}</span>
+      </span>
+    </div>
+  );
+}
+
+function ConnectingNote() {
+  const t = useT();
+  const shown = useAnnouncedText(t("Connecting…"));
+  return <p className={shown === null ? "visually-hidden" : "tree-state"} role="status">{shown}</p>;
+}
+
+function ConnectionChip({ connected, word, title, quiet }: { connected: boolean; word: string; title: string | undefined; quiet: boolean }) {
+  const shown = useAnnouncedText(word);
+  return (
+    <span className={`conn ${connected ? "conn-live" : "conn-reconnecting"}${quiet ? " conn-quiet" : ""}`} role="status" title={title}>
+      <span className="conn-dot" aria-hidden="true" />
+      <span className="conn-text">{shown}</span>
+    </span>
+  );
+}
+
+function SidebarBrand({ dark }: { dark: boolean }) {
+  return (
+    <div className="brand sidebar-brand">
+      <img src={dark ? logoDark : logoLight} alt="Ovis" width="68" height="24" />
+    </div>
+  );
+}
+
+/** a phone's header over its open drawer: the PC and workspace the list is on, not the pane's agent and name */
+function DrawerHeadTitle({ machine, workspace, connection, watching, pcSwitch }: { machine: string; workspace: string; connection: HeaderConnection; watching: boolean; pcSwitch: (name: string, className: string) => ReactNode }) {
+  const t = useT();
+  return (
+    <div className={`context drawer-head-title${connection === null ? "" : " has-connection"}`} title={`${machine} › ${workspace}`}>
+      <div className="context-title">{pcSwitch(machine, "context-title-text")}</div>
+      <div className={`context-sub${connection === null ? "" : ` context-connection is-${connection}`}`}>
+        {watching && <><span className="context-watch">{t("View only")}</span><span className="context-sep" aria-hidden="true">·</span></>}
+        <span>{connection === null ? workspace : connectionWord(connection, t)}</span>
+      </div>
+    </div>
+  );
+}
+
+function Brand() {
+  return (
+    <h1 className="brand">
+      <img src="/icons/icon-192.png?v=mono1" alt="" width="22" height="22" className="brand-mark" />
+      <span className="brand-name">
+        Ovis
+      </span>
+    </h1>
+  );
+}
+
+/** the page before the access state is known: the shell without the terminal, and so without a WebSocket */
+export function AppStarting() {
+  const t = useT();
+  return (
+    <div className="app">
+      <header className="app-header">
+        <Brand />
+      </header>
+      <div className="app-body">
+        <aside className="sidebar">
+          <ConnectingNote />
+        </aside>
+        <main className="terminal-host">
+          <div className="terminal-placeholder">
+            <div className="terminal-placeholder-inner">
+              <span>{t("Connecting to Ovis…")}</span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export interface AppHeaderProps {
+  screenMachineName: string | null;
+  fullOffice: boolean;
+  settings: ReturnType<typeof useSettings>["settings"];
+  resolvedTheme: ReturnType<typeof useSettings>["resolvedTheme"];
+  auth: ReturnType<typeof useAccessState>["auth"];
+  selectedMachineId: ReturnType<typeof useSelectedMachine>["selectedMachineId"];
+  selectedMachine: ReturnType<typeof useSelectedMachine>["selectedMachine"];
+  snapshot: ReturnType<typeof useSelectedMachine>["snapshot"];
+  viewOnly: (machineId: string) => boolean;
+  health: ReturnType<typeof useLocalHealth>["health"];
+  localFreshness: ReturnType<typeof useLocalHealth>["localFreshness"];
+  terminalPeek: ReturnType<typeof useSelectionState>["terminalPeek"];
+  note: ReturnType<typeof useLinkLanding>["note"];
+  drawerOpen: ReturnType<typeof useSidebarLayout>["drawerOpen"];
+  setDrawerOpen: ReturnType<typeof useSidebarLayout>["setDrawerOpen"];
+  toggleDrawerByButton: ReturnType<typeof useSidebarLayout>["toggleDrawerByButton"];
+  secondTapOfOpening: ReturnType<typeof useSidebarLayout>["secondTapOfOpening"];
+  wideScreen: ReturnType<typeof useSidebarLayout>["wideScreen"];
+  sidebarCollapsed: ReturnType<typeof useSidebarLayout>["sidebarCollapsed"];
+  setSidebarCollapsed: ReturnType<typeof useSidebarLayout>["setSidebarCollapsed"];
+  peekToggleRef: ReturnType<typeof useSidebarPeek>["toggleRef"];
+  peekToggleHandlers: ReturnType<typeof useSidebarPeek>["toggleHandlers"];
+  openPalette: ReturnType<typeof useCommandPalette>["openPalette"];
+  renameRequest: ReturnType<typeof useRenameRequest>["renameRequest"];
+  clearRenameRequest: ReturnType<typeof useRenameRequest>["clearRenameRequest"];
+  closeTabRequest: ReturnType<typeof useRenameRequest>["renameRequest"];
+  clearCloseTabRequest: ReturnType<typeof useRenameRequest>["clearRenameRequest"];
+  addPcTo: ReturnType<typeof addPcExit>;
+  paneActionsRef: RefObject<PaneActions | null>;
+  filesDocked: ReturnType<typeof useFilePanels>["filesDocked"];
+  guideShown: boolean;
+  drawerHead: boolean;
+  picks: ReturnType<typeof useSelectTarget>["picks"];
+  selectPane: ReturnType<typeof useSelectPane>["selectPane"];
+  selectedPane: ReturnType<typeof useSelectedPane>["selectedPane"];
+  selectedWorkspace: ReturnType<typeof useSelectedLayout>["selectedWorkspace"];
+  targetHerdr: HerdrIdentity | undefined;
+  shownHerdr: HerdrIdentity | undefined;
+  selectedTitle: string | null;
+  selectedAgent: NonNullable<NonNullable<ReturnType<typeof useSelectedPane>["selectedPane"]>["agent"]> | null;
+  terminalAttach: boolean;
+  view: ReturnType<typeof usePaneLens>["view"];
+  pressPane: ReturnType<typeof usePaneLens>["pressPane"];
+  setView: ReturnType<typeof usePaneViewPicks>["setView"];
+  alertsOffDot: ReturnType<typeof alertsBell>["alertsOffDot"];
+  headerConnection: HeaderConnection;
+  chipConnected: boolean;
+  connWord: string;
+  session: ReturnType<typeof useSessionStats>;
+  sessionLines: ReturnType<typeof sessionMenuLines> | null;
+  sessionShort: string[];
+  crumb: ReturnType<typeof headerCrumb> | null;
+  position: (TabPosition & { words: string }) | null;
+  actions: AppActions;
+  herdrPrefixWaiting: ReturnType<typeof useHerdrPrefixKeys>;
+  pcSwitch: (name: string, className: string) => ReactNode;
+  shortcutTitle: (label: string, id: "palette" | "toggle-sidebar" | "toggle-view" | "settings") => string;
+  isSheetWidth: ReturnType<typeof useMediaQuery>;
+  tabsInHeader: ReturnType<typeof useTabSheet>["tabsInHeader"];
+  tabSheet: ReturnType<typeof useTabSheet>["sheet"];
+  toggleTabSheet: ReturnType<typeof useTabSheet>["toggle"];
+  closeTabSheet: ReturnType<typeof useTabSheet>["close"];
+  more: MoreMenu["more"];
+  toggleMore: MoreMenu["toggleMore"];
+  closeMore: MoreMenu["closeMore"];
+  moreGroup: MoreMenu["group"];
+  closeMoreGroup: MoreMenu["closeGroup"];
+  moreWaiting: number;
+  groupItems: RowMenuItem[];
+  moreItems: RowMenuItem[];
+  chatShown: boolean;
+  preloadFiles: () => void;
+  phoneTabRow: boolean;
+  workspaceTabCount: number;
+  stripInHeader: boolean;
+  statusBarShown: boolean;
+  waitingDot: boolean;
+  moreLabel: string;
+  moreCrumbPath: string | null;
+  moreCrumbGoal: string | null;
+  filesBeside: boolean;
+  toggleFiles: () => void;
+}
+
+/** The app's header and its More menus: what it draws comes from App, which owns all of it. */
+export function AppHeader({
+  screenMachineName, fullOffice, settings, resolvedTheme, auth, selectedMachineId, selectedMachine, snapshot, viewOnly, health, localFreshness, terminalPeek, note, drawerOpen, setDrawerOpen,
+  toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, peekToggleRef, peekToggleHandlers, openPalette, renameRequest,
+  clearRenameRequest, closeTabRequest, clearCloseTabRequest, addPcTo, paneActionsRef, filesDocked, guideShown, drawerHead, picks, selectPane, selectedPane,
+  selectedWorkspace, targetHerdr, shownHerdr, selectedTitle, selectedAgent, terminalAttach, view, pressPane, setView, alertsOffDot, headerConnection, chipConnected,
+  connWord, session, sessionLines, sessionShort, crumb, position, actions, herdrPrefixWaiting, pcSwitch, shortcutTitle, isSheetWidth, tabsInHeader, tabSheet,
+  toggleTabSheet, closeTabSheet, more, toggleMore, closeMore, moreGroup, closeMoreGroup, moreWaiting, groupItems, moreItems, chatShown, preloadFiles, phoneTabRow,
+  workspaceTabCount, stripInHeader, statusBarShown, waitingDot, moreLabel, moreCrumbPath, moreCrumbGoal, filesBeside, toggleFiles
+}: AppHeaderProps) {
+  const t = useT();
+  const newWorkspaceOff = viewOnly(selectedMachineId) || selectedMachine?.state !== "connected";
+  const newWorkspaceTitle = viewOnly(selectedMachineId) ? `${t("New workspace")} · ${t("View only")}` : t("New workspace");
+  const openWorkspace = () => { actions.counted?.("new_workspace", "button"); actions.openNewSession(); };
+  const moreButton = (
+    <span className="header-more">
+      <button
+        type="button"
+        className="icon-button header-more-button"
+        data-view={selectedPane && screenMachineName === null ? terminalPeek !== null ? "terminal" : view : undefined}
+        data-terminal-soon={selectedPane && !terminalAttach || undefined}
+        aria-label={moreLabel}
+        title={moreLabel}
+        aria-haspopup={isSheetWidth ? "dialog" : "menu"}
+        aria-expanded={more !== null || groupItems.length > 0}
+        onClick={(event) => toggleMore(event.currentTarget)}
+      >
+        <Ellipsis />
+      </button>
+      {waitingDot ? <span className="header-more-dot is-waiting" data-count={moreWaiting} aria-hidden="true" /> : alertsOffDot && <span className="header-more-dot" aria-hidden="true" />}
+    </span>
+  );
+  return (
+    <>
+      <header className={`app-header is-zoned${chatShown && screenMachineName === null ? " is-chat" : ""}${stripInHeader && !phoneTabRow ? " has-tab-row" : ""}${phoneTabRow && stripInHeader ? " has-phone-tabs" : ""}`}>
+        <div className="header-side">
+          {wideScreen && !sidebarCollapsed && (fullOffice ? <ForkOfficeHeaderSlot /> : <SidebarBrand dark={resolvedTheme === "dark"} />)}
+          <button
+            type="button"
+            id="drawer-toggle"
+            className={`icon-button drawer-toggle${drawerHead ? " is-new-workspace" : ""}`}
+            aria-label={drawerHead ? t("New workspace") : t(drawerOpen ? "Close workspace list" : "Open workspace list")}
+            title={drawerHead ? newWorkspaceTitle : undefined}
+            disabled={drawerHead && newWorkspaceOff}
+            aria-haspopup={drawerHead ? undefined : "dialog"}
+            aria-expanded={drawerHead ? undefined : drawerOpen}
+            aria-controls={drawerHead ? undefined : "workspace-drawer"}
+            onClick={(event) => {
+              // the mark stands where the menu button was: the opening double tap's second half does not close it
+              if (drawerHead && secondTapOfOpening(event.timeStamp)) return;
+              if (drawerHead) openWorkspace(); else toggleDrawerByButton(event.timeStamp);
+            }}
+          >
+            {drawerHead ? <Plus aria-hidden="true" /> : drawerOpen ? <X /> : <Menu />}
+          </button>
+          {wideScreen && !sidebarCollapsed && (fullOffice || settings.sidebarRows !== "two") && <button type="button" className="icon-button new-workspace-button" disabled={newWorkspaceOff} aria-label={t("New workspace")} title={newWorkspaceTitle} onClick={openWorkspace}>
+            <Plus aria-hidden="true" />
+          </button>}
+          <button type="button" className="icon-button palette-button" aria-label={t("Command palette")} title={shortcutTitle(t("Command palette"), "palette")} onClick={() => openPalette()}>
+            <Search />
+          </button>
+          <button
+            type="button"
+            className="icon-button header-desktop-only sidebar-toggle"
+            aria-label={t(sidebarCollapsed ? "Show workspace list" : "Hide workspace list")}
+            aria-pressed={!sidebarCollapsed}
+            title={shortcutTitle(t("Toggle sidebar"), "toggle-sidebar")}
+            onClick={() => { actions.counted?.("sidebar", "button"); setSidebarCollapsed((collapsed) => !collapsed); }}
+            ref={peekToggleRef}
+            {...peekToggleHandlers}
+          >
+            <PanelLeft />
+          </button>
+        </div>
+        <HeaderNote note={herdrPrefixWaiting ? t("herdr prefix: press a key") : note} />
+        {screenMachineName !== null ? <span className="machine-context-name header-screen-name">{screenMachineName}</span> : stripInHeader && snapshot !== null && selectedPane !== null && selectedWorkspace !== null ? (
+          <div className={`header-tabs${phoneTabRow ? " is-phone" : ""}`}>
+            <RenderBoundary resetKey={`${selectedMachineId}:${selectedPane.pane_id}`} fallback={(retry) => <RegionCrash message={t("This pane can't be shown.")} retry={retry} />}>
+            <PanePressContext.Provider value={pressPane}>
+              <TabStrip snapshot={snapshot} workspace={selectedWorkspace} selectedPane={selectedPane} onSelectPane={selectPane} picks={picks} splitDrag={!phoneTabRow} browserTabs={!phoneTabRow} phoneRow={phoneTabRow}
+                sheet={phoneTabRow ? tabSheet : null} onSheetClose={closeTabSheet} closable={auth?.role !== "watch"}
+                renameRequest={renameRequest?.machineId === selectedMachineId && renameRequest.paneId === selectedPane.pane_id ? renameRequest : null}
+                onRenameHandled={clearRenameRequest}
+                closeRequest={closeTabRequest?.machineId === selectedMachineId && closeTabRequest.paneId === selectedPane.pane_id ? closeTabRequest : null}
+                onCloseHandled={clearCloseTabRequest}
+                onNewTab={() => { actions.counted?.("new_tab", "button"); actions.openNewTab(); }}
+                onNewTerminal={() => { actions.counted?.("new_tab", "button"); return actions.openTerminalTab(); }}
+                onMoveToWorkspace={(tabId, workspaceId) => actions.moveTabToWorkspace({ machineId: selectedMachineId, tabId, workspaceId })}
+                paneActions={(paneId) => {
+                  const target = snapshot.panes.find((item) => item.pane_id === paneId);
+                  if (!target || !paneActionsRef.current) return [];
+                  return paneActionsRef.current(target).map((item) => ({ ...item, run: () => paneActionsRef.current?.(target).find((fresh) => fresh.id === item.id)?.run() }));
+                }} />
+            </PanePressContext.Provider>
+            </RenderBoundary>
+            {phoneTabRow && headerConnection !== null && <span className={`header-tabs-connection is-${headerConnection}`}>{connectionWord(headerConnection, t)}</span>}
+            {phoneTabRow && viewOnly(selectedMachineId) && <span className="header-tabs-watch" title={t("View only")}><Eye aria-hidden="true" /><span className="visually-hidden">{t("View only")}</span></span>}
+            {phoneTabRow && <button type="button" className="icon-button header-tabs-sheet" aria-label={t("Tabs of {workspace}", { workspace: selectedWorkspace.label })}
+              title={t("Tabs of {workspace}", { workspace: selectedWorkspace.label })} aria-haspopup="dialog" aria-expanded={tabSheet !== null} onClick={(event) => toggleTabSheet(event.currentTarget)}>
+              {workspaceTabCount > 1 && <span className="header-tabs-count" aria-hidden="true">{workspaceTabCount}</span>}
+              <ChevronDown aria-hidden="true" />
+            </button>}
+          </div>
+        ) : note !== null ? null : selectedPane && crumb && drawerHead ? (
+          <DrawerHeadTitle machine={crumb.machine} workspace={crumb.workspace} connection={headerConnection} watching={viewOnly(selectedMachineId)} pcSwitch={pcSwitch} />
+        ) : selectedPane && crumb ? (
+          <div className={`context${headerConnection === null ? "" : " has-connection"}${tabsInHeader && selectedWorkspace && !guideShown ? " has-tabs" : ""}`} title={crumb.tooltip}>
+            <div className="context-title">
+              {selectedAgent && <AgentAvatar agent={selectedAgent} size={18} paneId={selectedPane.pane_id} status={knownStatus(selectedPane.agent_status)} />}
+              <span className="context-title-text" role="group" aria-label={[selectedAgent ? agentName(selectedAgent) : null, crumb.fullContext].filter((part) => part !== null).join(" · ")}>{selectedTitle}</span>
+              {position && <span className="context-position" title={position.words}>
+                <span aria-hidden="true">{position.index}/{position.count}</span>
+                <span className="visually-hidden">{position.words}</span>
+              </span>}
+              {tabsInHeader && selectedWorkspace && !guideShown && <button type="button" className="context-tabs" aria-label={t("Tabs of {workspace}", { workspace: selectedWorkspace.label })}
+                aria-haspopup="dialog" aria-expanded={tabSheet !== null} onClick={(event) => toggleTabSheet(event.currentTarget)}>
+                <ChevronDown aria-hidden="true" />
+              </button>}
+            </div>
+            <div className={`context-sub${headerConnection === null ? "" : ` context-connection is-${headerConnection}`}`}>
+              {viewOnly(selectedMachineId) && !statusBarShown && <><span className="context-watch">{t("View only")}</span><span className="context-sep" aria-hidden="true">·</span></>}
+              {headerConnection !== null ? <span>{connectionWord(headerConnection, t)}</span> : <>
+                {(crumb.showMachine || addPcTo !== null) && <>{pcSwitch(crumb.machine, "machine-context-name")}<span className="context-sep" aria-hidden="true">›</span></>}
+                <span>{crumb.workspace}</span>
+                {crumb.folder !== null && (
+                  <>
+                    <span className="context-sep" aria-hidden="true">›</span>
+                    <span>{crumb.folder}</span>
+                  </>
+                )}
+              </>}
+            </div>
+            {headerConnection === null && session !== null && sessionLines !== null && (sessionShort.length > 0 || session.goal !== null) && (
+              <div className="context-sub context-session" title={[sessionLines.totals, sessionLines.goal].filter((line) => line !== null).join("\n")}>
+                {sessionShort.length > 0 && <span>{sessionShort.join(" · ")}</span>}
+                {session.goal !== null && <span className="context-session-goal"><Target aria-hidden="true" />{goalStatusWord(session.goal.status)}</span>}
+              </div>
+            )}
+          </div>
+        ) : (
+          <><Brand /><span className="machine-context-name">{machineTitle(selectedMachine, selectedMachineId)}</span></>
+        )}
+        <div className="header-trailing">
+        {selectedPane && screenMachineName === null && (
+          <HeaderLens view={view} peek={terminalPeek !== null} terminalAttach={terminalAttach} sheet={isSheetWidth}
+            title={(label) => shortcutTitle(label, "toggle-view")} onToggle={() => actions.toggleView("header")}
+            onView={(next) => { setView(next, "header"); setDrawerOpen(false); }} />
+        )}
+        {selectedPane && screenMachineName === null && wideScreen && (
+          <button type="button" className="header-text-button header-files-button is-icon" aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>
+            <FolderOpen aria-hidden="true" />
+          </button>
+        )}
+        <div className="header-meta">
+          {!guideShown && screenMachineName === null && <ConnectionChip
+            connected={chipConnected}
+            word={connWord}
+            quiet={((headerConnection === "reconnecting" || headerConnection === "failed") && note === null && ((crumb !== null && !stripInHeader) || (phoneTabRow && stripInHeader))) || statusBarShown}
+            title={[chipConnected ? null : connWord, shownHerdr ? (shownHerdr.runtime === "herdr-core" ? t("herdr-core {version} · protocol {protocol}", { version: shownHerdr.version, protocol: shownHerdr.protocol }) : t("herdr {version} · protocol {protocol}", { version: shownHerdr.version, protocol: shownHerdr.protocol })) : null].filter((part) => part !== null).join(" · ") || undefined}
+          />}
+          {selectedMachineId !== "local"
+            // a PC out of the roster (one the window opens again as it shows, lib/useSelection.ts) says nothing of its herdr
+            ? selectedMachine !== undefined && !targetHerdr && <span className="pill pill-offline">{t("herdr offline")}</span>
+            : localFreshness === "unknown"
+              ? <span className="pill pill-stale" title={health ? (health.herdr.runtime === "herdr-core" ? t("The last health check failed. Last seen: herdr-core {version} · protocol {protocol}", { version: health.herdr.version, protocol: health.herdr.protocol }) : t("The last health check failed. Last seen: herdr {version} · protocol {protocol}", { version: health.herdr.version, protocol: health.herdr.protocol })) : t("The health check failed")}>{t("Status unknown")}</span>
+              : localFreshness === "unavailable" && (health?.herdr.runtime === "herdr-core"
+                ? <span className="pill pill-offline" title={t("Open the Herdr app on this PC, or check HC_SESSION and HC_SOCKET.")}>{t("herdr-core unavailable")}</span>
+                : <span className="pill pill-offline" title={t("Start herdr on this PC, or check HERDR_SOCKET.")}>{t("herdr unavailable")}</span>)}
+          {moreButton}
+        </div>
+        </div>
+      </header>
+      {more && (
+        <RowMenu
+          anchor={more.anchor}
+          title={t("More")}
+          header={crumb && screenMachineName === null && (moreCrumbPath !== null || moreCrumbGoal !== null) ? (
+            <div className="header-more-crumb">
+              {moreCrumbPath !== null && <span className="header-more-path">{moreCrumbPath}</span>}
+              {moreCrumbGoal !== null && <span>{moreCrumbGoal}</span>}
+            </div>
+          ) : undefined}
+          items={moreItems}
+          onClose={closeMore}
+        />
+      )}
+      {moreGroup && groupItems.length > 0 && <RowMenu anchor={moreGroup.anchor} title={t(moreGroup.kind === "find" ? "Find…" : "Pane and tab…")} items={groupItems} onClose={closeMoreGroup} />}
+    </>
+  );
+}

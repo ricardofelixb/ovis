@@ -118,6 +118,23 @@ describe("inbox widget", () => {
     expect(widget.rows()).toEqual([]);
   });
 
+  test("a local runtime replacement drops its rows and in-flight words but keeps remote rows", async () => {
+    const localRead = Promise.withResolvers<Record<string, string>>();
+    const { sent, widget } = setup((machine) => machine === "local" ? localRead.promise : Promise.resolve({ remote: "remote words" }));
+    const endpoint = "https://relay.example/v1/push/a";
+    widget.panes([pane("local", "working")]);
+    widget.panes([pane("remote", "blocked")], "other-pc");
+    widget.place(endpoint, true);
+    widget.resetLocal();
+    localRead.resolve({ local: "retired words" });
+    await widget.delivered();
+    expect(sent).toEqual([]);
+    expect(widget.rows().map((row) => row.p)).toEqual(["remote"]);
+    widget.place(endpoint, true);
+    await widget.delivered();
+    expect(sent[0]?.message.inbox?.rows.map((row) => [row.p, row.d])).toEqual([["remote", "remote words"]]);
+  });
+
   test("each row carries its last words as the inbox shows them", async () => {
     const words: LastWords = async (_machine, paneIds) => Object.fromEntries(paneIds.map((id) => [id, id === "p2" ? null : `said by ${id}`]));
     const { sent, widget } = setup(words);

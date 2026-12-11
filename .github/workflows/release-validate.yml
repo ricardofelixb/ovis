@@ -99,9 +99,11 @@ jobs:
           git fetch --no-tags --depth=1 origin refs/tags/v0.5.16:refs/tags/v0.5.16 refs/tags/v0.5.0:refs/tags/v0.5.0
           git cat-file -e 'c482ad601132ebb80c0013f9d9063d474eac96c1^{commit}'
           git cat-file -e 'acab7685663bebc0ce2e93c75b4e3c4048d9f0bb^{commit}'
-      - run: bun run check fast
+      - name: Pinned actionlint
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        run: bun ./scripts/actionlint-asset.ts
+      - run: bun run check fast
       - name: Release guards
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -137,6 +139,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+      # CI verdict reads the pull request's current title (none in this run, but the called job asks for it)
+      pull-requests: read
   render:
     name: Demo render performance
     runs-on: ubuntu-24.04
@@ -202,9 +206,28 @@ jobs:
             '| --- | --- | ---: | ---: | ---: |' \
             '| Inconclusive | No comparison | — | — | — |' \
             '' 'Render benchmark could not run; see the job log.' | tee -a "$GITHUB_STEP_SUMMARY"
+  # The oldest release whose compiled server updates itself, installed and upgraded to this commit through its own
+  # updater and launcher (scripts/upgrade-probe.ts): the verdict withholds validation unless the new server answers.
+  upgrade:
+    name: Upgrade from the oldest supported release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+        with:
+          cache: none
+      - run: bun install --frozen-lockfile
+      - name: Upgrade the oldest supported release to this commit
+        run: bun scripts/upgrade-probe.ts
   verdict:
     name: Verdict
-    needs: [reuse, fast, ci, render]
+    needs: [reuse, fast, ci, render, upgrade]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -222,9 +245,14 @@ jobs:
           REUSE_RUN: ${{ needs.reuse.outputs.run }}
           REVALIDATE: ${{ inputs.revalidate }}
           RENDER_REGRESSED: ${{ needs.render.outputs.regressed }}
+          UPGRADE_RESULT: ${{ needs.upgrade.result }}
         run: |
           if [ "$RENDER_REGRESSED" = true ]; then
             echo '::error::Demo rendering regressed against the previous published release; see the render performance summary.' >&2
+            exit 1
+          fi
+          if [ "$UPGRADE_RESULT" != success ]; then
+            echo "::error::Not validated: the upgrade from the oldest supported release ended '$UPGRADE_RESULT'; see the upgrade job's log." >&2
             exit 1
           fi
           if [ "$CI_RESULT" = success ]; then

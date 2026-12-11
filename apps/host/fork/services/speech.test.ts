@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { speechChunks, speechText } from "../../../../src/lib/speech.ts";
+import { speechChunks, speechText } from "../../../web/src/lib/speech.ts";
 import { createServer } from "../../index.ts";
 import { engineEnv, handleSpeechRequest, SpeechService, type SpeechEngine } from "./speech.ts";
 

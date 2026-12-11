@@ -12,6 +12,7 @@
  * helpers for that cookie live here too), and index.ts warns when a public bind address is
  * combined with neither.
  */
+import { FAP_SOCKET_PATH } from "../fap/ops.ts";
 import { timingSafeEqual } from "node:crypto";
 import type { AccessRefusal } from "../../../../packages/protocol/access.ts";
 import { WINDOW_SECRET_HEADER } from "../../../../packages/protocol/machines.ts";
@@ -121,7 +122,7 @@ export function bearerMatches(request: Request, token: string): boolean {
 
 /** /api/health, /api/auth and /api/devices/pair stay open so a client can discover the gate and pass it. */
 export function requiresAuth(pathname: string): boolean {
-  if (pathname === "/ws" || pathname === PI_VOICE_PATH) return true;
+  if (pathname === "/ws" || pathname === FAP_SOCKET_PATH || pathname === PI_VOICE_PATH) return true;
   // the Computer view's pages and sockets (server/screen.ts)
   if (pathname.startsWith("/screen/")) return true;
   if (!pathname.startsWith("/api/")) return false;

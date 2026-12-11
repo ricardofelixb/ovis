@@ -33,6 +33,7 @@ export interface StatusHubOptions {
   seenMoved?: (from: string, to: string, renumber: (id: number) => number) => void;
   /** a pane that ended, closed or moved to another ID: what was kept under its ID is no longer that pane's */
   paneVacated?: (paneId: string) => void;
+  resetLocalPaneBindings?: () => void;
   /** context the agent's launch extension last reported, for this pane's agent kind */
   hookContextOf?: (paneId: string, kind: string | null | undefined) => PaneContext | null | undefined;
   /** what herdr sees in front, so a launch cannot keep reporting after the pane changes hands */

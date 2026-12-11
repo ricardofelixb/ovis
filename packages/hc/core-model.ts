@@ -4,12 +4,13 @@
  * records, so both clients show a terminal's state by one rule.
  */
 
-import type { AgentStatus } from "../protocol/herdr-api.generated.ts";
+import type { AgentStatus } from "../protocol/runtime-api.ts";
 import type { CoreStatusTime } from "../protocol/protocol.ts";
 import { titleStatus } from "./agent-identity.ts";
 import { backgroundTerminal } from "../protocol/fork/core-terminals.ts";
 import { OVIS_LAYOUT_DOC } from "./layout-doc.ts";
-import { agentOf, agentStatusOf, type CoreHost, coreStatusTime, type FirstTurn, foregroundOf, type HcForeground, type HcStatus, isRecord, LAYOUT_DOC, onOtherMachine, reportedFacts, shownStatusOf } from "./snapshot.ts";
+import { isRecord } from "./record.ts";
+import { agentOf, agentStatusOf, type CoreHost, coreStatusTime, type FirstTurn, foregroundOf, type HcForeground, type HcStatus, LAYOUT_DOC, onOtherMachine, reportedFacts, shownStatusOf } from "./snapshot.ts";
 
 /**
  * What of a status the rows draw beyond its state, as `coreModel` compares reports: the kind and

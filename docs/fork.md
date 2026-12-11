@@ -1,6 +1,44 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a36ec6315a7a38c8c59f82d62cc8a122ea1ea04b`. The starting-file inventory and older verification entries below describe earlier syncs.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `79dcf9bfa96d4b9fe2f3dfdc3a6afc40e8ba38df`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 79dcf9bfa
+
+- Upstream moves the legacy herdr socket and the in-process subscription behind the runtime selector in `79dcf9bfa`. The status collector pins cover both paths and still record the fork's pane-move workspace ID. `apps/host/core/fork-status-collector.test.ts` covers the handoff.
+- Upstream splits the relay shell in `ef3ad290d` without changing the fork's relay routes or detached conversation watches.
+- Bun regenerated `bun.lock` from upstream after its dependency updates in `44affb232`, keeping the Notes editor dependencies in `apps/web/package.json`. Upstream's install stamp checks the merged lockfile and patches.
+- No fork feature was retired.
+
+## Upstream sync to 4a0958946
+
+- `apps/host/core/status.ts` uses upstream's collector split from `703a4e2c5` and still starts and stops inbox digests and mutes helper alerts. `apps/host/core/status-collector.ts` forwards the moved pane's workspace ID so push alerts use its new workspace and helper relationships. `apps/host/core/fork-status-collector.test.ts` checks the handoff.
+- The runtime type split from `992d19ea2` keeps the fork's protocol exports alongside the shared runtime types.
+- `apps/web/src/lib/ws.ts` keeps detached conversation watches after `c6372b071` by checking the capability on the connection state.
+- Bun regenerated the upstream lockfile with no change. No fork feature was retired.
+
+## Upstream sync to 3572635a7
+
+- `apps/web/site/demo/transport.ts` uses upstream's chat turn hold from `1593633c2` and keeps the fork's demo routes, hidden fixtures and shared response helpers.
+- `apps/web/src/lib/i18n.test.ts` checks the extracted terminal modules and uses upstream's workspace paths for protocol labels.
+- `apps/web/src/lib/useTerminalMount.ts` and `apps/web/src/lib/useTerminalMount.hook.test.ts` follow upstream's mount split from `39fb198e5`. `apps/web/src/lib/terminalMouseSelection.ts` reads the fork's `readsDragsRef` for OpenCode and zoe, without changing Codex's setting. The shared fixture supplies the ref, and `apps/web/src/lib/fork-terminal-drags.test.ts` covers both programs.
+- The unused fork copy of the chat failure row is gone. The chat and terminal fallback both use upstream's `ChatFallback.tsx` from `a5feebd31`.
+- Upstream did not change the lockfile.
+
+## Upstream sync to d75515e73
+
+- `apps/host/core/status.ts` uses upstream's raw snapshot reader and keeps the fork's helper alert muting, inbox digests and pane-move workspace ID.
+- `apps/web/package.json` adds upstream's account workspace without dropping the Notes editor dependencies. Bun regenerated the upstream lockfile.
+- `scripts/conventions.test.ts` uses upstream's convention self-tests and checks fork HTTP demo routes alongside upstream's routes. The WebSocket scan still reads only the upstream demo transport.
+- The inbox widget registers with the status hub's runtime lifetime, dropping retired local rows and reads without clearing remote rows or widget placements.
+- Pixel Office, pull request details and Computer load on demand to stay within upstream's startup JavaScript budget. The Agents sidebar imports the fork's `OfficeSlot.tsx` rather than the office itself.
+- No fork feature was retired. The host mailbox still reports the disabled-service error before attempting a fetch.
+
+## Upstream sync to a1b64fb69
+
+- `e79185fd7` and `a886485c1` moved the web and native apps. Fork web modules, site fixtures and regression imports now live under or point to `apps/web/`. The Android assistant, inbox widget and call drawables move with the app to `apps/mobile/android/`. Notes editor dependencies belong to the web workspace; Bun regenerated the upstream lockfile.
+- The extracted `apps/web/src/AppHeader.tsx`, `AppPaneSlots.tsx`, `AppDialogs.tsx` and `lib/useAppActions.ts` retain the fork's Computer view, Places, hidden pane handling, office avatars, assistant selection and wait for newly listed terminals. The relocated chat and composer retain the fork's reply fade, footer anchoring and Pi voice entry while using upstream's touch scrolling and composer controls.
+- Upstream's caught-up collector start from `13dbe4212` keeps the fork's pane-move parsing, alert filter and widget digests. The route dispatcher injected by `a1b64fb69` still forwards fork routes and Pi voice; an ordinary relay socket can go away while a voice socket keeps its own state. The machine setup and update modules preserve runtime labels, hc twin suppression and fork bundle revision handling.
+- The demo retains fork pane and PR fixtures. Settings extraction still joins fork defaults, sanitization and storage to the upstream model. Server CI reach still covers the fork modules imported by server tests. No fork feature was deliberately retired in this sync.
 
 ## Upstream sync to a36ec6315
 
