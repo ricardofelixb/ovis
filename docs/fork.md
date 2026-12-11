@@ -1,6 +1,13 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `d75515e738f45d9aa085cc505ab217709d377014`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `3572635a7b8b50ed8fca2573361dabc788257c74`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 3572635a7
+
+- `apps/web/site/demo/transport.ts` uses upstream's chat turn hold from `1593633c2` and keeps the fork's demo routes, hidden fixtures and shared response helpers.
+- `apps/web/src/lib/i18n.test.ts` checks the extracted terminal modules and keeps the corrected workspace paths for protocol labels.
+- `apps/web/src/lib/useTerminalMount.ts` and `apps/web/src/lib/useTerminalMount.hook.test.ts` follow upstream's mount split from `39fb198e5`. `apps/web/src/lib/terminalMouseSelection.ts` reads the fork's `readsDragsRef` for OpenCode and zoe, without changing Codex's setting. The shared fixture supplies the ref, and `apps/web/src/lib/fork-terminal-drags.test.ts` covers both programs.
+- No fork feature was replaced, and upstream did not change the lockfile.
 
 ## Upstream sync to d75515e73
 

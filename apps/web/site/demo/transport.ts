@@ -25,6 +25,7 @@ import { error, json, noContent, noStore, readOnly } from "./responses.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
 import { agentSkillRows, CHATS, DEMO_AGENT_CATALOG, DEMO_AGENT_CATALOG_EMPTY, DEMO_AGENT_CATALOG_NONE, DEMO_IMPORTED_THEME, DEMO_PUSH, PROMPT, resumedSession, SESSION_HISTORY_AGENTS, sessionHistoryRows, SIDE_QUESTION_ANSWER, SPECS, type DemoSpec } from "./fixtures.ts";
 import { DemoHistory } from "./history.ts";
+import { scheduleChatTurnEnd } from "./chatTurnHold.ts";
 import { screenAgent, screenCommand, screenFrame } from "./agentScreens.ts";
 import machinesFixture from "./fixtures/machines.json";
 import agentsFixture from "./fixtures/agents.json";
@@ -896,7 +897,7 @@ function submitToChat(paneId: string, text: string): void {
       }, startDelay + index * stepMs);
     });
   }
-  setTimeout(() => {
+  scheduleChatTurnEnd(() => {
     if (streamsViaDelta) conversationDelta(paneId, { reset: true, final: true });
     const parts: ConversationTurn["parts"] = thoughtText !== null
       ? [{ kind: "thinking", text: thoughtText }, { kind: "text", phase: "final_answer", text: answerText }]
