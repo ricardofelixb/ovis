@@ -136,10 +136,9 @@ export function AppPaneSlots({
   paneDrop, dividers, resizeDivider, gridPreview, actions, tabsInHeader, tabSheet, closeTabSheet, classicStripInHeader, paneHeadInMore, paneSplit
 }: AppPaneSlotsProps) {
   const t = useT();
-  return (<>
-    {computerView}
-    {placePane}
+  return (
     <div ref={paneAreaRef} className={`pane-split${paneSplit ? " is-split" : ""}`} onDragEnterCapture={paneDragOver} onDragOverCapture={paneDragOver} onDragLeave={paneDragLeave} onDropCapture={paneDrop}>
+      {computerView}
       {shownSlots.map((slot) => {
         const active = !splitOn || split!.active === slot;
         const other = active ? undefined : others.get(slot);
@@ -282,8 +281,9 @@ export function AppPaneSlots({
           </PaneFollowContext.Provider></SlotSessions></AppLayoutContext.Provider></MachineContext.Provider>
         );
       })}
+      {placePane}
       {dividers.length > 0 && <SplitDividers dividers={dividers} areaRef={paneAreaRef} onResize={resizeDivider} />}
       <SplitDropPreview visible={splitDragOn && (paneDragging || (tabDrag !== null && !tabDrag.workspaceTarget))} grid={gridPreview} />
     </div>
-  </>);
+  );
 }
