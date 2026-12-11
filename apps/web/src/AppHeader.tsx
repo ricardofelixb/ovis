@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { ChevronDown, Ellipsis, Eye, FolderOpen, Menu, MessageCircle, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
+import { ChevronDown, Ellipsis, Eye, FolderOpen, Menu, PanelLeft, Plus, Search, Target, X } from "lucide-react";
 import { AgentAvatar } from "./fork/office/AgentAvatar.tsx";
 import { ForkOfficeHeaderSlot } from "./fork/office/headerSlot.tsx";
 import { knownStatus } from "./lib/status.ts";
@@ -10,7 +10,7 @@ import { RowMenu, type RowMenuItem } from "./components/RowMenu.tsx";
 import { useAnnouncedText } from "./lib/useAnnouncedText.ts";
 import { useT } from "./lib/i18n.ts";
 import { connectionWord, type HeaderConnection } from "./lib/headerConnection.ts";
-import { LensToggle } from "./components/LensToggle.tsx";
+import { HeaderLens } from "./fork/HeaderLens.tsx";
 import logoDark from "./assets/brand/logo-dark.png";
 import logoLight from "./assets/brand/logo-light.png";
 import { PanePressContext } from "./lib/paneSubmitContext.ts";
@@ -227,6 +227,8 @@ export function AppHeader({
       <button
         type="button"
         className="icon-button header-more-button"
+        data-view={selectedPane && screenMachineName === null ? terminalPeek !== null ? "terminal" : view : undefined}
+        data-terminal-soon={selectedPane && !terminalAttach || undefined}
         aria-label={moreLabel}
         title={moreLabel}
         aria-haspopup={isSheetWidth ? "dialog" : "menu"}
@@ -240,7 +242,7 @@ export function AppHeader({
   );
   return (
     <>
-      <header data-view={selectedPane && screenMachineName === null ? terminalPeek !== null ? "terminal" : view : undefined} className={`app-header is-zoned${chatShown && screenMachineName === null ? " is-chat" : ""}${stripInHeader && !phoneTabRow ? " has-tab-row" : ""}${phoneTabRow && stripInHeader ? " has-phone-tabs" : ""}`}>
+      <header className={`app-header is-zoned${chatShown && screenMachineName === null ? " is-chat" : ""}${stripInHeader && !phoneTabRow ? " has-tab-row" : ""}${phoneTabRow && stripInHeader ? " has-phone-tabs" : ""}`}>
         <div className="header-side">
           {wideScreen && !sidebarCollapsed && (fullOffice ? <ForkOfficeHeaderSlot /> : <SidebarBrand dark={resolvedTheme === "dark"} />)}
           <button
@@ -349,26 +351,10 @@ export function AppHeader({
           <><Brand /><span className="machine-context-name">{machineTitle(selectedMachine, selectedMachineId)}</span></>
         )}
         <div className="header-trailing">
-        {selectedPane && screenMachineName === null && isSheetWidth && (
-          <LensToggle view={view} peek={terminalPeek !== null} terminalAttach={terminalAttach}
-            title={(label) => shortcutTitle(label, "toggle-view")} onToggle={() => actions.toggleView("header")} />
-        )}
-        {selectedPane && screenMachineName === null && !isSheetWidth && (
-          <div className="view-switch" data-view={view} role="group" aria-label={`${t("Chat")} / ${t("Terminal")}`}>
-            <button type="button" className="lens-option is-chat" aria-pressed={view === "chat"} aria-label={t("Chat")} title={shortcutTitle(t("Chat transcript"), "toggle-view")}
-              onClick={() => { setView("chat", "header"); setDrawerOpen(false); }}>
-              <MessageCircle aria-hidden="true" />
-              <span className="lens-label">{t("Chat")}</span>
-            </button>
-            <button type="button" className="lens-option is-terminal" aria-pressed={view === "terminal"} aria-label={terminalAttach ? t("Terminal") : `${t("Terminal")} · ${t("soon")}`}
-              title={!terminalAttach ? t("Live terminal: coming to Windows PCs once herdr can attach there") : shortcutTitle(t("Live terminal"), "toggle-view")}
-              onClick={() => { setView("terminal", "header"); setDrawerOpen(false); }}>
-              <SquareTerminal aria-hidden="true" />
-              <span className="lens-label">{t("Terminal")}</span>
-              {!terminalAttach && <span className="pill pill-soon">{t("soon")}</span>}
-            </button>
-            <span className="lens-thumb" aria-hidden="true" />
-          </div>
+        {selectedPane && screenMachineName === null && (
+          <HeaderLens view={view} peek={terminalPeek !== null} terminalAttach={terminalAttach} sheet={isSheetWidth}
+            title={(label) => shortcutTitle(label, "toggle-view")} onToggle={() => actions.toggleView("header")}
+            onView={(next) => { setView(next, "header"); setDrawerOpen(false); }} />
         )}
         {selectedPane && screenMachineName === null && wideScreen && (
           <button type="button" className="header-text-button header-files-button is-icon" aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>
