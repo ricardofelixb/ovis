@@ -1,6 +1,13 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a1b64fb69342ca949f2afea882a4f9483e6be0d9`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `d75515e738f45d9aa085cc505ab217709d377014`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to d75515e73
+
+- `apps/host/core/status.ts` uses upstream's raw snapshot reader and keeps the fork's helper alert muting, inbox digests and pane-move workspace ID.
+- `apps/web/package.json` adds upstream's account workspace without dropping the Notes editor dependencies. Bun regenerated the upstream lockfile.
+- `scripts/conventions.test.ts` uses upstream's convention self-tests and checks fork HTTP demo routes alongside upstream's routes. The WebSocket scan still reads only the upstream demo transport.
+- No fork feature was retired. The host mailbox still reports the disabled-service error before attempting a fetch.
 
 ## Upstream sync to a1b64fb69
 

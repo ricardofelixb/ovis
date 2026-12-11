@@ -48,12 +48,12 @@
       "name": "@ovis/cli",
       "version": "0.0.0",
       "dependencies": {
+        "@ovis/account": "workspace:*",
         "@ovis/hc": "workspace:*",
         "@ovis/host": "workspace:*",
         "@ovis/mux": "workspace:*",
         "@ovis/protocol": "workspace:*",
         "@ovis/tui": "workspace:*",
-        "@ovis/web": "workspace:*",
       },
     },
     "apps/desktop": {
@@ -129,6 +129,7 @@
       "name": "@ovis/web",
       "version": "0.0.0",
       "dependencies": {
+        "@ovis/account": "workspace:*",
         "@ovis/crypto": "workspace:*",
         "@ovis/fap-link": "workspace:*",
         "@ovis/ghostty-wasm": "workspace:*",
@@ -140,6 +141,16 @@
         "@tiptap/pm": "3.34.0",
         "@tiptap/react": "3.34.0",
         "@tiptap/starter-kit": "3.34.0",
+      },
+    },
+    "packages/account": {
+      "name": "@ovis/account",
+      "version": "0.0.0",
+      "dependencies": {
+        "@noble/hashes": "2.4.0",
+        "@ovis/crypto": "workspace:*",
+        "@ovis/mux": "workspace:*",
+        "@ovis/protocol": "workspace:*",
       },
     },
     "packages/crypto": {
@@ -308,6 +319,8 @@
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
 
     "@noble/post-quantum": ["@noble/post-quantum@0.7.1", "", { "dependencies": { "@noble/ciphers": "2.4.0", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0" } }, "sha512-+P9981IiAnVh+rmcubozzVwrEy3XsN/tMhTnvsjV9VDaYpOnNCqWqKo2FLWxbu92YHfjGIlE5XnW175UK+ln+Q=="],
+
+    "@ovis/account": ["@ovis/account@workspace:packages/account"],
 
     "@ovis/cli": ["@ovis/cli@workspace:apps/cli"],
 
