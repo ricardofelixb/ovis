@@ -43,7 +43,8 @@ export const line = (value: unknown) => `${JSON.stringify(value)}\n`;
 
 /** Each importing suite owns its files and its cleanup, including data used while declaring tests. */
 export function useStatusFixtures() {
-  const root = mkdtempSync(join(tmpdir(), "herdr-status-hub-"));
+  // Leave room in the Unix socket path for the approval hub used by the pane-vacated tests.
+  const root = mkdtempSync(join(tmpdir(), "ov-st-"));
   const at = Date.now() - 10_000;
   const store = join(root, "opencode.db");
   const transcript = join(root, `${CLAUDE}.jsonl`);
