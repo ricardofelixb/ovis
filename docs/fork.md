@@ -1,6 +1,13 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a36ec6315a7a38c8c59f82d62cc8a122ea1ea04b`. The starting-file inventory and older verification entries below describe earlier syncs.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a1b64fb69342ca949f2afea882a4f9483e6be0d9`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to a1b64fb69
+
+- `e79185fd7` and `a886485c1` moved the web and native apps. Fork web modules, site fixtures and regression imports now live under or point to `apps/web/`. The Android assistant, inbox widget and call drawables move with the app to `apps/mobile/android/`. Notes editor dependencies belong to the web workspace; Bun regenerated the upstream lockfile.
+- The extracted `apps/web/src/AppHeader.tsx`, `AppPaneSlots.tsx`, `AppDialogs.tsx` and `lib/useAppActions.ts` retain the fork's Computer view, Places, hidden pane handling, office avatars, assistant selection and wait for newly listed terminals. The relocated chat and composer retain the fork's reply fade, footer anchoring and Pi voice entry while using upstream's touch scrolling and composer controls.
+- Upstream's caught-up collector start from `13dbe4212` keeps the fork's pane-move parsing, alert filter and widget digests. The route dispatcher injected by `a1b64fb69` still forwards fork routes and Pi voice; an ordinary relay socket can go away while a voice socket keeps its own state. The machine setup and update modules preserve runtime labels, hc twin suppression and fork bundle revision handling.
+- The demo retains fork pane and PR fixtures. Settings extraction still joins fork defaults, sanitization and storage to the upstream model. Server CI reach still covers the fork modules imported by server tests. No fork feature was deliberately retired in this sync.
 
 ## Upstream sync to a36ec6315
 

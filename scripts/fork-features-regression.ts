@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { encodePiVoiceFrame, parsePhoneFrame, type PhoneToPiFrame } from "../packages/protocol/pi-voice.ts";
-import panes from "../site/demo/fixtures/panes.json";
+import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { withDemoBrowser } from "./demo-browser.ts";
 
 type RequestRecord = { path: string; body: Record<string, unknown> };

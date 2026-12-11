@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { migrateKeyBarItems } from "../../lib/keyBar.ts";
-import { DEFAULT_SETTINGS, loadSettings, PHONE_TABS_STORAGE_KEY, sanitizeSettings, saveSettings } from "../../lib/settings.ts";
+import { loadSettings, PHONE_TABS_STORAGE_KEY, saveSettings } from "../../lib/settings.ts";
+import { DEFAULT_SETTINGS } from "../../lib/settings-model.ts";
+import { sanitizeSettings } from "../../lib/settings-sanitize.ts";
 
 /** Defaults change only for new devices; existing fork installations keep their choices. */
 describe("fork settings compatibility", () => {
