@@ -11,10 +11,10 @@ import { createWorktree, listWorktrees, openWorktree } from "../../lib/api/works
 import { ExternalLink } from "../../lib/externalLink.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";
 import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
-import { ago, GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
+import { GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
 import { GithubCloneDialog } from "./GithubClone.tsx";
 import { GithubFiles, type FilesJump } from "./GithubFiles.tsx";
-import { useKeptScroll } from "./github.ts";
+import { ago, githubPageCache, useKeptScroll } from "./github.ts";
 import "./GithubPull.css";
 
 function stateOf(detail: Pick<GithubPullDetail, "state" | "draft">, t: Translate) {
@@ -24,10 +24,6 @@ function stateOf(detail: Pick<GithubPullDetail, "state" | "draft">, t: Translate
   return { icon: GitPullRequest, label: t("Open"), tone: "open" };
 }
 
-/** Pages read this visit: reopening one draws it at once while it is read again behind it. */
-const pageCache = new Map<string, GithubPullDetail>();
-/** A page already read elsewhere (a chat's link, GithubInbox.tsx openGithubLink) is drawn at once. */
-export function keepGithubPage(detail: GithubPullDetail): void { pageCache.set(detail.url, detail); }
 type Tab = "overview" | "conversation" | "checks" | "files";
 /** The tab each pull request was left on, so coming back to it opens where it was. */
 const tabs = new Map<string, Tab>();
@@ -101,7 +97,7 @@ type PullPageActions = { close(): void; openSibling(repository: string, number: 
 /** One pull request, drawn from GitHub's API in Ovis's own design: the wide pane's page, or the phone's screen. */
 export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pull: GithubPull; wide: boolean; watching: boolean; actions: PullPageActions; onOpened(opened: WorktreeOpened): void }) {
   const t = useT();
-  const [detail, setDetail] = useState<GithubPullDetail | null>(() => pageCache.get(pull.url) ?? null);
+  const [detail, setDetail] = useState<GithubPullDetail | null>(() => githubPageCache.get(pull.url) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTabState] = useState<Tab>(() => tabs.get(pull.url) ?? "overview");
@@ -121,8 +117,8 @@ export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pu
     let cancelled = false;
     const query = new URLSearchParams({ repo: pull.repository, number: String(pull.number), account: pull.account ?? "" });
     getJson<GithubPullDetail>(`/api/fork/github/pull?${query}`, { cache: "no-store" }).then(
-      (next) => { pageCache.set(pull.url, next); if (!cancelled) setDetail(next); },
-      (reason: unknown) => { if (!cancelled && !pageCache.has(pull.url)) setError(reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed"); },
+      (next) => { githubPageCache.set(pull.url, next); if (!cancelled) setDetail(next); },
+      (reason: unknown) => { if (!cancelled && !githubPageCache.has(pull.url)) setError(reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed"); },
     );
     return () => { cancelled = true; };
   }, [pull.repository, pull.number, pull.account, pull.url, reload]);

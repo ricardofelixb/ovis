@@ -42,7 +42,7 @@ import { ForkFoldCount, ForkHelpersFace } from "../fork/sidebar/HelpersFace.tsx"
 import { forkAgentsRoster } from "../fork/sidebar/treeRows.ts";
 import { ForkSpeaksMark } from "../fork/voice/speakReplies.tsx";
 import { fullHeightOffice } from "../fork/settings/settings.ts";
-import { ForkAgentsOffice } from "../fork/office/Office.tsx";
+import { ForkAgentsOffice } from "../fork/office/OfficeSlot.tsx";
 import { AgentFace } from "../fork/office/PetFace.tsx";
 import type { AppActions } from "../lib/actions.ts";
 import type { LayoutOffer } from "../lib/machineContext.tsx";

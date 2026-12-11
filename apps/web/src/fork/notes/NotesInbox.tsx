@@ -5,7 +5,7 @@ import { noteTitle, type Note, type NoteFile } from "../../../../../packages/pro
 import { ConfirmDialog } from "../../components/ConfirmDialog.tsx";
 import { ApiError } from "../../lib/api.ts";
 import { useT } from "../../lib/i18n.ts";
-import { ago } from "../github/GithubConversation.tsx";
+import { ago } from "../github/github.ts";
 import { useKeptScroll } from "../github/github.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { closePlace, onPlaceLeft } from "../navigation/place.ts";

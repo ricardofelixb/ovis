@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ReactNode, lazy, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ChevronRight, ChevronUp, CircleDot, CircleX, FolderGit2, ListFilter, RefreshCw, Search, X } from "lucide-react";
 
+import { LazySurface } from "../../components/LazySurface.tsx";
 import { RowMenu } from "../../components/RowMenu.tsx";
 
 import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../../../packages/protocol/github.ts";
@@ -10,13 +11,17 @@ import { openExternal } from "../../lib/externalLink.ts";
 import { useT } from "../../lib/i18n.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { githubGroups, githubSearched, githubStacks, loadGithubRepo, saveGithubRepo, useKeptScroll } from "./github.ts";
-import { ago } from "./GithubConversation.tsx";
-import { GithubPullPage, keepGithubPage } from "./GithubPull.tsx";
+import { ago, githubGroups, githubPageCache, githubSearched, githubStacks, loadGithubRepo, saveGithubRepo, useKeptScroll } from "./github.ts";
 import { setPullLinkOpener } from "./pullLinks.ts";
 import { pullRequestWords } from "./pullRequestWords.ts";
 import { closePlace, onPlaceLeft, setPlace, usePlace } from "../navigation/place.ts";
 import "./GithubInbox.css";
+
+const PullPage = lazy(() => import("./GithubPull.tsx").then(({ GithubPullPage }) => ({ default: GithubPullPage })));
+
+function GithubPullPage(props: ComponentProps<typeof PullPage>) {
+  return <LazySurface mode="page" onClose={props.actions.close}><PullPage {...props} /></LazySurface>;
+}
 
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
@@ -48,7 +53,7 @@ async function linkedPull(repository: string, number: number, url: string): Prom
   for (const account of listing.accounts) {
     try {
       const detail = await getJson<GithubPullDetail>(`/api/fork/github/pull?${new URLSearchParams({ repo: repository, number: String(number), account })}`, { cache: "no-store" });
-      keepGithubPage(detail);
+      githubPageCache.set(detail.url, detail);
       const checks = detail.checks.failing > 0 ? "failing" : detail.checks.pending > 0 ? "pending" : detail.checks.passing > 0 ? "passing" : "none";
       return { ...row, url: detail.url, title: detail.title, branch: detail.head, author: detail.author, draft: detail.draft, fork: detail.fork,
         updated_at: detail.updated_at, checks, review: detail.review, account };
