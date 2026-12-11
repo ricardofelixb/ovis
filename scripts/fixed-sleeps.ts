@@ -120,7 +120,10 @@ type Wait = { line: number; end: number | null; column: number };
 
 /** The waits in `text` that pass a set time: `fixed` ones, and `marked` ones a `// fixed wait:` excuses. */
 function setWaits(text: string): { fixed: Wait[]; marked: Wait[] } {
+  // Every counted call or alias needs one of these spellings before comments and strings are masked.
+  if (!/Bun\.sleep|waitForTimeout|setTimeout/.test(text)) return { fixed: [], marked: [] };
   const code = stripComments(text, { strings: true });
+  const codeLines = code.split("\n");
   const lines = text.split("\n");
   const fixed: Wait[] = [];
   const marked: Wait[] = [];
@@ -132,7 +135,7 @@ function setWaits(text: string): { fixed: Wait[]; marked: Wait[] } {
     .sort((a, b) => a.index - b.index);
   for (const match of waits) {
     const line = lineOf(code, match.index);
-    const codeLine = code.split("\n")[line - 1]!;
+    const codeLine = codeLines[line - 1]!;
     if (/\bPromise\.race\s*\(/.test(codeLine)) continue;
     const before = codeLine.slice(0, match.index - (code.lastIndexOf("\n", match.index) + 1));
     if (/^\s*(?:while|for)\s*\(/.test(before) && BOUND.test(before)) continue;
