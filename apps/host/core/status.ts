@@ -49,7 +49,7 @@ import type { PendingInputs } from "../panes/pending-input.ts";
 import type { PreferenceStore } from "../services/preferences.ts";
 import { currentPrompt, forgetPromptAsking, type OmpLookups, onChatSubmitted, onPromptAnswering, promptWaitEnded, waitingCard } from "../panes/prompt.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
-import { createPushService, defaultStateDir } from "../services/notify/push.ts";
+import { createPushService, defaultStateDir, type PushService } from "../services/notify/push.ts";
 import { SessionPlans } from "../panes/session-plan.ts";
 import { readStatuslineContext } from "../agents/claude/statusline.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
@@ -97,7 +97,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   const canDeliver = (id: string | null | undefined): boolean => id === null || (id === undefined ? !devices.gated : devices.has(id));
   const alertWebhook = createAlertWebhook({ stateDir: options.stateDir ?? defaultStateDir(), canDeliver });
   // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
-  const push = lifetime.register(watchInbox(createPushService({
+  const push: PushService = lifetime.register(watchInbox(createPushService({
     stateDir: options.stateDir ?? defaultStateDir(),
     webhook: alertWebhook,
     serverId: options.serverId,
