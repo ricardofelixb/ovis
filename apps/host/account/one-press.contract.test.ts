@@ -851,7 +851,9 @@ test("a device-list outage does not suspend the local pairing of a linked phone"
   f.account.opensAll = false;
   clock.advance(60 * 60_000);
   expect(f.devices.isAccountApprover(paired.id)).toBe(true);
-  expect((await ask(open, "/api/health")).status).toBe(200);
+  const health = await ask(open, "/api/health");
+  expect(health.status).toBe(200);
+  expect(health.body.auth).toMatchObject({ authenticated: true, via: "relay", role: "drive" });
   const again = await relayConnection(f);
   expect(await again.auth({ id: paired.id, keys: key.keys, publicKey: key.spki })).toMatchObject({ role: "drive" });
   f.account.opensAll = true;
