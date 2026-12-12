@@ -31,7 +31,7 @@ const EXTENSIONS = [StarterKit.configure({ link: { openOnClick: false } }), Task
  * the file staying the Markdown it was. Loaded with the note only (NotesInbox.tsx), so the app's own bundle
  * carries none of it. `onText` gets a reader of the Markdown, so a save reads it once, when it is made.
  */
-export default function NoteEditor({ text, editable, label, onText }: { text: string; editable: boolean; label: string; onText(read: () => string): void }) {
+export default function NoteEditor({ text, editable, label, onText }: { text: string; editable: boolean; label: string; onText(this: void, read: () => string): void }) {
   const changed = useRef(onText);
   changed.current = onText;
   // the same options object on every render: TipTap compares them by identity and re-applies changed ones, which

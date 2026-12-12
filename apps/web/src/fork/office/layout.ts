@@ -41,7 +41,7 @@ export interface DeskPlan {
   across: number;
   at(k: number): [number, number];
   /** spot k's row of desks, half rows too */
-  row(k: number): number;
+  row(this: void, k: number): number;
   /** how many spots `rows` rows of floor hold, a half row too */
   spots(rows: number): number;
 }
@@ -161,10 +161,10 @@ export function since(ms: number): string {
 }
 
 /** `helper`: a sub-agent, which the board names when it needs you but never when it finishes (its lead's news is enough) */
-export interface BoardAgent { name: string; status: "blocked" | "done" | string; changedAt?: number; helper?: boolean }
+export interface BoardAgent { name: string; status: string; changedAt?: number | undefined; helper?: boolean }
 
 /** what the board rests on: the workspace the office shows and, when known, how many of its pull requests merged today */
-export interface BoardRest { place: string; merged?: number }
+export interface BoardRest { place: string; merged?: number | undefined }
 
 /**
  * main.js's wallBoard() panels, from what Ovis knows: who needs you, red; else the news, the last three agents that

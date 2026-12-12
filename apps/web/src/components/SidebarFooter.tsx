@@ -13,10 +13,10 @@ export function SidebarFooter({ start, afterSettings, watching = false, onSettin
   start?: ReactNode;
   /** drawn beside the gear (upstream's Inbox entry) */
   afterSettings?: ReactNode;
-  watching?: boolean;
-  onSettings(): void;
+  watching?: boolean | undefined;
+  onSettings(this: void): void;
   /** a sign-in tab the usage popover opened; a watching device has none */
-  onUsageLogin(paneId: string): void;
+  onUsageLogin(this: void, paneId: string): void;
 }) {
   const t = useT();
   return <footer className="sidebar-footer">

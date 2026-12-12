@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { familyNesting, familyRows, forkFamiliesFolded } from "./familyRows.ts";
 
-const row = (id: string, parent?: string, machine = "local") => ({ machine: { id: machine }, entry: { pane: { pane_id: id, parent_pane_id: parent } } });
+const row = (id: string, parent?: string, machine = "local") => ({ machine: { id: machine }, entry: { pane: { pane_id: id, ...(parent === undefined ? {} : { parent_pane_id: parent }) } } });
 const ids = (rows: readonly ReturnType<typeof row>[]) => rows.map((row) => `${row.machine.id}:${row.entry.pane.pane_id}`);
 
 test("helpers follow their conductor like the sidebar, moving the family to its first member", () => {

@@ -5,7 +5,7 @@ import type { HerdrMachineProfile } from "../services/machines/herdr-profiles.ts
 import type { OrderSequence } from "../platform/order-sequence.ts";
 import type { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import type { Telemetry } from "../services/telemetry.ts";
-import type { AlertTiming } from "../services/notify/push.ts";
+import type { AlertTiming } from "../services/notify/push-payload.ts";
 import type { PaneContext } from "../../../packages/protocol/protocol.ts";
 
 export interface StatusHubOptions {

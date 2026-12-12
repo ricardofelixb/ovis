@@ -7,7 +7,7 @@ import { HerdrError, herdrRpc, paneGet, paneProcessInfo, paneRead, paneSendKeys,
 import { wireAt } from "../herdr/wire.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { claudeInputDraft, viewportShowsLive } from "../agents/claude/claude-input.ts";
-import { type AdapterOptions, DRAFT_HOLD_MS, paintedScreen, type SeenObserver, sessionLabeler, startCoreWire } from "./core-wire.ts";
+import { type AdapterOptions, type SeenObserver, sessionLabeler, startCoreWire } from "./core-wire.ts";
 import { SeenMarker } from "../../../packages/hc/seen-label.ts";
 import { AUTOMATIC_INPUT_FEATURE, encodeFrame, FRAME_AUTOMATIC_INPUT, FRAME_CLOSE, FRAME_DATA, HcConnection, HcError, type HcTransport, makeFrameReader } from "../../../packages/hc/connection.ts";
 import { MachineScopedConnection } from "./machine-scope.ts";
@@ -20,6 +20,9 @@ import { type HcTerminal, LAYOUT_DOC } from "../../../packages/hc/snapshot.ts";
 import { hermesLauncherArgv } from "../fixtures/hermes-installed-launcher.ts";
 import { opencodeRootSessions, opencodeSessionsTitled } from "../agents/opencode/opencode.ts";
 import { OPENCODE_LAST_SEEN_SOURCE } from "../../../packages/protocol/opencode-session.ts";
+import { DRAFT_HOLD_MS, paintedScreen } from "./core-wire-parts.ts";
+import { inputLedger, ovisWriter } from "../terminal/input-ledger.ts";
+import { testGitEnv } from "../../../scripts/test-git.ts";
 
 type Handler = (params: Record<string, unknown>) => unknown;
 
@@ -29,7 +32,7 @@ class FakeCore implements HcTransport {
   readonly typed: { channel: number; text: string }[] = [];
   readonly automatic: { channel: number; text: string }[] = [];
   readonly closed: number[] = [];
-  readonly calls: { id?: number; method: string; params: Record<string, unknown> }[] = [];
+  readonly calls: { id?: number | undefined; method: string; params: Record<string, unknown> }[] = [];
   replyTail: Uint8Array = new Uint8Array(0);
   killed = false;
   private controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -921,7 +924,11 @@ it("asks for a fresh snapshot when a report's kind, message or progress changes,
       const bound = (await sessionSnapshot(socket)).panes[0]!.agent_session;
       return bound ? `${bound.value} ${bound.source}` : null;
     };
-    const show = (state: HcTerminal) => { t1.title = state.title; t1.status = state.status; t1.records = state.records ?? {}; };
+    const show = (state: HcTerminal) => {
+      if (state.title === undefined) delete t1.title; else t1.title = state.title;
+      if (state.status === undefined) delete t1.status; else t1.status = state.status;
+      t1.records = state.records ?? {};
+    };
     const busy = { app: "opencode", state: "working" };
     // nothing proves an untitled session is the one on screen (a record names the family shown; at rest there is none):
     // it is only the session last seen there, through work, rest, a permission ask and its answer. Chat reads the home
@@ -1207,7 +1214,7 @@ describe("herdr-core adapter, new and closed terminals", () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "ovis-hc-worktree-")));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const repo = join(dir, "app");
-    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=ovis test", "-c", "user.email=test@example.invalid", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=ovis test", "-c", "user.email=test@example.invalid", ...args], { cwd: dir, env: testGitEnv(), stdout: "pipe", stderr: "pipe" });
     expect(git("init", "-q", "-b", "main", repo).exitCode).toBe(0);
     writeFileSync(join(repo, "README.md"), "worktree fixture\n");
     expect(git("-C", repo, "add", "README.md").exitCode).toBe(0);
@@ -3147,5 +3154,72 @@ describe("a pane's screen read", () => {
     await detection("t1", socket);
     await detection("t1", socket);
     expect(cores[0]!.calls.filter((call) => call.method === "terminal.list").length - before).toBe(2);
+  });
+});
+
+describe("herdr-core adapter, the input ledger's hand-over", () => {
+  /** The stamp of output hc reads now, for a viewer whose previous frame reached `after`. */
+  const readNow = (after: number) => inputLedger.stamp("t1", after, inputLedger.mark("t1"), "viewer");
+  const kind = (stamp: { unknown?: true }) => stamp.unknown ? "unknown" : "foreign";
+
+  it("records a typed write where hc's channel takes it, never while the attach it waits for is still opening", async () => {
+    const asked = Promise.withResolvers<void>();
+    const opened = Promise.withResolvers<void>();
+    const { socket, cores } = await setup([terminal("t1")], {
+      "terminal.attach": () => { asked.resolve(); return opened.promise.then(() => ({ channel: cores.at(-1)!.channel(), terminal: terminal("t1") })); },
+    });
+    const start = inputLedger.mark("t1");
+    const sending = paneSendText("t1", "x", socket, undefined, undefined, undefined, inputLedger.handOff("t1", ovisWriter("http")));
+    await asked.promise;
+    // output read while hc opens the attach came before the write: no one else's write is in its range
+    const during = readNow(start);
+    expect(kind(during)).toBe("unknown");
+    opened.resolve();
+    await sending;
+    expect(cores[0]!.typed.map((write) => write.text)).toEqual(["x"]);
+    expect(kind(readNow(during.through))).toBe("foreign");
+  });
+
+  it("records a prompt where hc takes it and again once hc answers, as hc may type it any time between", async () => {
+    const arrived = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<{ turn: number }>();
+    const { socket } = await setup([terminal("t1", { status: { app: "claude", state: "idle" } })], {
+      "terminal.send": () => { arrived.resolve(); return answer.promise; },
+    });
+    const start = inputLedger.mark("t1");
+    const prompt = agentPrompt("t1", "hello", socket, undefined, inputLedger.handOff("t1", ovisWriter("composer", "viewer")));
+    await arrived.promise;
+    const first = readNow(start);
+    // while hc holds it nothing new is recorded: a later read can't tell
+    const second = readNow(first.through);
+    expect([kind(first), kind(second)]).toEqual(["foreign", "unknown"]);
+    answer.resolve({ turn: 1 });
+    await prompt;
+    const after = readNow(second.through);
+    expect([kind(after), kind(readNow(after.through))]).toEqual(["foreign", "unknown"]);
+  });
+
+  it("records named keys where hc's terminal.keys takes them", async () => {
+    const arrived = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<{ turn: number }>();
+    const { socket } = await setup([terminal("t1")], { "terminal.keys": () => { arrived.resolve(); return answer.promise; } });
+    const start = inputLedger.mark("t1");
+    const pressing = paneSendKeys("t1", ["Escape"], socket, undefined, undefined, undefined, inputLedger.handOff("t1", ovisWriter("card")));
+    await arrived.promise;
+    const first = readNow(start);
+    expect([kind(first), kind(readNow(first.through))]).toEqual(["foreign", "unknown"]);
+    answer.resolve({ turn: 0 });
+    await pressing;
+  });
+
+  it("records the agent launch line typed into the pane's shell", async () => {
+    const shell = { pid: 10, name: "bash" };
+    const record = terminal("t1", { pid: 10, argv: ["/bin/bash"], foreground: shell });
+    const { socket, cores } = await setup([record], {
+      "terminal.get": () => ({ ...record, foreground: cores[0]!.typed.length > 0 ? { pid: 11, name: "claude" } : shell }),
+    }, undefined, undefined, { platform: "linux", processTable: () => { throw new Error("no process table off Windows"); } });
+    const start = inputLedger.mark("t1");
+    await agentStart({ name: "claude-1", kind: "claude", paneId: "t1" }, socket, inputLedger.handOff("t1", ovisWriter("agent")));
+    expect(kind(readNow(start))).toBe("foreign");
   });
 });

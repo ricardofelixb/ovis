@@ -132,7 +132,7 @@ export async function dismissPaneNotifications(paneId: string, machineId: string
  * `new Notification()`, and the worker's notificationclick (apps/web/public/sw.js) selects the
  * pane. The constructor is the fallback for a page without a worker.
  */
-async function show(paneId: string | null, title: string, notice: { body: string; kind?: AlertKind }, onClick?: () => void, machineId = "local", workspaceId?: string): Promise<void> {
+async function show(paneId: string | null, title: string, notice: { body: string; kind?: AlertKind | undefined }, onClick?: () => void, machineId = "local", workspaceId?: string): Promise<void> {
   if (await forkAlert(paneId, title, notice.body, machineId, workspaceId)) return;
   if (typeof globalThis.Notification === "undefined") return;
   if (globalThis.Notification.permission !== "granted") return;

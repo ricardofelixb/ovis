@@ -27,8 +27,8 @@ export function demoNotes(method: string, url: URL, body: Record<string, unknown
   if (file === undefined) return fail("not_found", "This note is gone", 404);
   if (method === "GET") return Response.json(file);
   if (method === "DELETE") { files.delete(path); return Response.json({ ok: true }); }
-  if (method === "PUT") { const next = { ...file, text: String(body?.text ?? ""), updated_at: new Date().toISOString() }; files.set(path, next); return Response.json(next); }
-  const name = `${String(body?.title ?? "").trim()}.md`;
+  if (method === "PUT") { const next = { ...file, text: (typeof body?.text === "string" ? body.text : ""), updated_at: new Date().toISOString() }; files.set(path, next); return Response.json(next); }
+  const name = `${(typeof body?.title === "string" ? body.title : "").trim()}.md`;
   const next = [path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "", name].filter(Boolean).join("/");
   if (next !== path && files.has(next)) return fail("name_taken", "Another note has that name", 409);
   files.delete(path);

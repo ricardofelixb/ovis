@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { MachineManager } from "../services/machines/machines.ts";
 import type { CompletionTracker } from "../panes/completion.ts";
 import type { HcMachine } from "../herdr-core/machine-bridge.ts";
-import type { PushService } from "../services/notify/push.ts";
+import type { PushService } from "../services/notify/push-payload.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });

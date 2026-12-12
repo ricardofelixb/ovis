@@ -478,7 +478,7 @@ export async function handleGithubFiles(request: Request, readOnly: boolean): Pr
     const head = new URL(request.url).searchParams.get("head") ?? "";
     if (!/^[a-f0-9]{40,64}$/i.test(head)) return jsonResponse({ error: { code: "bad_request", message: "Name the head commit" } }, 400);
     const base = new URL(request.url).searchParams.get("base") ?? "";
-    if (!base || base.length > 1024 || /[\x00-\x20\x7f]/.test(base)) return jsonResponse({ error: { code: "bad_request", message: "Name the base branch" } }, 400);
+    if (!base || base.length > 1024 || Array.from(base).some((letter) => letter.charCodeAt(0) <= 32 || letter.charCodeAt(0) === 127)) return jsonResponse({ error: { code: "bad_request", message: "Name the base branch" } }, 400);
     return jsonResponse({ files: await readFiles(asked.repository, asked.number, asked.account, head, base) });
   } catch (error) {
     return conflictResponse(error instanceof PullRequestError ? error.code : "gh_failed", error instanceof PullRequestError ? error.message : "Could not read this pull request's files");
@@ -506,7 +506,7 @@ export function githubActionArgs(repository: string, number: number, asked: unkn
   if (action?.action === "merge") {
     // the head the page showed: GitHub refuses the merge when commits came after it. The asynchronous endpoint, the
     // only one that merges a stacked pull request (with the open ones below it), answers with a request to follow.
-    if (!["squash", "merge", "rebase"].includes(action.method as string) || typeof action.sha !== "string" || !/^[0-9a-f]{40}$/.test(action.sha)) return null;
+    if (typeof action.method !== "string" || !["squash", "merge", "rebase"].includes(action.method) || typeof action.sha !== "string" || !/^[0-9a-f]{40}$/.test(action.sha)) return null;
     return ["api", "--hostname", "github.com", "-X", "PUT", `repos/${repository}/pulls/${number}/merge-async`, "-f", `merge_method=${action.method}`, "-f", `sha=${action.sha}`, "-f", "merge_action=default"];
   }
   return null;

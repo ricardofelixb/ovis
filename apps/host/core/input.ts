@@ -4,7 +4,8 @@ import { paneAgentOf } from "../panes/pane-agent.ts";
 import type { TerminalSighting } from "./terminals.ts";
 import type { ClientMessage } from "../../../packages/protocol/protocol.ts";
 import { isMouseReport, isTerminalReply, typingGuards } from "../terminal/input-guard.ts";
-import { HerdrError, paneRead, paneSendKeys, paneSendText } from "../herdr/client.ts";
+import { HerdrError, paneRead } from "../herdr/client.ts";
+import { inputLedger, ovisWriter, sendKeys, sendText, typingOf } from "../terminal/input-ledger.ts";
 import { secretPrompt, validSecret } from "../../../packages/protocol/secret-prompt.ts";
 import { insertTextProblem } from "../../../packages/protocol/terminal-insert.ts";
 import { mirrorInput, needsMirrorPaste } from "../terminal/mirror-input.ts";
@@ -17,6 +18,7 @@ const REPLY_RE = /^\x1b(?:\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\][^\x07\x1b]*(?
 const INSERT_DEADLINE_MS = 45_000;
 
 type Frame<T extends ClientMessage["type"]> = Extract<ClientMessage, { type: T }>;
+type Receipt = (ok: boolean, code?: string) => void;
 
 export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown, mayType, authorizeSocket }: {
   TYPED_SETTLE_MS: number;
@@ -40,21 +42,35 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
   };
   /** panes whose last recorded keystroke ended in an ESC: a key waits TYPED_SETTLE_MS there */
   const typedEscape = new Set<string>();
-  const recordTyping = (paneId: string, text: string) => {
-    const now = Date.now();
-    lastTyped.set(paneId, now);
-    if (text.endsWith("\x1b")) typedEscape.add(paneId); else typedEscape.delete(paneId);
-    if (lastTyped.size > 64) {
-      for (const [pane, at] of lastTyped) if (now - at > TYPED_SETTLE_MS) { lastTyped.delete(pane); typedEscape.delete(pane); }
-    }
-  };
-  const waitingKeys = new Map<string, { keys: string[]; client: unknown; origin: unknown; pty: unknown; claim: unknown; roles: number; run: Promise<unknown> | null; sent: boolean }>();
+  const waitingKeys = new Map<string, { keys: string[]; receipts: Receipt[]; client: unknown; origin: unknown; pty: unknown; claim: unknown; roles: number; run: Promise<unknown> | null; sent: boolean }>();
+
+  /**
+   * The answer to an `input` or `keys` frame with an `id` (features "input-receipt", "keys-receipt"): ok once what it
+   * carried was written to the attach or handed to herdr, or refused with why. A connection that has ended is told
+   * nothing. Answers are matched by id, not ordered: a refusal made on arrival (observe mode, a full key batch, a pane not
+   * ready) can come ahead of the answer to an earlier frame still waiting its turn, for `input` as for `keys`.
+   */
+  function receiptFor(client: Client, message: Frame<"input"> | Frame<"keys">): Receipt {
+    const id = Number.isSafeInteger(message.id) ? message.id : undefined;
+    return (ok, code) => {
+      if (id !== undefined && clients.has(client)) send(client, { type: "input-result", id, pane_id: message.pane_id, ok, ...(code ? { code } : {}) });
+    };
+  }
+
 
   function serialize<T>(paneId: string, task: () => T | Promise<T>): Promise<T> {
     const run = (paneQueues.get(paneId) ?? Promise.resolve()).catch(() => {}).then(task);
     paneQueues.set(paneId, run);
     run.catch(() => {}).finally(() => { if (paneQueues.get(paneId) === run) paneQueues.delete(paneId); });
     return run;
+  }
+
+  function typedIntoPty(paneId: string, text: string): void {
+    lastTyped.set(paneId, Date.now());
+    if (text.endsWith("\x1b")) typedEscape.add(paneId); else typedEscape.delete(paneId);
+    if (lastTyped.size > 64) {
+      for (const [pane, at] of lastTyped) if (Date.now() - at > TYPED_SETTLE_MS) { lastTyped.delete(pane); typedEscape.delete(pane); }
+    }
   }
 
   async function settleAfterTyping(paneId: string): Promise<void> {
@@ -66,10 +82,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
 
   const inputFrames = {
     input(client: Client, message: Frame<"input">): void {
-      const id = Number.isSafeInteger(message.id) ? message.id : undefined;
-      const receipt = (ok: boolean, code?: string) => {
-        if (id !== undefined && clients.has(client)) send(client, { type: "input-result", id, pane_id: message.pane_id, ok, ...(code ? { code } : {}) });
-      };
+      const receipt = receiptFor(client, message);
       if (connectionOf(client).mode === "observe") {
         send(client, { type: "error", code: "read_only", message: "this connection is in observe mode" });
         receipt(false, "read_only");
@@ -112,9 +125,9 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           // nothing typed outlives its connection
           if (!clients.has(client)) return;
           authorizeSocket(client);
-          await paneSendText(message.pane_id, shaped, undefined, allowed);
-          // A queued send must also let Escape settle when herdr wrote it without an attach.
-          if (text.endsWith("\x1b")) recordTyping(message.pane_id, text);
+          await sendText(typingOf(client.data.connectionId), message.pane_id, shaped, { guard: allowed });
+          // An Escape sent through herdr needs the same settle time as an attached write.
+          if (text.endsWith("\x1b")) typedIntoPty(message.pane_id, text);
           personTyped(message.pane_id);
           receipt(true);
           poke(message.pane_id);
@@ -127,7 +140,6 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
         receipt(false, "input_not_ready");
         return;
       }
-
       const stop = message.stop === true && message.text === "\u001b";
       // the viewer's terminal answering a query (a herdr-core attach's own, or the program's) is no one
       // typing: it goes to the attach it answers, which takes out what was its own; typed through herdr
@@ -138,7 +150,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
       const cursorKey = coreAttach !== null ? CURSOR_KEY.exec(message.text) : null;
       // the attach's cursor mode may be older than the program's while hc's stream is paused: the key goes as hc's named
       // key then, which hc encodes from its own screen, in its turn behind what was typed before it
-      const namedKey = () => (cursorKey !== null && !coreAttach!.modeCurrent ? CURSOR_KEY_NAMES[cursorKey[1]!]! : null);
+      const namedKey = () => (cursorKey !== null && !coreAttach!.cursorModeCurrent ? CURSOR_KEY_NAMES[cursorKey[1]!]! : null);
       const windowsControl = sighting.pty instanceof WindowsControl;
       const shapePaste = windowsControl && message.automatic !== true && needsMirrorPaste(message.text);
       if ((paneQueues.has(message.pane_id) && !reply) || stop || namedKey() !== null || shapePaste) {
@@ -150,6 +162,10 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
         // A lone cursor key typed into a herdr-core attach goes there too, which sends it in the form the program reads
         // when its turn comes, not the one the viewer's terminal believed in when it was pressed
         const viaAttach = windowsControl || cursorKey !== null || isMouseReport(text) || (message.automatic === true && isTerminalReply(text));
+        // What a person types into a herdr-core attach while keys or other input wait their turn goes into that attach
+        // too, as they wrote it: a person's named keys go there, and the typing behind them stays on the one stream with
+        // them, never read for the viewer terminal's replies (ESC [ I in a paste is the person's, no focus-in)
+        const literalAttach = coreAttach !== null && !stop && !viaAttach ? coreAttach : null;
         // typed into the attach it saw: one that ended meanwhile (and was attached again) takes none of it
         const roles = connectionOf(client).roles;
         const allowed = () => mayType(client) && connectionOf(client).roles === roles && typingGuards.queuedTyping(sighting.facts());
@@ -162,35 +178,44 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           authorizeSocket(client);
           const named = namedKey();
           if (named !== null) {
-            await paneSendKeys(message.pane_id, [named], undefined, allowed);
+            await sendKeys(typingOf(client.data.connectionId), message.pane_id, [named], { guard: allowed });
             personTyped(message.pane_id);
             receipt(true);
             poke(message.pane_id);
             return;
           }
+          if (literalAttach !== null) {
+            if (!allowed() || !literalAttach.typeLiterally(text, inputLedger.handOff(message.pane_id, typingOf(client.data.connectionId)))) { inputFailed(); return; }
+            typedIntoPty(message.pane_id, text);
+            personTyped(message.pane_id);
+            receipt(true);
+            return;
+          }
           if (viaAttach) {
             if (!allowed() || !sighting.write(shaped, message.automatic === true)) { inputFailed(); return; }
-            recordTyping(message.pane_id, text);
+            typedIntoPty(message.pane_id, text);
             if (cursorKey !== null || (windowsControl && message.automatic !== true && !isMouseReport(text))) personTyped(message.pane_id);
             receipt(true);
             return;
           }
-          await paneSendText(message.pane_id, text, undefined, allowed);
+          await sendText(typingOf(client.data.connectionId), message.pane_id, text, { guard: allowed });
           personTyped(message.pane_id);
           receipt(true);
-          if (stop) recordTyping(message.pane_id, text);
+          if (stop) typedIntoPty(message.pane_id, text);
         }).catch(inputFailed);
       } else {
         if (!sighting.write(message.text, message.automatic === true)) { inputFailed(); return; }
-        recordTyping(message.pane_id, message.text);
+        typedIntoPty(message.pane_id, message.text);
         if (message.automatic !== true && !isMouseReport(message.text)) personTyped(message.pane_id);
         receipt(true);
       }
       return;
     },
     async keys(client: Client, message: Frame<"keys">): Promise<void> {
+      const receipt = receiptFor(client, message);
       if (connectionOf(client).mode === "observe") {
         send(client, { type: "error", code: "read_only", message: "this connection is in observe mode" });
+        receipt(false, "read_only");
         return;
       }
       // Terminal chords belong to the attachment that accepted them, just like input.
@@ -200,12 +225,14 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
       const roles = connectionOf(client).roles;
       if (seen.currentHeld) {
         send(client, { type: "error", code: "attach_held", message: ATTACH_HELD_MESSAGE, pane_id: message.pane_id });
+        receipt(false, "attach_held");
         return;
       }
       // an attach still being looked up: its chord has no attachment to belong to yet, and must
       // not take the unattached RPC path around the claim it will be checked against
       if (!seen.origin && seen.claimed) {
         send(client, { type: "error", code: "input_not_ready", message: "Terminal input is not ready. Nothing was sent.", pane_id: message.pane_id });
+        receipt(false, "input_not_ready");
         return;
       }
       const waiting = waitingKeys.get(message.pane_id);
@@ -214,31 +241,46 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
         && waiting.run !== null && paneQueues.get(message.pane_id) === waiting.run) {
         if (waiting.keys.length + message.keys.length > MAX_WAITING_KEYS) {
           send(client, { type: "error", code: "input_failed", message: "Terminal input could not be confirmed. Check the terminal before typing again.", pane_id: message.pane_id });
+          receipt(false, "input_failed");
           return;
         }
         waiting.keys.push(...message.keys);
+        waiting.receipts.push(receipt);
         return;
       }
-      const batch = { keys: [...message.keys], client: client as unknown, origin: sighting.origin, pty: sighting.pty, claim: sighting.claim, roles, run: null as Promise<unknown> | null, sent: false };
+      const batch = { keys: [...message.keys], receipts: [receipt], client: client as unknown, origin: sighting.origin, pty: sighting.pty, claim: sighting.claim, roles, run: null as Promise<unknown> | null, sent: false };
+      // On herdr-core the keys go as the person's own keystrokes through their attach, in the keyboard modes the
+      // program set, behind their typing on the same stream: hc's `terminal.keys` would hold them until nobody has
+      // typed for ~3 s (#6311). null: modes that may be stale, or a key left to herdr's RPC as before
+      const coreAttach = sighting.pty instanceof CoreAttachSession ? sighting.pty : null;
+      const typedKeys = () => coreAttach?.encodeKeys(batch.keys) ?? null;
+      // every frame the batch took is answered with its outcome, once
+      const settle: Receipt = (ok, code) => { for (const answer of batch.receipts.splice(0)) answer(ok, code); };
+      const failed = () => {
+        if (clients.has(client)) send(client, { type: "error", code: "input_failed", message: "Terminal input could not be confirmed. Check the terminal before typing again.", pane_id: message.pane_id });
+        settle(false, "input_failed");
+      };
       const run = serialize(message.pane_id, async () => { try {
         // A key goes through herdr's RPC, around the attach pty that typing just went into: it
         // waits for that typing as a composer message does, or it overtakes it (a lone ESC is
-        // held there ~150ms). The checks below run after the wait.
-        if (seen.origin && !seen.mirror) await settleAfterTyping(message.pane_id);
+        // held there ~150ms). The checks below run after the wait. Keys typed into the attach need none.
+        if (seen.origin && !seen.mirror && typedKeys() === null) await settleAfterTyping(message.pane_id);
         // the attach this chord was pressed in is gone (left, replaced, or left and joined again).
         // `input_failed`, as queued typing answers: `input_not_ready` makes the client drop the
         // pane's readiness, and the attach it holds by now has already been told it is ready
         const facts = sighting.facts();
         if (facts.origin && (!facts.sameAttachment || !facts.samePty || !facts.sameClaim || !facts.member)) {
-          if (clients.has(client)) send(client, { type: "error", code: "input_failed", message: "Terminal input could not be confirmed. Check the terminal before typing again.", pane_id: message.pane_id });
+          failed();
           return;
         }
         if (facts.origin && !facts.ready) {
           if (clients.has(client)) send(client, { type: "error", code: "input_not_ready", message: "Terminal input is not ready. Nothing was sent.", pane_id: message.pane_id });
+          settle(false, "input_not_ready");
           return;
         }
         if (facts.currentHeld) {
           send(client, { type: "error", code: "attach_held", message: ATTACH_HELD_MESSAGE, pane_id: message.pane_id });
+          settle(false, "attach_held");
           return;
         }
         // a key pressed by a connection that has gone since is not pressed
@@ -246,15 +288,32 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
         authorizeSocket(client);
         const allowed = () => mayType(client) && connectionOf(client).roles === roles && typingGuards.keys(sighting.facts());
         batch.sent = true;
+        const bytes = typedKeys();
+        if (coreAttach !== null && bytes !== null) {
+          if (!allowed() || !coreAttach.typeLiterally(bytes, inputLedger.handOff(message.pane_id, typingOf(client.data.connectionId)))) {
+            failed();
+            return;
+          }
+          typedIntoPty(message.pane_id, bytes);
+          personTyped(message.pane_id);
+          settle(true);
+          poke(message.pane_id);
+          return;
+        }
         try {
-          await paneSendKeys(message.pane_id, batch.keys, undefined, allowed);
+          await sendKeys(typingOf(client.data.connectionId), message.pane_id, batch.keys, { guard: allowed });
           personTyped(message.pane_id);
         } catch (error) {
           if (!(error instanceof HerdrError && error.code === "cancelled")) throw error;
-          if (clients.has(client)) send(client, { type: "error", code: "input_failed", message: "Terminal input could not be confirmed. Check the terminal before typing again.", pane_id: message.pane_id });
+          failed();
           return;
         }
+        settle(true);
         poke(message.pane_id);
+      } catch (error) {
+        // refused at its turn (authorizeSocket's read_only, a herdr error): each frame of the batch is told why
+        settle(false, error instanceof HerdrError ? error.code : "input_failed");
+        throw error;
       } finally {
         batch.sent = true;
         if (waitingKeys.get(message.pane_id) === batch) waitingKeys.delete(message.pane_id);
@@ -302,19 +361,19 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
             const allowed = () => mayType(client) && connectionOf(client).roles === roles && typingGuards.mirrorSecret(sighting.facts());
             try {
               // no passphrase (validSecret): the Enter key alone
-              if (message.secret) await paneSendText(message.pane_id, message.secret, undefined, allowed);
+              if (message.secret) await sendText(typingOf(client.data.connectionId), message.pane_id, message.secret, { guard: allowed });
             } catch (error) {
               if (error instanceof HerdrError && error.code === "cancelled") { result(false, "not_attached"); return; }
               throw error;
             }
             try {
               // Typing finished; recheck authority after the Enter RPC connects (#900).
-              await paneSendKeys(message.pane_id, ["Enter"], undefined, allowed);
+              await sendKeys(typingOf(client.data.connectionId), message.pane_id, ["Enter"], { guard: allowed });
             } catch (error) {
               if (!(error instanceof HerdrError && error.code === "cancelled")) throw error;
               // Cleanup is deliberately unguarded: do not leave the secret for another Enter.
               // Raw-mode readers may receive these bytes without erasing their own buffer.
-              await paneSendKeys(message.pane_id, Array(message.secret.length).fill("Backspace"));
+              await sendKeys(typingOf(client.data.connectionId), message.pane_id, Array(message.secret.length).fill("Backspace"));
               result(false, connectionOf(client).closing || connectionOf(client).roles !== roles
                 ? "read_only" : "not_attached");
               return;
@@ -385,7 +444,7 @@ export function createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight
           const allowed = () => mayType(client) && standing() === null && typingGuards.queuedTyping(sighting.facts());
           try {
             // one line, no line break and no escape (insertTextProblem): typed as it came, on an attach or a mirror
-            await paneSendText(message.pane_id, message.text, undefined, allowed);
+            await sendText(ovisWriter("composer", client.data.connectionId), message.pane_id, message.text, { guard: allowed });
             personTyped(message.pane_id);
           } catch (error) {
             if (error instanceof HerdrError && error.code === "cancelled") { refuse(standing() ?? "not_attached"); return; }

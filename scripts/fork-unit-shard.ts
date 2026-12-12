@@ -53,7 +53,7 @@ async function run(files: string[]): Promise<number> {
       }
       const text = (await output).join("\n");
       console.log(text.trimEnd());
-      const readable = /^\s*\d+ (?:pass|fail)$/m.test(text.replace(/\x1b\[[0-9;]*m/g, ""));
+      const readable = /^\s*\d+ (?:pass|fail)$/m.test(text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), ""));
       if (code !== 0 || !readable) failed.push(file);
     }
   }

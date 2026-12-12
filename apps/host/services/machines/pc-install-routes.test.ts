@@ -8,7 +8,7 @@ import { appBuild } from "../updates/app-revision.ts";
 import { handleMachineRequest } from "../../routes/machine-api.ts";
 import { MachineManager } from "./machines.ts";
 import { appRelease } from "./pc-install.ts";
-import type { PushService } from "../notify/push.ts";
+import type { PushService } from "../notify/push-payload.ts";
 import { SshConnection } from "./ssh.ts";
 /** the release a replacement or a fresh install shows and installs: this app's release tag */
 const APP_VERSION = appRelease().slice(1);
@@ -180,7 +180,7 @@ it("updates it to the release shown also when this app is a beta, never to the b
 
 it("restarts a PC's Ovis from its card with the release that card showed, for the update after it", async () => {
   const { manager, internals } = fixture();
-  const runtime = internals.machines.get(SAVED)! as typeof internals extends { machines: Map<string, infer R> } ? R & { remoteRevision?: string } : never;
+  const runtime = internals.machines.get(SAVED)! as typeof internals extends { machines: Map<string, infer R> } ? R & { remoteRevision?: string | undefined } : never;
   Object.assign(runtime.machine, { state: "error", action_required: "setup", remote_ovis: { version: "0.4.9", latest_version: "0.5.0", updatable: false, reason: "too old", address: "lab.invalid:7317", url: null } });
   runtime.installFix = { mode: "restart", pid: 4242, target: { destination: "me@lab.invalid" } };
   runtime.remoteRevision = "d".repeat(40);

@@ -16,9 +16,10 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { readlink } from "node:fs/promises";
 import { meetsMinVersion } from "../../../packages/protocol/agent-catalog.ts";
-import { claudeForegroundSession, claudeResumeArgv, isClaudeProcess } from "./claude/claude-store.ts";
+import { claudeResumeArgv } from "./claude/claude-argv.ts";
+import { claudeForegroundSession, isClaudeProcess } from "./claude/claude-sessions.ts";
 import { codexShownRollout, rolloutThread } from "./codex/codex.ts";
-import { codexResumeArgv } from "../approvals/codex.ts";
+import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
 import { isCodexExecutable } from "./codex/codex-executable.ts";
 import { darwinProcess, darwinTerminal } from "../platform/darwin-process.ts";
 import { envEntry, readLinuxEnviron } from "../platform/process-env.ts";
@@ -218,18 +219,22 @@ export class ResumeReports {
     this.timer.unref?.();
   }
 
-  /** No report is written after this, a sweep still running included. */
-  stop(): void {
+  /** No report is written after this, a sweep still running included; settled once that sweep asks the core nothing more. */
+  stop(): Promise<void> {
     this.stopped = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    return this.sweeping ?? Promise.resolve();
   }
 
-  /** One look at the terminals; a sweep asked for while one runs is that one. A failure is told once until a sweep succeeds. */
+  /**
+   * One look at the terminals; a sweep asked for while one runs is that one. A failure is told once until a sweep
+   * succeeds, and not at all once stopped: its server is ending, and the failure is its line's going.
+   */
   sweep(): Promise<void> {
     this.sweeping ??= this.look().then(() => { this.failed = null; }, (error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      if (message !== this.failed) console.warn(`[herdr-core] resume reports: ${message}`);
+      if (message !== this.failed && !this.stopped) console.warn(`[herdr-core] resume reports: ${message}`);
       this.failed = message;
     }).finally(() => { this.sweeping = null; });
     return this.sweeping;

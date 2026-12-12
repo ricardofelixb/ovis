@@ -10,7 +10,7 @@ afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: 
 const folder = () => { const root = mkdtempSync(join(tmpdir(), "ovis-notes-")); roots.push(root); return root; };
 const call = (root: string, method: string, path: string, body?: unknown, readOnly = false) => {
   const url = new URL(`http://x${path}`);
-  return handleNotes(new Request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) }), url, readOnly, root);
+  return handleNotes(new Request(url, { method, body: body === undefined ? null : JSON.stringify(body) }), url, readOnly, root);
 };
 
 test("a note's path stays a Markdown file inside the folder", () => {

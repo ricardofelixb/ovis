@@ -3,13 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as client from "../herdr/client.ts";
-import * as conversation from "../panes/conversation.ts";
+import * as transcriptPaths from "../panes/transcript-paths.ts";
 import * as omo from "../agents/omo/omo.ts";
 import * as commands from "../panes/commands.ts";
-import * as prompt from "../panes/prompt.ts";
+import * as prompt from "../panes/command-sends.ts";
 import * as processStart from "../platform/process-start.ts";
 import { createSubmitText } from "./composer.ts";
-import { handlePromptRequest, prepareCommandSend } from "../panes/prompt.ts";
+import { prepareCommandSend } from "../panes/command-sends.ts";
+import { handlePromptRequest } from "../panes/prompt.ts";
 import { commandOutcome } from "../panes/outcome.ts";
 import type { ClientMessage, HerdrPane, PanePromptResponse } from "../../../packages/protocol/protocol.ts";
 
@@ -44,7 +45,7 @@ for (const scenario of ["unpolled replacement", "wrapper restart", "first turn",
     }));
     spyOn(processStart, "processStartedAt").mockImplementation((candidate) => candidate === pid ? birth : 500);
     const delivered = spyOn(client, "agentPrompt").mockResolvedValue();
-    spyOn(conversation, "readCommandTranscript").mockResolvedValue(null);
+    spyOn(transcriptPaths, "readCommandTranscript").mockResolvedValue(null);
     spyOn(client, "sessionSnapshot").mockResolvedValue({
       panes: [target], layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
     });
@@ -81,15 +82,18 @@ for (const scenario of ["unpolled replacement", "wrapper restart", "first turn",
   });
 }
 
+/** The hand-off each send passes herdr's client: the composer's (input-ledger.ts). */
+const HANDED = expect.objectContaining({ writer: { kind: "ovis", source: "composer" } });
+
 it("does not preview an unchanged pi screen after immediate delivery without a screen baseline", async () => {
   const target = { ...pane, pane_id: "delivery-preview-fixture" };
   let now = 20_000;
   spyOn(Date, "now").mockImplementation(() => now);
   spyOn(client, "paneGet").mockResolvedValue(target);
   const delivered = spyOn(client, "agentPrompt").mockResolvedValue();
-  spyOn(conversation, "paneProcessRoots").mockResolvedValue(roots);
-  spyOn(conversation, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
-  spyOn(conversation, "readCommandTranscript").mockResolvedValue(null);
+  spyOn(transcriptPaths, "paneProcessRoots").mockResolvedValue(roots);
+  spyOn(transcriptPaths, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
+  spyOn(transcriptPaths, "readCommandTranscript").mockResolvedValue(null);
   spyOn(client, "sessionSnapshot").mockResolvedValue({
     panes: [target], layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
   });
@@ -126,8 +130,8 @@ it("keeps repeated omp model outcomes under the original command rather than its
   await submitter()(target.pane_id, "/model", "/model", now);
   now++;
   await submitter()(target.pane_id, "/model", "/model", now);
-  expect(deliver).toHaveBeenNthCalledWith(1, target.pane_id, "/switch", undefined, expect.any(Function));
-  expect(deliver).toHaveBeenNthCalledWith(2, target.pane_id, "/switch", undefined, expect.any(Function));
+  expect(deliver).toHaveBeenNthCalledWith(1, target.pane_id, "/switch", undefined, expect.any(Function), HANDED);
+  expect(deliver).toHaveBeenNthCalledWith(2, target.pane_id, "/switch", undefined, expect.any(Function), HANDED);
   const first = prepare.mock.results[0]?.value as ReturnType<typeof prepareCommandSend>;
   expect(first?.text).toBe("/model");
   expect(first?.transcriptClosedAt).toBeUndefined();
@@ -145,7 +149,7 @@ it("does not rewrite /model when the resolved pane agent is OmO", async () => {
   const deliver = spyOn(client, "agentPrompt").mockResolvedValue();
   try {
     await submitter()(target.pane_id, "/model", "/model", Date.now());
-    expect(deliver).toHaveBeenCalledWith(target.pane_id, "/model", undefined, expect.any(Function));
+    expect(deliver).toHaveBeenCalledWith(target.pane_id, "/model", undefined, expect.any(Function), HANDED);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -156,9 +160,9 @@ for (const dependency of ["process-info", "transcript", "catalog", "snapshot"] a
       spyOn(Date, "now").mockImplementation(() => now);
       spyOn(client, "paneGet").mockResolvedValue(pane);
       const delivered = spyOn(client, "agentPrompt").mockResolvedValue();
-      const processInfo = spyOn(conversation, "paneProcessRoots").mockResolvedValue(roots);
-      spyOn(conversation, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
-      const transcript = spyOn(conversation, "readCommandTranscript").mockResolvedValue(null);
+      const processInfo = spyOn(transcriptPaths, "paneProcessRoots").mockResolvedValue(roots);
+      spyOn(transcriptPaths, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
+      const transcript = spyOn(transcriptPaths, "readCommandTranscript").mockResolvedValue(null);
       const catalog = spyOn(commands, "paneCommands").mockReturnValue([]);
       const screen = { ...pane, text: "", source: "detection" as const, format: "text" as const, truncated: false };
       const snapshot = spyOn(client, "paneRead").mockResolvedValue(screen);
@@ -193,9 +197,9 @@ for (const dependency of ["send-time process", "scroll"] as const) {
           scroll: { max_offset_from_bottom: 7, offset_from_bottom: 0, viewport_rows: 40 } }
         : { ...pane, pane_id: `delivery-send-process-${failure}`, agent_session: null };
       spyOn(client, "paneGet").mockResolvedValue(target);
-      spyOn(conversation, "paneProcessRoots").mockResolvedValue(roots);
-      spyOn(conversation, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
-      spyOn(conversation, "readCommandTranscript").mockResolvedValue(null);
+      spyOn(transcriptPaths, "paneProcessRoots").mockResolvedValue(roots);
+      spyOn(transcriptPaths, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
+      spyOn(transcriptPaths, "readCommandTranscript").mockResolvedValue(null);
       spyOn(client, "sessionSnapshot").mockResolvedValue({
         panes: [target], layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
       });
@@ -238,9 +242,9 @@ it("records a send's history row as the live screen's while another device has t
     agent_session: { agent: "claude", kind: "id", source: "herdr:claude", value: "known" },
     scroll: { max_offset_from_bottom: 7, offset_from_bottom: 3, viewport_rows: 40 } };
   spyOn(client, "paneGet").mockResolvedValue(target);
-  spyOn(conversation, "paneProcessRoots").mockResolvedValue(roots);
-  spyOn(conversation, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
-  spyOn(conversation, "readCommandTranscript").mockResolvedValue(null);
+  spyOn(transcriptPaths, "paneProcessRoots").mockResolvedValue(roots);
+  spyOn(transcriptPaths, "paneTranscript").mockRejectedValue(new Error("fixture: no native binding"));
+  spyOn(transcriptPaths, "readCommandTranscript").mockResolvedValue(null);
   spyOn(client, "sessionSnapshot").mockResolvedValue({
     panes: [target], layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
   });
@@ -259,8 +263,8 @@ it("delivers a terminal input-line command without requiring paneGet", async () 
   const text = spyOn(client, "paneSendText").mockResolvedValue();
   const keys = spyOn(client, "paneSendKeys").mockResolvedValue();
   await submitter()(pane.pane_id, "/context", "/context", Date.now(), true);
-  expect(text).toHaveBeenCalledWith(pane.pane_id, "/context", undefined, expect.any(Function));
-  expect(keys).toHaveBeenCalledWith(pane.pane_id, ["Enter"], undefined, expect.any(Function));
+  expect(text).toHaveBeenCalledWith(pane.pane_id, "/context", undefined, expect.any(Function), undefined, undefined, HANDED);
+  expect(keys).toHaveBeenCalledWith(pane.pane_id, ["Enter"], undefined, expect.any(Function), undefined, undefined, HANDED);
   expect(paneGet).not.toHaveBeenCalled();
 });
 
@@ -268,7 +272,7 @@ it("answers an older app's bare /resume as terminal-required without typing it",
   const target: HerdrPane = { ...pane, pane_id: "older-app-resume", agent: "codex",
     agent_session: { agent: "codex", kind: "id", source: "herdr:codex", value: "known" } };
   spyOn(client, "paneGet").mockResolvedValue(target);
-  spyOn(conversation, "readCommandTranscript").mockResolvedValue(null);
+  spyOn(transcriptPaths, "readCommandTranscript").mockResolvedValue(null);
   spyOn(client, "sessionSnapshot").mockResolvedValue({
     panes: [target], layouts: [], agents: [], workspaces: [], tabs: [], protocol: 22, version: "fixture",
   });
@@ -287,7 +291,7 @@ it("answers an older app's bare /resume as terminal-required without typing it",
   expect(shown.outcomes).toMatchObject([{ text: "/resume", state: "terminal-required" }]);
   // with a session named, it is not the picker: it goes to the agent
   await submitter()(frame.pane_id, "/resume fixture-session", "/resume fixture-session", Date.now());
-  expect(delivered).toHaveBeenCalledWith(target.pane_id, "/resume fixture-session", undefined, expect.any(Function));
+  expect(delivered).toHaveBeenCalledWith(target.pane_id, "/resume fixture-session", undefined, expect.any(Function), HANDED);
 });
 
 it("uses an already discovered inline skill only for the same pane identity", () => {

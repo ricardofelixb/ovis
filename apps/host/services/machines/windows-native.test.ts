@@ -12,16 +12,17 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { rm } from "node:fs/promises";
 
-import { claudeProcessSession, forgetClaudeSessions, processClaudeConfigDir } from "../../agents/claude/claude-store.ts";
+import { forgetClaudeSessions } from "../../agents/claude/claude-store.ts";
+import { claudeProcessSession, processClaudeConfigDir } from "../../agents/claude/claude-sessions.ts";
 import { agentStartArgs } from "../../agents/claude/claude-settings-file.ts";
 import { Database } from "bun:sqlite";
 
-import { codexRolloutPath, storedCwdCondition } from "../../agents/codex/codex.ts";
 import { directoryKey, sameDirectory } from "../../platform/directory-key.ts";
 import { gjcSessionFile, storeRelative } from "../../agents/common/held-transcript.ts";
 import { descendantArgv, windowsProcessTable } from "../../platform/windows-processes.ts";
 import { windowsBridgeFiles, windowsHost } from "./remote-host.ts";
 import { bridgeRegistry } from "./bridge.ts";
+import { stopRegisteredBridge } from "./bridge-proof.ts";
 import type { SshConnection } from "./ssh.ts";
 import { psQuote } from "../../platform/powershell.ts";
 import { powershellNativeArgs, shellCommandLine } from "../../platform/shell-quote.ts";
@@ -29,6 +30,7 @@ import { isAgyProcessName, windowsHolders } from "../../agents/agy/agy-store.ts"
 import { ancestorsToRepoRoot } from "../../skills/walk.ts";
 import { startInteractiveWindowsHerdr } from "../../herdr-host/windows-herdr-start.ts";
 import ts from "typescript-api";
+import { codexRolloutPath, storedCwdCondition } from "../../agents/codex/codex-rollout-paths.ts";
 
 const onWindows = process.platform === "win32";
 
@@ -377,12 +379,13 @@ for (const migrated of [false, true]) {
       }
       const inspection = await windowsHost.inspect(ssh, session);
       expect(inspection.registryDir).toBe(join(legacy, "bridges"));
-      const descriptor = { pid: 2147483647, port: 1, token: "fixture", socket_path: "C:\\Users\\홍길동\\herdr.sock", bridge_protocol: 1, bundle_version: REMOTE_BUNDLE_VERSION };
+      const descriptor = { pid: 2147483647, port: 1, token: "fixture", socket_path: "C:\\Users\\홍길동\\herdr.sock", bridge_protocol: 1, bundle_version: REMOTE_BUNDLE_VERSION, birth: { platform: "win32", value: "1" } };
       // UTF-8 without a BOM, as the bridge writes it: a non-ASCII profile must read back unchanged (#3852)
       writeFileSync(join(registry, "fixture[1].json"), JSON.stringify(descriptor));
       expect(await windowsHost.descriptors(ssh)).toEqual([descriptor]);
       expect((await windowsHost.inspect(ssh, session)).descriptors).toEqual([descriptor]);
-      await windowsHost.stop(ssh, descriptor.pid);
+      // no process holds that pid: the bridge is gone, and the registration it could not withdraw goes too
+      expect(await stopRegisteredBridge(ssh, "windows", descriptor, "win32-x64")).toBe(true);
       expect(existsSync(join(registry, "fixture[1].json"))).toBe(false);
       mkdirSync(inspection.runtimeDir, { recursive: true });
       const standIn = join(home, "stand-in.ts");
@@ -415,7 +418,7 @@ renameSync(${JSON.stringify(`${startedPath}.tmp`)}, ${JSON.stringify(startedPath
       expect(readFileSync(join(registry, files.log), "utf8")).toContain("bridge log line");
       expect(existsSync(join(registry, files.status))).toBe(false);
       writeFileSync(join(registry, files.status), "interactive_failed: this attempt");
-      expect(await windowsHost.startupNotice!(ssh, session)).toBe("this attempt");
+      expect(await windowsHost.startupNotice(ssh, session)).toBe("this attempt");
     } catch (error) { failures.push(error); }
     try {
       if (migrated && existsSync(legacy)) await runPowerShell(`[IO.Directory]::Delete(${psQuote(legacy)})`);

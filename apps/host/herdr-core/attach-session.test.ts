@@ -19,6 +19,7 @@ class FakeCore implements HcTransport {
   private controller!: ReadableStreamDefaultController<Uint8Array>;
   private plain = true;
   private answered = Promise.withResolvers<void>();
+  private asked = Promise.withResolvers<void>();
   private waiters: (() => void)[] = [];
   private readonly frames = makeFrameReader((frame) => this.onFrame(frame), () => {});
   private heldReply: (() => void) | null = null;
@@ -30,6 +31,11 @@ class FakeCore implements HcTransport {
 
   get attached(): Promise<void> {
     return this.answered.promise;
+  }
+
+  /** resolves once the attach request has come, so a held reply can be let go */
+  get askedAttach(): Promise<void> {
+    return this.asked.promise;
   }
 
   write(bytes: Uint8Array): void {
@@ -78,6 +84,7 @@ class FakeCore implements HcTransport {
     const message = JSON.parse(new TextDecoder().decode(frame.payload)) as { id: number; method: string; params: Record<string, unknown> };
     if (message.method !== "terminal.attach") return;
     this.attachParams = message.params;
+    this.asked.resolve();
     if (this.options.paintFirst) this.output(this.options.paintFirst);
     const reply = () => {
       this.controller.enqueue(encodeFrame(0, FRAME_DATA, JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { channel: CHANNEL, ...(this.options.confirmAutomatic ? { automatic_input: true } : {}) } })));
@@ -369,6 +376,58 @@ describe("CoreAttachSession", () => {
   });
 });
 
+describe("CoreAttachSession, a person's named keys", () => {
+  it("encodes none before hc's first paint has ended, then in the modes the paint set", async () => {
+    const { session, program } = await attachedProgram();
+    // the paint's kitty flags have come, its end (the 9001 mark) not yet
+    await program("\x1b[=0;1u\x1b[?1049l\x1b[=1;1u");
+    expect(session.encodeKeys(["ctrl+c"])).toBeNull();
+    await program("\x1b[0m\x1b[?9001l");
+    expect(session.encodeKeys(["ctrl+c"])).toBe("\x1b[99;5u");
+    session.kill();
+  });
+
+  it("encodes none while the program reads Windows key records (win32-input-mode)", async () => {
+    const { session, program } = await attachedProgram();
+    await program("\x1b[=0;1u\x1b[0m\x1b[?9001h");
+    expect(session.encodeKeys(["ctrl+c"])).toBeNull();
+    await program("\x1b[?9001l");
+    expect(session.encodeKeys(["ctrl+c"])).toBe("\x03");
+    session.kill();
+  });
+
+  it("encodes none for the rest of the attach once it was paused, though only part of hc's window came before the resume", async () => {
+    const { session, program } = await attachedProgram();
+    await program("\x1b[=0;1u\x1b[0m\x1b[?9001l");
+    expect(session.encodeKeys(["ctrl+c"])).toBe("\x03");
+    // hc sent its whole window and holds a kitty push behind it; 240 KiB of it had come when the stream resumed, the
+    // rest still on its way: what this attach counted proves nothing about what hc sent
+    session.pause();
+    await program("x".repeat(240 * 1024));
+    session.resume();
+    expect(session.encodeKeys(["ctrl+c"])).toBeNull();
+    await program("x".repeat(16 * 1024), "\x1b[>1u$ ");
+    expect(session.encodeKeys(["ctrl+c"])).toBeNull();
+    session.kill();
+  });
+});
+
+describe("CoreAttachSession, a person's lone cursor key", () => {
+  it("trusts the cursor mode it tracks once hc's first paint has ended, and again once a pause ends, while named keys stay with hc", async () => {
+    const { session, program } = await attachedProgram();
+    // the paint's mode bytes may not have come yet
+    expect(session.cursorModeCurrent).toBe(false);
+    await program("\x1b[=0;1u\x1b[0m\x1b[?9001l");
+    expect(session.cursorModeCurrent).toBe(true);
+    session.pause();
+    expect(session.cursorModeCurrent).toBe(false);
+    session.resume();
+    expect(session.cursorModeCurrent).toBe(true);
+    expect(session.encodeKeys(["left"])).toBeNull();
+    session.kill();
+  });
+});
+
 describe("HcConnection streams", () => {
   it("tells hc to end a stream whose attach call already gave up waiting", async () => {
     const core = new FakeCore({ holdReply: true });
@@ -436,4 +495,38 @@ describe("CoreAttachSession, automatic input", () => {
       session.kill();
     });
   }
+});
+
+describe("CoreAttachSession hand-over", () => {
+  /** A hand-off that notes `label` when the session tells it the bytes reached hc's channel. */
+  const hand = (events: string[], label: string) => ({
+    now: () => { events.push(label); },
+    begin: (): (() => void) => { throw new Error("an attach write reaches hc's channel whole, never held"); },
+  });
+
+  it("tells a write's hand-over when hc's channel takes it: a write queued while the attach opens, once the open flushes it", async () => {
+    const { core, session } = attach(() => {}, { holdReply: true });
+    const events: string[] = [];
+    expect(session.write("a", false, hand(events, "a"))).toBe(true);
+    expect(session.typeLiterally("b", hand(events, "b"))).toBe(true);
+    await core.askedAttach;
+    expect(events).toEqual([]);
+    core.reply();
+    await core.until(FRAME_DATA, 2);
+    expect(events).toEqual(["a", "b"]);
+    session.write("c", false, hand(events, "c"));
+    expect(events).toEqual(["a", "b", "c"]);
+  });
+
+  it("tells no hand-over for a write that types nothing: a report the session takes itself, or one after it closed", async () => {
+    const { core, session } = attach();
+    await core.attached;
+    const events: string[] = [];
+    // a focus report goes to hc as the viewer's focus, never as the pane's input
+    expect(session.write("\x1b[I", false, hand(events, "focus"))).toBe(true);
+    session.kill();
+    expect(session.write("x", false, hand(events, "closed"))).toBe(false);
+    expect(session.typeLiterally("y", hand(events, "closed"))).toBe(false);
+    expect(events).toEqual([]);
+  });
 });

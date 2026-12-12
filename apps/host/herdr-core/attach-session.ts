@@ -1,5 +1,8 @@
 import { TERMINAL_REPLAY_LINES } from "../../../packages/protocol/terminal-flow.ts";
 import type { Channel, HcConnection } from "../../../packages/hc/connection.ts";
+import { encodeKey } from "./key-encoding.ts";
+import { KeyModeTracker } from "./key-modes.ts";
+import { type HandOff, handOver, UNNAMED } from "../herdr/channel.ts";
 
 /** Asks the viewer's terminal for its colours, cursor colour and cell size; DA1 marks the end (as `hc attach` asks). */
 const ASK_DISPLAY = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]12;?\x1b\\\x1b[16t\x1b[c";
@@ -30,7 +33,7 @@ export const CURSOR_KEY = /^\x1b[[O]([ABCDHF])$/;
 /** The key a CURSOR_KEY names, as hc's `terminal.keys` names it. */
 export const CURSOR_KEY_NAMES: Record<string, string> = { A: "up", B: "down", C: "right", D: "left", H: "home", F: "end" };
 
-type Display = { fg?: string; bg?: string; cursor?: string; cell?: [number, number] };
+type Display = { fg?: string | undefined; bg?: string | undefined; cursor?: string | undefined; cell?: [number, number] };
 
 /** Where terminal output stands: between sequences, or inside an escape, a CSI, or an OSC/DCS/APC/PM/SOS string. */
 type SequenceState = "ground" | "escape" | "csi" | "string" | "string-escape";
@@ -170,7 +173,7 @@ export class CoreAttachSession {
   private closed = false;
   private paused = false;
   private owed = 0;
-  private typed: { data: string; automatic: boolean }[] = [];
+  private typed: { data: string; automatic: boolean; hand: HandOff }[] = [];
   private display: Display = {};
   private sentDisplay = "{}";
   /**
@@ -183,13 +186,12 @@ export class CoreAttachSession {
   private rows: number;
   private readonly end: (code: number | null) => void;
   /**
-   * The program's cursor mode (DECCKM) as hc's stream last said. The viewer's terminal learns it a link's round trip
-   * later: a key typed in between was encoded in the old mode.
+   * The program's keyboard modes as hc's stream last said. The viewer's terminal learns them a link's round trip
+   * later: a key typed in between was encoded in the old modes.
    */
-  private applicationCursor = false;
-  /** where hc's stream stands in a sequence that may change the cursor mode, carried from frame to frame */
-  private modeParse: "ground" | "escape" | "csi" | "private" | "bang" = "ground";
-  private modeParams = "";
+  private readonly keyModes = new KeyModeTracker();
+  /** the stream was paused: what hc sent meanwhile may not all have come, and the keyboard modes may be stale (keyboardModesCurrent) */
+  private pausedOnce = false;
   /** where hc's stream stands, so a display query never lands inside a sequence a frame boundary cut */
   private sequence: SequenceState = "ground";
   /** an ask that came while hc's stream stood inside a sequence (whether it turns focus reports on), made once it ends */
@@ -250,7 +252,7 @@ export class CoreAttachSession {
       }
       this.channel = channel;
       if (this.cols !== options.cols || this.rows !== options.rows) channel.resize(this.cols, this.rows);
-      for (const { data, automatic } of this.typed) this.send(data, automatic);
+      for (const { data, automatic, hand } of this.typed) this.send(data, automatic, hand);
       this.typed = [];
       this.settle();
       this.report();
@@ -267,8 +269,10 @@ export class CoreAttachSession {
    * `automatic`: the viewer's terminal made these bytes itself (a query's answer), nobody typed them.
    * The tag comes from a client, so it holds only for what a reply looks like: escape sequences with
    * no line break. Anything else (a command and its Enter) goes as typing, whatever the client says.
+   * `hand` is told when the bytes reach hc's channel (a write queued while the attach opens, once it opened), never
+   * for what the session took as the viewer's own reply or focus, nor for a write after it closed.
    */
-  write(data: string, automatic = false): boolean {
+  write(data: string, automatic = false, hand: HandOff = UNNAMED): boolean {
     if (this.closed) return false;
     automatic &&= /^\x1b[^\r\n]*$/.test(data);
     const { rest, focus } = takeReplies(data, this.display);
@@ -280,58 +284,50 @@ export class CoreAttachSession {
     if (!rest) return true;
     // a lone cursor key goes in the form the program reads now, whichever the viewer's terminal still believed in
     const key = automatic ? null : CURSOR_KEY.exec(rest);
-    const typed = key ? `${this.applicationCursor ? "\x1bO" : "\x1b["}${key[1]}` : rest;
-    if (this.channel) this.send(typed, automatic);
-    else this.typed.push({ data: typed, automatic });
+    const typed = key ? `${this.keyModes.applicationCursor ? "\x1bO" : "\x1b["}${key[1]}` : rest;
+    if (this.channel) this.send(typed, automatic, hand);
+    else this.typed.push({ data: typed, automatic, hand });
     return true;
   }
 
   /**
-   * Follows DECCKM as xterm does: `CSI ? … 1 … h/l` with 1 a top-level parameter (`?01h` too, `?1004:1h` is mode
-   * 1004's), and the resets that put it back to normal mode, RIS (`ESC c`) and DECSTR (`CSI ! p`).
+   * What a person's named keys (`esc`, `ctrl+c`, `up`) type now, in the keyboard modes hc's stream last set, for
+   * typeKeys(): typed as the person's own keystrokes they go at once, where hc's `terminal.keys` holds a key until
+   * nobody has typed for ~3 s (#6311). null while those modes may be stale (keyboardModesCurrent) or are not known
+   * (KeyModeTracker.keyboard), or for a key or mode encodeKey leaves to hc.
    */
-  private trackCursorMode(text: string): void {
-    let at = this.modeParse === "ground" ? text.indexOf("\x1b") : 0;
-    while (at !== -1 && at < text.length) {
-      const char = text[at]!;
-      if (char === "\x1b") this.modeParse = "escape";
-      else {
-        switch (this.modeParse) {
-          case "ground":
-            break;
-          case "escape":
-            if (char === "c") this.applicationCursor = false;
-            this.modeParse = char === "[" ? "csi" : "ground";
-            break;
-          case "csi":
-            this.modeParams = "";
-            this.modeParse = char === "?" ? "private" : char === "!" ? "bang" : "ground";
-            break;
-          case "bang":
-            if (char === "p") this.applicationCursor = false;
-            this.modeParse = "ground";
-            break;
-          case "private": {
-            const code = char.charCodeAt(0);
-            if ((code >= 0x30 && code <= 0x39) || code === 0x3b || code === 0x3a) {
-              if (this.modeParams.length < 256) this.modeParams += char;
-              break;
-            }
-            if ((char === "h" || char === "l") && hasParamOne(this.modeParams)) {
-              this.applicationCursor = char === "h";
-            }
-            this.modeParse = "ground";
-            break;
-          }
-        }
-      }
-      at = this.modeParse === "ground" ? text.indexOf("\x1b", at + 1) : at + 1;
+  encodeKeys(keys: readonly string[]): string | null {
+    if (!this.keyboardModesCurrent) return null;
+    const modes = this.keyModes.keyboard;
+    if (modes === null) return null;
+    let bytes = "";
+    for (const key of keys) {
+      const encoded = encodeKey(key, modes);
+      if (encoded === null) return null;
+      bytes += encoded;
     }
+    return bytes;
   }
 
-  private send(data: string, automatic: boolean): void {
-    if (automatic) this.channel!.writeAutomatic(data);
-    else this.channel!.write(data);
+  /**
+   * Types bytes a person made (what encodeKeys made of their keys, text they typed that waited its turn) as they are:
+   * not read for the viewer terminal's replies the way write() reads its input (`ESC [ I` in them, a legacy Alt+[ then
+   * I or a paste, is not a focus-in).
+   */
+  typeLiterally(bytes: string, hand: HandOff = UNNAMED): boolean {
+    if (this.closed) return false;
+    if (this.channel) this.send(bytes, false, hand);
+    else this.typed.push({ data: bytes, automatic: false, hand });
+    return true;
+  }
+
+  /** Follows the program's keyboard modes in hc's stream (KeyModeTracker). */
+  private trackCursorMode(text: string): void {
+    this.keyModes.feed(text);
+  }
+
+  private send(data: string, automatic: boolean, hand: HandOff): void {
+    handOver(hand, () => automatic ? this.channel!.writeAutomatic(data) : this.channel!.write(data));
   }
 
   resize(cols: number, rows: number): void {
@@ -347,15 +343,37 @@ export class CoreAttachSession {
   winch(): void {}
 
   /**
-   * Whether the cursor mode this attach parsed is hc's latest: while the stream is paused (a viewer behind on output
-   * holds hc's credit back), hc may hold output that changed the mode, and only hc's `terminal.keys` reads it.
+   * Whether a lone cursor key can go in the cursor mode (DECCKM) this attach tracks, as write() sends it: once hc's
+   * first paint has ended (before it, the paint's mode bytes may not have come), and not while the stream is paused
+   * (a viewer behind on output holds hc's credit back), as hc may hold output that changed the mode and only hc's
+   * `terminal.keys` reads it. Otherwise the key goes through `terminal.keys`, which holds it until nobody has typed
+   * for ~3 s (#6311).
+   *
+   * This is a trade-off, not proof the mode is fresh. resume() gives hc credit back; it does not show that what hc
+   * held has come. A DECCKM change (or a reset that clears it) still on its way when the person presses an arrow right
+   * after a resume sends the arrow, and every repeat until that output lands, in the old cursor form. That window is
+   * the one every lone cursor key had before #6315; a named key, where a stale kitty or modifyOtherKeys mode would type
+   * a different key, never takes it (keyboardModesCurrent).
    */
-  get modeCurrent(): boolean {
-    return !this.paused;
+  get cursorModeCurrent(): boolean {
+    return this.keyModes.painted && !this.paused;
+  }
+
+  /**
+   * Whether the keyboard modes this attach parsed are hc's latest, for a person's named keys (encodeKeys): once hc's
+   * first paint has set them, and never again after the stream was paused. Output hc sent or held meanwhile may have
+   * changed them (a kitty push, where a wrong guess types the wrong key, not just the other cursor form), and nothing
+   * proves it has all come: this attach counts the bytes it received, not the ones hc sent, and the stream carries no
+   * mark that says it caught up. So from the first pause until the attach ends (a new attach starts from hc's first
+   * paint again), named keys go through hc's `terminal.keys`, which reads hc's own screen.
+   */
+  private get keyboardModesCurrent(): boolean {
+    return this.keyModes.painted && !this.pausedOnce;
   }
 
   pause(): void {
     this.paused = true;
+    this.pausedOnce = true;
   }
 
   resume(): void {
@@ -392,25 +410,3 @@ export class CoreAttachSession {
   }
 }
 
-/** True when a CSI private parameter list contains a top-level numeric parameter equal to 1 (e.g. "1", "01", "25;1"). */
-function hasParamOne(params: string): boolean {
-  let start = 0;
-  const len = params.length;
-  while (start < len) {
-    let end = params.indexOf(";", start);
-    if (end === -1) end = len;
-    if (end > start) {
-      let digitsOnly = true;
-      let val = 0;
-      for (let i = start; i < end; i++) {
-        const c = params.charCodeAt(i);
-        if (c < 0x30 || c > 0x39) { digitsOnly = false; break; }
-        val = val * 10 + (c - 0x30);
-        if (val > 1) { digitsOnly = false; break; }
-      }
-      if (digitsOnly && val === 1) return true;
-    }
-    start = end + 1;
-  }
-  return false;
-}

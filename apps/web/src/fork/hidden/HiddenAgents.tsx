@@ -11,11 +11,11 @@ import { paneStatus } from "../../lib/status.ts";
 import { hiddenMachines } from "./hiddenAgents.ts";
 
 export function HiddenAgents({ machines, shown, watching, onSelect }: {
-  machines: readonly Machine[]; shown: readonly Machine[]; watching: boolean; onSelect(machineId: string, paneId: string): void;
+  machines: readonly Machine[]; shown: readonly Machine[]; watching: boolean; onSelect(this: void, machineId: string, paneId: string): void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; point?: { x: number; y: number }; previousFocus?: HTMLElement | null } | null>(null);
+  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; point?: { x: number; y: number } | undefined; previousFocus?: HTMLElement | null | undefined } | null>(null);
   const hidden = useMemo(() => hiddenMachines(machines, shown), [machines, shown]);
   // the same items as an agent row in the roster above: Unhide stands among them
   const own = useAgentOwnMenu(hidden, watching);

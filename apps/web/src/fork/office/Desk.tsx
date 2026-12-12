@@ -47,7 +47,7 @@ const DROPS = [[0.1, 900], [0.22, 1300], [0.34, 1000], [0.46, 1500], [0.58, 1100
 // the branch's pixel glyph, in the branch line's color (office.css)
 const BRANCH_MARK: Shape[] = [[0, 0, 2, 2, "currentColor"], [0, 8, 2, 2, "currentColor"], [5, 2, 2, 2, "currentColor"], [0, 2, 1, 6, "currentColor"], [1, 4, 5, 1, "currentColor"]];
 
-export interface Intern { key: string; species: Species; mood: Mood; label: string; selected: boolean; onSelect(): void; onMenu: PressActions["onMenu"]; listening?: boolean; heard?: string | null }
+export interface Intern { key: string; species: Species; mood: Mood; label: string; selected: boolean; onSelect(this: void): void; onMenu: PressActions["onMenu"]; listening?: boolean; heard?: string | null }
 
 export interface DeskProps {
   plan: DeskPlan;
@@ -72,8 +72,8 @@ export interface DeskProps {
   label: string;
   tooltip: string;
   /** the desk's PC, pane and state, for tests and the browser */
-  data: { machine: string; pane: string; state?: string };
-  onSelect(): void;
+  data: { machine: string; pane: string; state?: string | undefined };
+  onSelect(this: void): void;
   /** its menu, and its drag across the floor */
   press: PressActions;
   /** following the pointer, off the grid */

@@ -5,7 +5,7 @@ import { useT } from "../../lib/i18n.ts";
  * picture is the fold, a button over it that leaves the picture as it is, and its row says how many helpers the
  * fold hides (`ForkFoldCount`). The sidebar's and the agent inbox's agent rows.
  */
-export function ForkHelpersFace({ open, agentTitle, onToggle }: { open: boolean; agentTitle: string; onToggle(): void }) {
+export function ForkHelpersFace({ open, agentTitle, onToggle }: { open: boolean; agentTitle: string; onToggle(this: void): void }) {
   const t = useT();
   const label = t("Helpers of {title}|fork", { title: agentTitle });
   return <button type="button" className="fork-helpers-face" aria-expanded={open} aria-label={label} title={label} onClick={onToggle} />;

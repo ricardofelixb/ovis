@@ -181,7 +181,7 @@ describe("the relay between a phone and a Pi", () => {
     const hub = new PiVoiceHub({
       candidates: async () => candidates,
       onRevoke: (_id, close) => { revokes.push(close); return () => {}; },
-      every: clock.every,
+      every: (run, ms) => clock.every(run, ms),
       now: clock.now,
       ...extra,
     });

@@ -26,7 +26,7 @@ export function useTabReorder({ owner, tabs, strip, moveTab, failed, stale, outs
   moveTab: (tabId: string, boundary: number) => Promise<TabMoved>;
   failed: (error: unknown) => void;
   stale: () => void;
-  outside?: TabDragOut;
+  outside?: TabDragOut | undefined;
   /** A folded presentation can skip hidden neighbours without changing the authoritative IDs. */
   adjacentBoundary?: (tabId: string, direction: -1 | 1) => number | null;
   fixed?: boolean;

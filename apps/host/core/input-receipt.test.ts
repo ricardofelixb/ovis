@@ -9,14 +9,24 @@ import * as paneAgent from "../panes/pane-agent.ts";
 
 afterEach(() => mock.restore());
 
+/**
+ * A herdr-core attach whose keys Ovis leaves to hc (a mode it does not encode), so a key takes herdr's turn as elsewhere,
+ * whose cursor mode is hc's latest (`cursorModeCurrent`) or may be stale (a paused stream), and which writes what is typed
+ * into it literally to `typed` as the lane's pty writes go there.
+ */
+const heldKeysAttach = (cursorModeCurrent = true, typed: string[] = []): CoreAttachSession => Object.create(CoreAttachSession.prototype, {
+  encodeKeys: { value: () => null },
+  cursorModeCurrent: { value: cursorModeCurrent },
+  typeLiterally: { value: (bytes: string) => { typed.push(`pty ${bytes}`); return true; } },
+}) as CoreAttachSession;
+
 type Told = { type: string; id?: number; pane_id?: string; ok?: boolean; code?: string };
 
 function connection(told: Told[]): Client {
   return { data: connectionData({ deviceId: undefined, readOnly: false }), readyState: WebSocket.OPEN, send: (raw: string) => { told.push(JSON.parse(raw)); return 1; }, getBufferedAmount: () => 0, close: () => {} } as unknown as Client;
 }
 
-function lane(ready = true, pty: unknown = "pty") {
-  const typed: string[] = [];
+function lane(ready = true, pty: unknown = "pty", typed: string[] = []) {
   const told: Told[] = [];
   const phone = connection(told);
   const other = connection([]);
@@ -34,12 +44,15 @@ function lane(ready = true, pty: unknown = "pty") {
   });
   spyOn(client, "paneSendText").mockImplementation(async (_pane, text) => { typed.push(`text ${text}`); });
   const clients = new Set([phone, other]);
+  // set: the connection may no longer send (it turned to observe, say), as authorizeSocket says at each turn
+  const refusal = { code: null as string | null };
   const { inputFrames, typedInto, personTyped, serialize, lastTyped } = createInputLane({
     TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight: () => sighting, poke: () => {},
-    terminalAttach: async () => false, terminalAttachKnown: () => attached, mayType: () => true, authorizeSocket: () => {},
+    terminalAttach: async () => false, terminalAttachKnown: () => attached, mayType: () => true,
+    authorizeSocket: () => { if (refusal.code !== null) throw new client.HerdrError(refusal.code, "this connection can only watch"); },
   });
   const results = () => told.filter((frame) => frame.type === "input-result");
-  return { typed, results, clients, phone, other, inputFrames, typedInto, personTyped, serialize, lastTyped, keyStarted, answer };
+  return { typed, results, clients, phone, other, inputFrames, typedInto, personTyped, serialize, lastTyped, keyStarted, answer, refusal };
 }
 
 it.each([false, true])("records an ESC written through herdr without a terminal attachment, Stop: %s", async (stop) => {
@@ -134,7 +147,7 @@ it("answers queued typing with an id only once herdr typed it, and a connection 
 });
 
 it("types a lone cursor key queued behind a key into a herdr-core attach, which sends it in the program's mode then, and through herdr elsewhere", async () => {
-  for (const [pty, arrow] of [[Object.create(CoreAttachSession.prototype), "pty \u001b[A"], ["pty", "text \u001b[A"]] as const) {
+  for (const [pty, arrow] of [[heldKeysAttach(), "pty \u001b[A"], ["pty", "text \u001b[A"]] as const) {
     const { typed, results, phone, other, inputFrames, typedInto, keyStarted, answer } = lane(true, pty);
     const key = inputFrames.keys(phone, { type: "keys", pane_id: "w:p1", keys: ["left"] });
     await keyStarted;
@@ -150,10 +163,11 @@ it("types a lone cursor key queued behind a key into a herdr-core attach, which 
 });
 
 it("sends a lone cursor key as hc's named key while the herdr-core attach is paused, in order with the typing after it", async () => {
-  for (const [paused, sent] of [[true, ["pty a", "keys up", "text b"]], [false, ["pty a", "pty \u001bOA", "pty b"]]] as const) {
-    const attach = Object.create(CoreAttachSession.prototype) as CoreAttachSession;
-    if (paused) attach.pause();
-    const { typed, results, phone, other, inputFrames, typedInto, answer } = lane(true, attach);
+  // the typing behind the named key stays on the person's attach, in its turn
+  for (const [paused, sent] of [[true, ["pty a", "keys up", "pty b"]], [false, ["pty a", "pty \u001bOA", "pty b"]]] as const) {
+    const written: string[] = [];
+    const attach = heldKeysAttach(!paused, written);
+    const { typed, results, phone, other, inputFrames, typedInto, answer } = lane(true, attach, written);
     inputFrames.input(phone, { type: "input", pane_id: "w:p1", text: "a" });
     inputFrames.input(phone, { type: "input", pane_id: "w:p1", text: "\u001bOA", id: 4 });
     inputFrames.input(phone, { type: "input", pane_id: "w:p1", text: "b" });
@@ -164,6 +178,49 @@ it("sends a lone cursor key as hc's named key while the herdr-core attach is pau
     expect(results()).toEqual([{ type: "input-result", id: 4, pane_id: "w:p1", ok: true }]);
     expect(typedInto("w:p1")).toBe(4);
   }
+});
+
+it("answers numbered keys waiting in one batch each as refused with the reason when their connection may no longer send at their turn", async () => {
+  const { typed, results, phone, inputFrames, keyStarted, answer, refusal } = lane();
+  const first = inputFrames.keys(phone, { type: "keys", pane_id: "w:p1", keys: ["left"], id: 1 });
+  await keyStarted;
+  const waiting = inputFrames.keys(phone, { type: "keys", pane_id: "w:p1", keys: ["up"], id: 2 });
+  const joined = inputFrames.keys(phone, { type: "keys", pane_id: "w:p1", keys: ["down"], id: 3 });
+  refusal.code = "read_only";
+  answer();
+  const outcomes = await Promise.allSettled([first, waiting, joined]);
+  expect(outcomes.map((outcome) => outcome.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+  expect(typed).toEqual(["keys left"]);
+  expect(results()).toEqual([
+    { type: "input-result", id: 1, pane_id: "w:p1", ok: true },
+    { type: "input-result", id: 2, pane_id: "w:p1", ok: false, code: "read_only" },
+    { type: "input-result", id: 3, pane_id: "w:p1", ok: false, code: "read_only" },
+  ]);
+});
+
+it("answers keys with an id once herdr took them, and keys joined to a waiting batch each with their own", async () => {
+  const { typed, results, phone, inputFrames, keyStarted, answer } = lane();
+  const first = inputFrames.keys(phone, { type: "keys", pane_id: "w:p1", keys: ["left"], id: 5 });
+  await keyStarted;
+  inputFrames.input(phone, { type: "input", pane_id: "w:p1", text: "echo hi", id: 6 });
+  const second = inputFrames.keys(phone, { type: "keys", pane_id: "w:p1", keys: ["up"], id: 7 });
+  const joined = inputFrames.keys(phone, { type: "keys", pane_id: "w:p1", keys: ["down"], id: 8 });
+  expect(results()).toEqual([]);
+  answer();
+  await Promise.all([first, second, joined]);
+  expect(typed).toEqual(["keys left", "text echo hi", "keys up,down"]);
+  expect(results()).toEqual([5, 6, 7, 8].map((id) => ({ type: "input-result", id, pane_id: "w:p1", ok: true })));
+});
+
+it("answers keys with an id that are refused with the refusal's code, keys herdr cancelled as failed, and keys without an id not at all", async () => {
+  const notReady = lane(false);
+  await notReady.inputFrames.keys(notReady.phone, { type: "keys", pane_id: "w:p1", keys: ["left"], id: 1 });
+  await notReady.inputFrames.keys(notReady.phone, { type: "keys", pane_id: "w:p1", keys: ["left"] });
+  expect(notReady.results()).toEqual([{ type: "input-result", id: 1, pane_id: "w:p1", ok: false, code: "input_not_ready" }]);
+  const cancelled = lane();
+  spyOn(client, "paneSendKeys").mockRejectedValue(new client.HerdrError("cancelled", "the pane changed"));
+  await cancelled.inputFrames.keys(cancelled.phone, { type: "keys", pane_id: "w:p1", keys: ["left"], id: 2 });
+  expect(cancelled.results()).toEqual([{ type: "input-result", id: 2, pane_id: "w:p1", ok: false, code: "input_failed" }]);
 });
 
 it("answers typing written straight to the pty at once, a refusal with its code, and an input without an id not at all", () => {

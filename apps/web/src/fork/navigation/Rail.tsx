@@ -5,7 +5,7 @@ import { useSettings } from "../../lib/settings.ts";
 import { setPlace, usePlace } from "./place.ts";
 import "./Rail.css";
 
-function PlaceButton({ label, icon: Icon, current, footer, onClick }: { label: string; icon: LucideIcon; current?: boolean; footer?: boolean; onClick(): void }) {
+function PlaceButton({ label, icon: Icon, current, footer, onClick }: { label: string; icon: LucideIcon; current?: boolean; footer?: boolean; onClick(this: void): void }) {
   return <button type="button" className={footer ? "btn btn-ghost sidebar-footer-action fork-place-button" : "icon-button fork-place-button"} aria-label={label} title={label}
     aria-current={current ? "page" : undefined} onClick={onClick}><Icon aria-hidden="true" /></button>;
 }
@@ -21,7 +21,7 @@ export function ForkPlaceButtons({ footer = false, wide = false }: { footer?: bo
   </>;
 }
 
-export function ForkWorkspaceRail({ onSettings }: { onSettings(): void }) {
+export function ForkWorkspaceRail({ onSettings }: { onSettings(this: void): void }) {
   const { settings } = useSettings();
   const place = usePlace();
   const t = useT();

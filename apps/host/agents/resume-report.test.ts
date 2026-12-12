@@ -1,7 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
-import { codexResumeArgv } from "../approvals/codex.ts";
-import { claudeResumeArgv } from "./claude/claude-store.ts";
+import { codexResumeArgv } from "../approvals/codex-server-wire.ts";
+import { claudeResumeArgv } from "./claude/claude-argv.ts";
 import type { Terminal } from "../../../packages/hc/hc-api.generated.ts";
 import { agentResume, type FrontedTerminal, type ResumeProcesses, resumeReport, ResumeReports } from "./resume-report.ts";
 
@@ -229,8 +229,21 @@ describe("ResumeReports", () => {
     const { reports, writes, show } = setup("0.1.23", [t1]);
     show({ t1: "a" });
     const sweeping = reports.sweep();
-    reports.stop();
+    void reports.stop();
     await sweeping;
     expect(writes).toEqual([]);
+  });
+
+  it("says nothing of a sweep that fails once it was stopped: its server is ending, and the failure is the line's going", async () => {
+    const { reports, list } = setup("0.1.23", [t1]);
+    list(null as never);
+    const warned: unknown[] = [];
+    const warn = spyOn(console, "warn").mockImplementation((...args: unknown[]) => { warned.push(args); });
+    try {
+      const sweeping = reports.sweep();
+      void reports.stop();
+      await sweeping;
+    } finally { warn.mockRestore(); }
+    expect(warned).toEqual([]);
   });
 });

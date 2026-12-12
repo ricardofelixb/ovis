@@ -3,7 +3,7 @@ import { groupAgentTabs } from "./groupAgentTabs.ts";
 import { movedTabOrder } from "../../lib/tabOrder.ts";
 
 const tab = (id: string, workspace = "w") => ({ tab_id: id, workspace_id: workspace });
-const pane = (id: string, parent?: string, workspace = "w") => ({ pane_id: id, tab_id: id, workspace_id: workspace, parent_pane_id: parent });
+const pane = (id: string, parent?: string, workspace = "w") => ({ pane_id: id, tab_id: id, workspace_id: workspace, ...(parent === undefined ? {} : { parent_pane_id: parent }) });
 const ids = (tabs: ReturnType<typeof tab>[]) => tabs.map((tab) => tab.tab_id);
 
 it("hides job agent tabs and lists them on their parent in stable order without changing tabs", () => {

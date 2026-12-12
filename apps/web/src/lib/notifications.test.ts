@@ -105,7 +105,7 @@ describe("tab alerts shown through the worker", () => {
     const shown: Array<{ data: unknown; icon?: string }> = [];
     (globalThis as { Notification?: unknown }).Notification = { permission: "granted" };
     Object.defineProperty(globalThis, "document", { configurable: true, value: { hidden: true } });
-    const registration = { active: {}, showNotification: async (_title: string, options: { data: unknown; icon?: string }) => { shown.push({ data: options.data, icon: options.icon }); } };
+    const registration = { active: {}, showNotification: async (_title: string, options: { data: unknown; icon?: string }) => { shown.push({ data: options.data, ...(options.icon === undefined ? {} : { icon: options.icon }) }); } };
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serviceWorker: { getRegistration: async () => registration } } });
     return shown;
   }

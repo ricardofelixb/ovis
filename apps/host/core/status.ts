@@ -10,8 +10,7 @@ import { resolveAgentTasks } from "../panes/agent-task-session.ts";
 import { BackgroundWait } from "../panes/background-wait.ts";
 import { CardWaits, changedHands, type Roster } from "../panes/card-waits.ts";
 import { busyPanes, DESKTOP_ACTIVITY_FILE, trackDesktopActivity } from "../services/desktop-activity.ts";
-import { ClaudeSubagentStatus, plain } from "../agents/claude/claude-subagents.ts";
-import { codexLastTurnEnd, codexOpenRollout, paneCodexHome } from "../agents/codex/codex.ts";
+import { codexOpenRollout, paneCodexHome } from "../agents/codex/codex.ts";
 import { ClaudeTurnEnds } from "../agents/claude/claude-turn-ends.ts";
 import { CodexTurnEnds } from "../agents/codex/codex-turn-ends.ts";
 import { helperAlertsMuted } from "../../../packages/protocol/fork/alerts.ts";
@@ -27,7 +26,9 @@ import { cardPace } from "./card-pace.ts";
 import { StatusVerification } from "./status-verification.ts";
 import { HerdrLifetime } from "../herdr-host/herdr-lifetime.ts";
 import { Finishes, finishHerdrIdentity, herdrLifetime } from "../panes/finishes.ts";
-import { claudePanePid, claudePaneSession, forgetPaneTranscriptState, forgetTranscriptState, paneTranscript } from "../panes/conversation.ts";
+import { forgetPaneTranscriptState, forgetTranscriptState } from "../panes/transcript-state.ts";
+import { claudePanePid, claudePaneSession } from "../panes/transcript-claude.ts";
+import { paneTranscript } from "../panes/transcript-paths.ts";
 import { closeOpenCodeNative, releaseOpenCodePane, trackVerifiedOpenCodePanes } from "../panes/opencode-native.ts";
 import { opencodeDatabasePath } from "../agents/opencode/opencode.ts";
 import { OpencodeSubagentStatus } from "../agents/opencode/opencode-subagents.ts";
@@ -47,13 +48,16 @@ import { createOmoStatus, OMO_ALIASES, type OmoRest, type OmoStatus } from "../a
 import { ownStatuses } from "../panes/own-status.ts";
 import type { PendingInputs } from "../panes/pending-input.ts";
 import type { PreferenceStore } from "../services/preferences.ts";
-import { currentPrompt, forgetPromptAsking, type OmpLookups, onChatSubmitted, onPromptAnswering, promptWaitEnded, waitingCard } from "../panes/prompt.ts";
+import { onChatSubmitted } from "../panes/command-sends.ts";
+import { forgetPromptAsking, type OmpLookups, promptWaitEnded } from "../panes/prompt-askings.ts";
+import { currentPrompt, onPromptAnswering, waitingCard } from "../panes/prompt-read.ts";
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
-import { createPushService, defaultStateDir, type PushService } from "../services/notify/push.ts";
+import { createPushService, defaultStateDir } from "../services/notify/push.ts";
+import type { PushService } from "../services/notify/push-payload.ts";
 import { SessionPlans } from "../panes/session-plan.ts";
 import { readStatuslineContext } from "../agents/claude/statusline.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
-import type { VisitPane } from "../services/telemetry.ts";
+import type { VisitPane } from "../services/telemetry-records.ts";
 import type { UsageLoginService } from "../services/usage/usage-login.ts";
 import type { UsageService } from "../services/usage/usage.ts";
 import { broadcastMessage, type Client } from "./connections.ts";
@@ -61,7 +65,9 @@ import type { TelemetryIngress, TelemetrySurface } from "../../../packages/proto
 import { paneLastWords, stopInbox, watchInbox } from "../fork/services/inbox-widget.ts";
 import { readRawSnapshot, type RawSnapshotHub } from "./status-raw-snapshot.ts";
 import { statusCollectorArgs } from "./status-collector.ts";
-
+import { plain } from "../agents/claude/claude-subagent-files.ts";
+import { ClaudeSubagentStatus } from "../agents/claude/claude-subagent-status.ts";
+import { codexLastTurnEnd } from "../agents/codex/codex-turn-end.ts";
 const VISIT_READ_MS = 10 * 60_000;
 /** how long a pane whose session named no version waits before it is read again for the usage counts */
 const VERSION_RETRY_MS = 60 * 60_000;
@@ -92,7 +98,8 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   usage: UsageService;
   usageLogin: UsageLoginService;
 }) {
-  const lifetime = new HerdrLifetime(options.herdrIdentity ?? finishHerdrIdentity);
+  const herdrIdentity = options.herdrIdentity ?? finishHerdrIdentity;
+  const lifetime = new HerdrLifetime(herdrIdentity);
   const canDeliver = (id: string | null | undefined): boolean => id === null || (id === undefined ? !devices.gated : devices.has(id));
   const alertWebhook = createAlertWebhook({ stateDir: options.stateDir ?? defaultStateDir(), canDeliver });
   // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
@@ -514,6 +521,8 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     const rest = (pane: { pane_id: string; agent?: string | null; agent_status: AgentStatus }) => failed(pane) && (pane.agent_status === "done" || pane.agent_status === "unknown");
     return { ...snapshot, panes: snapshot.panes.map((pane) => rest(pane) ? { ...pane, agent_status: "idle" } : pane), agents: snapshot.agents.map((agent) => rest(agent) ? { ...agent, agent_status: "idle" } : agent) };
   };
+  /** the hub stopped: no snapshot refresh or timer starts after stop(), and a read under way drops its follow-up RPCs */
+  let stopped = false;
   const snapshotHub: RawSnapshotHub = {
     options, lifetime, remoteHc, completions, lastPanes, agentRead, paneClosed, agentExited, agentChangedAt, agentLifetime, agentSession, agentNow, lettaTitled, lettaRests, eventAgent, heard, restedOnTranscript, stoppedOnHook, hookPrompts, copilotPrompted, droppedPrompts, lateClaudeFailure, toldClaudePrompts, toldFailures, codexAlertTurn, atRest, codexTurnOver, claudeLate, failedRests, handsChanged, sameLettaApproval, gjcChanged, hearClaude, restingClaude,
     knowRoster: () => { rosterKnown = true; },
@@ -578,8 +587,81 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       toldFailures.get(pane.pane_id)?.agent === pane.agent ? { ...pane, agent_status: displayStatus(pane.pane_id, pane.agent_status) } : pane;
     return cards.apply({ ...snapshot, panes: snapshot.panes.map(display), agents: snapshot.agents.map(display) });
   };
+  // Strictly passive roster projection: returns the same SessionSnapshot shape without entering
+  // deliverySnapshot, readRawSnapshot, completions.readSnapshot, finishes.snapshot, gjcChanged, or drainPending.
+  const passiveSnapshot = async (): Promise<SessionSnapshot> => {
+    if (stopped) throw new HerdrError("connect_failed", "The status hub stopped");
+    // The identity is sampled, never observed: a replacement this read is first to notice runs none of the resets (one
+    // holds and clears the pending queue). Until an active read observes it, the roster is answered as herdr gives it,
+    // with none of the replaced runtime's overlays; so is an unidentified one.
+    // read beside the lifetime, not through it: `lifetime.observe` runs every reset the first time a reader sees one
+    const sample = () => ({ identity: herdrIdentity(), epoch: lifetime.epoch });
+    const before = sample();
+    const settled = () => {
+      const now = sample();
+      return now.identity === lifetime.known && now.identity === before.identity && now.epoch === before.epoch;
+    };
+    if (!settled()) return sessionSnapshot();
+    const order = options.orderSequence?.read();
+    const raw = await sessionSnapshot();
+    if (stopped) throw new HerdrError("connect_failed", "The status hub stopped");
+    if (!settled()) return raw;
+    const identity = before.identity;
+    // A wait herdr reports now is never hidden behind an older recorded status (a tracker's or a completion's): a passive
+    // read commits nothing, so it cannot tell a newer event from a stale one, and the fresh blocked wins. It is taken
+    // from the raw rows, before any overlay replaces it.
+    const freshBlocked = new Set([...raw.panes, ...raw.agents].filter((row) => row.agent_status === "blocked").map((row) => row.pane_id));
+    const named = failedRests(ownStatus.apply(raw));
+    const projectedStatus = (pane: { pane_id: string; agent?: string | null; agent_status: AgentStatus }): AgentStatus =>
+      freshBlocked.has(pane.pane_id) ? "blocked" : completions.current(pane.pane_id) ?? resting(pane.pane_id, pane.agent, pane.agent_status);
+    const passiveFailed = (pane: { pane_id: string; agent?: string | null; agent_status: AgentStatus }): boolean => {
+      if (pane.agent_status !== "blocked" && toldFailures.get(pane.pane_id)?.agent === pane.agent) return true;
+      if (pane.agent_status !== "idle") return false;
+      const rest = completions.failure(pane.pane_id);
+      if (rest === undefined) return false;
+      const bound = failedAgents.get(pane.pane_id);
+      const agent = agentNow.get(pane.pane_id) ?? null;
+      const life = agentLifetime.get(pane.pane_id) ?? 0;
+      return bound?.rest === rest ? bound.agent === agent && bound.lifetime === life : true;
+    };
+    const name = identity !== null ? herdrLifetime(identity) : undefined;
+    const finish_epoch = finishes.epoch;
+    const projected: SessionSnapshot = {
+      ...named,
+      finish_epoch,
+      ...(name === undefined ? {} : { herdr_lifetime: name }),
+      ...(order ?? {}),
+      panes: named.panes.map((pane) => {
+        const status = projectedStatus(pane);
+        const withStatus = status === pane.agent_status ? pane : { ...pane, agent_status: status };
+        const background = backgroundOf(pane.pane_id);
+        const waiting = waitingOn(pane.pane_id);
+        const plan = plans.summaryOf(pane.pane_id);
+        const context = options.hookContextOf?.(pane.pane_id, pane.agent) ?? plans.contextOf(pane.pane_id);
+        const finish_id = finishes.current(pane.pane_id);
+        return {
+          ...withStatus,
+          finish_id,
+          ...(passiveFailed(withStatus) ? { turn_failed: true as const } : {}),
+          ...(background > 0 ? { background_tasks: background } : {}),
+          ...(waiting ? { background_wait: true as const } : {}),
+          ...(plan !== null ? { plan } : {}),
+          ...(context !== null ? { context } : {}),
+        };
+      }),
+      agents: named.agents.map((agent) => {
+        const status = projectedStatus(agent);
+        return status === agent.agent_status ? agent : { ...agent, agent_status: status };
+      }),
+    };
+    const snapshot = copilotActivity.apply(projected);
+    if (toldFailures.size === 0) return cards.apply(snapshot);
+    const display = <T extends { pane_id: string; agent?: string | null; agent_status: AgentStatus }>(pane: T): T =>
+      toldFailures.get(pane.pane_id)?.agent === pane.agent ? { ...pane, agent_status: displayStatus(pane.pane_id, pane.agent_status) } : pane;
+    return cards.apply({ ...snapshot, panes: snapshot.panes.map(display), agents: snapshot.agents.map(display) });
+  };
   let visitReadAt = -Infinity;
-  function countVisit(snapshot?: ReturnType<typeof clientSnapshot>, visit: { surface?: TelemetrySurface; ingress?: TelemetryIngress } = {}): void {
+  function countVisit(snapshot?: ReturnType<typeof clientSnapshot>, visit: { surface?: TelemetrySurface | undefined; ingress?: TelemetryIngress | undefined } = {}): void {
     const telemetry = options.telemetry;
     if (!telemetry?.counting()) return;
     let agents: Promise<VisitPane[]> | VisitPane[] = [];
@@ -755,7 +837,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
         agentChangedAt.set(paneId, exitedAt);
         handsChanged(paneId);
       }
-      if (last?.agent) lastPanes.set(paneId, { ...last, agent: null, agent_session: undefined });
+      if (last?.agent) lastPanes.set(paneId, { ...last, agent: null, agent_session: null });
       if (waited) broadcastAll({ type: "session-changed" });
     }
     const was = settling;
@@ -791,7 +873,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
       agentSession.delete(paneId);
       agentChangedAt.set(paneId, readAt);
       const last = lastPanes.get(paneId);
-      if (last?.agent_session) lastPanes.set(paneId, { ...last, agent_session: undefined });
+      if (last?.agent_session) lastPanes.set(paneId, { ...last, agent_session: null });
     }
     agentNow.set(paneId, named[0]!.agent ?? null);
     agentRead.set(paneId, readAt);
@@ -827,8 +909,6 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   }
   /** never two reads at once: a slow read skips a tick rather than pile up */
   let cardReading: Promise<void> | null = null;
-  /** the hub stopped: no snapshot refresh or timer starts after stop(), and a read under way drops its follow-up RPCs */
-  let stopped = false;
   const codexLookTimers = lifetime.set<ReturnType<typeof setTimeout>>(clearTimeout);
   /** panes whose answer arrived while a card read was already in flight, to be read immediately after it finishes */
   lifetime.onReplace(() => { cardReading = null; });
@@ -839,7 +919,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     const agent = agentNow.get(pane.pane_id) ?? pane.agent ?? null;
     const kept = agentSession.get(pane.pane_id);
     const session = pane.agent_session?.agent === agent ? pane.agent_session
-      : kept?.agent === agent ? kept : undefined;
+      : kept?.agent === agent ? kept : null;
     return {
       ...pane,
       // a status event told before the program in front was known names no agent: the snapshot's then stands
@@ -882,7 +962,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     return run;
   }
   // an answer from a card carries both the wait the pane was in as the answer began and the per-asking identity that it
-  // matched (`apps/host/panes/prompt.ts`). Once delivered to a card the agent waits on on herdr-core:
+  // matched (`apps/host/panes/prompt-askings.ts`). Once delivered to a card the agent waits on on herdr-core:
   // - if that wait (or a wait begun in flight for the same asking) is active, mark it answered and trigger a read right
   //   away (or queue a follow-up behind an in-flight tick) so the first post-delivery read without a card ends it;
   // - if no wait exists yet, record the answered asking for this pane lifetime so a subsequent periodic `cardTick`
@@ -901,7 +981,7 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
   });
 
   /** `askedAt`: a status replayed from a snapshot asked for then, which the queue takes as that snapshot (`pending.baseline`) */
-  function reportStatus(paneId: string, raw: AgentStatus, agent: string | null, { askedAt, time }: { askedAt?: number; time?: CoreStatusTime } = {}): void {
+  function reportStatus(paneId: string, raw: AgentStatus, agent: string | null, { askedAt, time }: { askedAt?: number | undefined; time?: CoreStatusTime | undefined } = {}): void {
     const valid = lifetime.capture();
     const told = toldFailures.get(paneId);
     if (told !== undefined) {
@@ -1239,5 +1319,5 @@ export function createStatusHub<Owner, Lease>({ options, devices, preferences, c
     get taskAgents() { return taskAgents; },
     get plans() { return plans; },
     get cards() { return cards; },
-    cardTick, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks: () => codex.looks() };
+    cardTick, clientSnapshot, passiveSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector: tracked, waitTimer, hookTurn, contextChanged, codexLooks: () => codex.looks() };
 }

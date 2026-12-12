@@ -126,7 +126,7 @@ function openScreen(ws: ServerWebSocket<ScreenSocketData>): void {
   ws.data.waiting = [];
   upstream.addEventListener("open", () => {
     for (const message of ws.data.waiting ?? []) upstream.send(message);
-    ws.data.waiting = undefined;
+    delete ws.data.waiting;
   });
   upstream.addEventListener("message", (event) => {
     // 0: Bun dropped it, the browser that far behind; a VNC stream short of bytes is broken, so it ends and the view reconnects
@@ -145,7 +145,7 @@ export function withScreenSockets<T extends object>(core: WebSocketHandler<T>): 
       else return core.open?.(ws as ServerWebSocket<T>);
     },
     message(ws, message) {
-      if (!isScreen(ws)) return core.message(ws as ServerWebSocket<T>, message);
+      if (!isScreen(ws)) return core.message?.(ws as ServerWebSocket<T>, message);
       const data = typeof message === "string" ? message : Uint8Array.from(message);
       if (ws.data.waiting) ws.data.waiting.push(data);
       else ws.data.upstream?.send(data);

@@ -1,7 +1,8 @@
 import { FORK_PANE_VIEW_PATH } from "../../../../packages/protocol/fork/pane.ts";
 import { HcReplyError } from "../../../../packages/hc/connection.ts";
 import { coreConnection } from "../../herdr-core/runtime.ts";
-import { errorResponse, jsonResponse, readJsonObject } from "../../platform/http.ts";
+import { errorResponse } from "../../herdr/worded-errors.ts";
+import { jsonResponse, readJsonObject } from "../../platform/http.ts";
 import { readCapped } from "../../platform/remote-json.ts";
 import { capabilities } from "../../runtime/capabilities.ts";
 

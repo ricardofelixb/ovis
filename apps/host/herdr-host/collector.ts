@@ -163,7 +163,7 @@ export function parseStatusFrame(frame: EventFrame): { paneId: string; status: A
 export type StructureEvent =
   | { kind: "pane-ended"; paneId: string }
   | { kind: "holder-lost" }
-  | { kind: "structure-changed"; closed?: string; moved?: { previousPaneId: string; paneId: string; workspaceId?: string; status: AgentStatus; agent: string | null }; created?: { paneId: string; status: AgentStatus }; scopedClose?: true };
+  | { kind: "structure-changed"; closed?: string; moved?: { previousPaneId: string; paneId: string; workspaceId?: string | undefined; status: AgentStatus; agent: string | null }; created?: { paneId: string; status: AgentStatus }; scopedClose?: true };
 
 export function parseFocusFrame(frame: EventFrame): string | null {
   const data = frame.data as { type?: unknown; pane_id?: unknown } | undefined;

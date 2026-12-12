@@ -6,7 +6,7 @@ import type { HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { InboxWidgetRow } from "../../../../packages/protocol/fork/inbox-widget.ts";
 import type { PushPayload } from "../../../../packages/protocol/push.ts";
 import webpush from "web-push";
-import { RELAY_MAX_BODY_BYTES, type PushService } from "../../services/notify/push.ts";
+import { RELAY_MAX_BODY_BYTES, type PushService } from "../../services/notify/push-payload.ts";
 import { InboxWidget, inboxMessage, inboxOrder, shownWords, stopInbox, watchInbox, type LastWords } from "./inbox-widget.ts";
 
 const dirs: string[] = [];

@@ -4,6 +4,8 @@ import { ACCOUNT_OPENS_ALL_CAPABILITY } from "../../../../packages/protocol/acco
 import { OUTPUT_STALLED_CLOSE_CODE } from "../../../../packages/protocol/terminal-flow.ts";
 import { TERMINAL_ZSTD } from "../../../../packages/protocol/terminal-zstd.ts";
 import { MACHINE_ACTIONS } from "../../../../packages/protocol/machines.ts";
+import { inputLedgerReaches, type WriteStamp } from "../../../../packages/protocol/input-ledger.ts";
+import { forwardersTo } from "./relay/otherPcs.ts";
 import { ConnectionTrace } from "./connectionTrace.ts";
 import { abandonNativeReads, getTransport, type Transport, type WebSocketLike } from "./transport.ts";
 import { backoffDelay, type CarrierNotice, type ConnectionState } from "./connectionState.ts";
@@ -58,6 +60,9 @@ export function markTyped(): number {
   return ++keyClock;
 }
 
+
+/** the frames that put bytes into a pane's pty, which typing drawn ahead of its echo counts (inputCount) */
+const INPUT_FRAMES: ReadonlySet<ClientMessage["type"]> = new Set(["input", "keys", "submit", "insert", "secret", "pending-action"]);
 
 /**
  * Two policies live here:
@@ -229,6 +234,8 @@ export class HerdrSocket {
     this.conn.connectionState = "connecting";
     this.trace.record("connect", { attempt: this.conn.retries });
     this.conn.features = new Set();
+    this.conn.inputLedgerHops = 0;
+    this.conn.paneWrites.clear();
     this.conn.inputReady.clear();
     this.conn.outputSeen.clear();
     this.conn.zstdStreams.clear();
@@ -610,6 +617,11 @@ export class HerdrSocket {
 
   private rawSend(message: ClientMessage): void {
     this.conn.socket?.send(JSON.stringify(message));
+    // counted as the frame leaves, not when an async send settles (inputCount)
+    if (INPUT_FRAMES.has(message.type) && "pane_id" in message) {
+      this.inputsSent.set(message.pane_id, this.inputCount(message.pane_id) + 1);
+      for (const listener of [...this.inputListeners]) listener(message.pane_id);
+    }
   }
 
   private sendRole(): void { this.conn.hostMode = this.conn.mode; this.rawSend({ type: "role", mode: this.conn.mode }); }
@@ -668,6 +680,7 @@ export class HerdrSocket {
 
   attach(paneId: string, cols: number, rows: number, keepSize = false, windowsFit = false): void {
     this.conn.outputSeen.delete(paneId);
+    this.conn.paneWrites.delete(paneId);
     this.conn.inputReady.delete(paneId);
     this.changeLease(paneId);
     this.conn.attached.set(paneId, { cols, rows, keepSize, releaseSizeOwed: !keepSize, windowsFit, announcementOwed: keepSize || this.conn.mode === "observe" });
@@ -722,6 +735,7 @@ export class HerdrSocket {
 
   detach(paneId: string): void {
     this.conn.outputSeen.delete(paneId);
+    this.conn.paneWrites.delete(paneId);
     this.conn.inputReady.delete(paneId);
     this.changeLease(paneId);
     this.conn.attached.delete(paneId);
@@ -777,6 +791,20 @@ export class HerdrSocket {
    */
   typesArrows(): boolean {
     return this.conn.features.has("terminal-modes");
+  }
+
+  /**
+   * Whether this PC's output stamps reach this page whole: it lists `input-ledger` and each forwarding PC on the route
+   * the socket takes (forwardersTo) marked its hop. Used by nothing yet; prediction reads it next.
+   */
+  inputLedger(): boolean {
+    const machine = new URL(this.url, "http://localhost").searchParams.get("machine_id");
+    return inputLedgerReaches({ features: [...this.conn.features], input_ledger_hops: this.conn.inputLedgerHops }, forwardersTo(machine));
+  }
+
+  /** The stamp of the pane's last output frame (`input-ledger`), or undefined. */
+  paneWrites(paneId: string): WriteStamp | undefined {
+    return this.conn.paneWrites.get(paneId);
   }
 
   unwatch(paneId: string): void {
@@ -971,6 +999,18 @@ export class HerdrSocket {
 
   /** `typedAt`: when the keys were captured (markTyped), for keys that waited; see takesKey */
   sendKeys(paneId: string, keys: string[], typedAt?: number): boolean { return wsInput.sendKeys(this.conn, this.ports, paneId, keys, typedAt); }
+
+  /** inputs this page sent to a pane over any path (keys, lines, composer sends, secrets): typing drawn ahead of its echo
+   *  (terminalInput/predict.ts) stops once one it did not type left */
+  inputCount(paneId: string): number { return this.inputsSent.get(paneId) ?? 0; }
+
+  private readonly inputsSent = new Map<string, number>();
+  private readonly inputListeners = new Set<(paneId: string) => void>();
+  /** called as each input frame leaves for a pane (inputCount just moved); returns the unsubscribe */
+  onInputSent(listener: (paneId: string) => void): () => void {
+    this.inputListeners.add(listener);
+    return () => { this.inputListeners.delete(listener); };
+  }
 
   close(): void {
     this.trace.close();

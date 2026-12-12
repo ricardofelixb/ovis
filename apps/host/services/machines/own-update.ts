@@ -1,4 +1,3 @@
-import { appBuild } from "../updates/app-revision.ts";
 /**
  * The PC's own Ovis updating itself, asked over SSH (MachineManager.prepare): what it offers, and the install asked of
  * it, followed until its new version registers. The manager's tunnel, timing and stages come through OwnUpdateManager.
@@ -186,27 +185,4 @@ export async function runOwnUpdate(manager: OwnUpdateManager, job: JobState, ssh
     if (!started && status && Date.now() >= startBy) throw new Error(`This PC's Ovis did not start its update within ${Math.max(1, Math.round(manager.ownUpdateStartMs / 1000))} seconds of being asked. Check its Settings → Updates there, then reconnect.`);
     await manager.pause(job.abort.signal);
   }
-}
-
-const NEWER_THAN_APP = "That release is newer than this app, which would then refuse to connect to that PC: update this app first, then this PC.";
-const UNKNOWN_RELEASE = "That PC offers a release that does not tell its version, so this app cannot check that it would still connect to that PC: update it on that PC.";
-const releaseRank = (version: string): number[] | null => {
-  const parts = /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-beta\.(\d{1,6}))?$/.exec(version);
-  return parts ? [Number(parts[1]), Number(parts[2]), Number(parts[3]), parts[4] === undefined ? Infinity : Number(parts[4])] : null;
-};
-export function sameRelease(a: string | null | undefined, b: string): boolean {
-  const [x, y] = [a ? releaseRank(a.replace(/^v/, "").replace(/\+.*$/, "")) : null, releaseRank(b.replace(/^v/, "").replace(/\+.*$/, ""))];
-  return !!x && !!y && x.every((part, i) => part === y[i]);
-}
-function newerThanThisApp(version: string | null | undefined): boolean {
-  if (!version) return false;
-  const [a, b] = [releaseRank(version), releaseRank(appBuild.version())];
-  if (!a || !b) return true;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
-  return false;
-}
-/** why an offered own update may not be started from here: a release past this app (which would then refuse that PC), or one it cannot check */
-export function pastThisApp(offer: { updatable: boolean; latest_version: string | null } | null | undefined): string | null {
-  if (!offer?.updatable) return null;
-  return !offer.latest_version ? UNKNOWN_RELEASE : newerThanThisApp(offer.latest_version) ? NEWER_THAN_APP : null;
 }

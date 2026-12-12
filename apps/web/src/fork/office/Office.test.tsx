@@ -62,7 +62,8 @@ describe("the pixel office", () => {
     await draw({ agentsView: "office" });
     expect(all(".agent-item")).toEqual([]);
     // as Pixel HQ's: a pet keeps its desk, in the roster's order, not the list's sort by state
-    expect(all(".fork-office-desk").map((desk) => desk.dataset["pane"]).sort()).toEqual(rows.sort());
+    const byId = (a: string | undefined, b: string | undefined) => (a ?? "").localeCompare(b ?? "");
+    expect(all(".fork-office-desk").map((desk) => desk.dataset["pane"]).sort(byId)).toEqual(rows.sort(byId));
     const species = (pane: string) => all(`.fork-office-desk[data-pane="${pane}"] .office-pet`)[0]?.dataset["species"];
     expect([species("w1C:p1"), species("w1D:p1"), species("w1E:p1")]).toEqual(["crab", "bot", "sheep"]);
     expect(all(".agent-section-toggle")).toHaveLength(1);

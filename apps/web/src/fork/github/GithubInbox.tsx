@@ -78,10 +78,10 @@ function openLinked(onOpenList: () => void) {
 
 const pullPageActions = { close: closeGithubPull, openSibling: openGithubSibling, refreshListing: refreshGithubListing };
 
-export interface ViewProps { wide: boolean; watching: boolean; onOpened(opened: WorktreeOpened): void }
+export interface ViewProps { wide: boolean; watching: boolean; onOpened(this: void, opened: WorktreeOpened): void }
 
 /** One line in App's pane area: while GitHub is the wide column's section, its page (or a placeholder) covers the chat. */
-export function ForkGithubPane({ wide, watching, onOpened, onOpenList }: ViewProps & { onOpenList?(): void }) {
+export function ForkGithubPane({ wide, watching, onOpened, onOpenList }: ViewProps & { onOpenList?(this: void): void }) {
   const { settings } = useSettings();
   const current = usePlace();
   const open = useOpenPull();

@@ -11,6 +11,8 @@ export interface BundleManifest {
   version: string;
   revision?: string;
   assets: Record<string, { url: string; sha256: string }>;
+  /** the bundle's bridge answers the protected channel (bridge-channel.ts); written by scripts/build-remote-bundle.ts */
+  bridge_channel?: boolean;
 }
 interface BundleSourceOptions { manifest?: string; directory?: string }
 export async function bundleManifestSource(platform: string, options: BundleSourceOptions = {}): Promise<string> {
@@ -26,9 +28,22 @@ export async function bundleManifestSource(platform: string, options: BundleSour
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   return `https://github.com/ricardofelixb/ovis/releases/download/remote-v${RELEASE_VERSION}/manifest.json`;
 }
+/**
+ * Whether this app carries a bridge bundle of its own for `platform` whose bridge answers the protected channel: a local
+ * manifest (a build that ran `bun run build:remote`, or OVIS_BUNDLE_MANIFEST) of this app's bundle version that says so.
+ * A manifest from before the channel, whatever its files, does not; nor does the published one, which the release names.
+ */
+export async function carriesChannelBundle(platform: string): Promise<boolean> {
+  try {
+    const source = await bundleManifestSource(platform, { directory: join(ROOT, "remote-bundles") });
+    if (/^https?:\/\//.test(source)) return false;
+    const manifest = JSON.parse(await readFile(source, "utf8")) as Partial<BundleManifest>;
+    return manifest.version === RELEASE_VERSION && manifest.revision === REMOTE_BUNDLE_VERSION && manifest.bridge_channel === true && manifest.assets?.[platform] !== undefined;
+  } catch { return false; }
+}
 export interface BundleFile { path: string; sha256: string; size: number }
 interface BundleFileOptions extends BundleSourceOptions {
-  cacheDir?: string;
+  cacheDir?: string | undefined;
   onProgress?(done: number, total: number | null): void;
 }
 

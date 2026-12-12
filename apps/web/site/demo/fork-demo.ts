@@ -2,20 +2,20 @@ import { HIDDEN_WORKSPACE_ID } from "../../../../packages/protocol/fork/pane.ts"
 import type { ConversationTurn, PullRequestEntry, PullRequestListing, SessionSnapshot, WorkspaceCreated, WorkspaceInfo, WorktreeEntry } from "../../../../packages/protocol/protocol.ts";
 import { demoGithubFiles, demoGithubPull, demoGithubPulls } from "../../src/fork/github/githubDemo.ts";
 import { demoNotes } from "../../src/fork/notes/notesDemo.ts";
-import { error, json } from "./responses.ts";
+import { error, json } from "./respond.ts";
 
 type ForkDemo = {
-  snapshot(): SessionSnapshot;
+  snapshot(this: void): SessionSnapshot;
   repositories: ReadonlyMap<string, { repoName: string; repoKey: string; checkouts: readonly Pick<WorktreeEntry, "branch" | "path">[] }>;
-  body(): Promise<Record<string, unknown>>;
+  body(this: void): Promise<Record<string, unknown>>;
 };
 
-export function forkDemoRoute(url: URL, method: string, init: RequestInit | undefined, demo: ForkDemo): Response | Promise<Response> | undefined {
+export function forkDemoRoute(url: URL, method: string, demo: ForkDemo): Response | Promise<Response> | undefined {
   const { pathname: path, searchParams: query } = url;
   const { snapshot, repositories, body } = demo;
   if (path === "/api/screen") return error("unavailable", "The demo has no desktop to show.", 404);
   if (path === "/api/speech") return error("unavailable", "The demo cannot read aloud", 503);
-  if (path === "/api/fork/notes" || path === "/api/fork/notes/file") return demoNotes(method, url, init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined);
+  if (path === "/api/fork/notes" || path === "/api/fork/notes/file") return method === "GET" || method === "DELETE" ? demoNotes(method, url, undefined) : body().then((request) => demoNotes(method, url, request));
   // the Pixel office's board, resting on one workspace: two of its pull requests merged today
   if (path === "/api/fork/github/merged") return method === "GET" ? json({ repository: "acme/checkout-api", merged: 2 }) : error("method_not_allowed", "use GET", 400);
   if (path === "/api/fork/github/pulls") return method === "GET" ? json(demoGithubPulls(snapshot().workspaces)) : error("method_not_allowed", "use GET", 400);
@@ -42,7 +42,7 @@ export function forkDemoRoute(url: URL, method: string, init: RequestInit | unde
     const repo = snapshot().workspaces.find((candidate) => candidate.workspace_id === workspaceId)?.worktree;
     const known = repo ? repositories.get(repo.repo_key) : undefined;
     if (!repo || !known) return error("not_git_repository", "the workspace is not in a repository", 404);
-    if (request) return json({ ref: `origin/${String(request["branch"] ?? "")}` });
+    if (request) return json({ ref: `origin/${typeof request["branch"] === "string" ? request["branch"] : ""}` });
     const now = Date.now();
     const rows: Array<Pick<PullRequestEntry, "number" | "title" | "branch" | "draft" | "checks" | "review" | "author"> & { minutes: number }> = [
       { number: 142, title: "Retry the export when the connection drops", branch: "feat/export-guard", draft: false, checks: "passing", review: "approved", author: "demo", minutes: 120 },
@@ -69,9 +69,9 @@ export function demoWorkspaceIndex(workspaces: readonly WorkspaceInfo[]): number
 }
 
 type HiddenDemo = {
-  snapshot(): SessionSnapshot;
-  createDemoWorkspace(cwd: string, label: string, agent: string | null, worktree?: NonNullable<WorkspaceInfo["worktree"]>, id?: string): WorkspaceCreated;
-  addAgent(pane: SessionSnapshot["panes"][number]): void;
+  snapshot(this: void): SessionSnapshot;
+  createDemoWorkspace(this: void, cwd: string, label: string, agent: string | null, worktree?: NonNullable<WorkspaceInfo["worktree"]>, id?: string): WorkspaceCreated;
+  addAgent(this: void, pane: SessionSnapshot["panes"][number]): void;
   keyOfPane: Map<string, string>;
   chats: Map<string, { turns: ConversationTurn[]; metadata: { model: string; reasoning_effort: string } }>;
 };

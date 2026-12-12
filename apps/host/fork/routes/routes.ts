@@ -50,8 +50,8 @@ export function routeForkApi(request: Request, url: URL, ctx: ServerContext, cal
       const endpoint = machines?.endpoint(machineId);
       if (!endpoint) return jsonResponse({ error: { code: "machine_offline", message: "This PC is disconnected" } }, 503);
       const machine = { endpoint, track: (close: () => void) => machines!.trackTerminal(machineId, close) };
-      return handlePiVoiceRequest(request, url, ctx.upgrade, ctx.services.piVoice, { ...caller, machine });
+      return handlePiVoiceRequest(request, url, (request, options) => ctx.upgrade(request, options), ctx.services.piVoice, { ...caller, machine });
     }
-    return handlePiVoiceRequest(request, url, ctx.upgrade, ctx.services.piVoice, caller);
+    return handlePiVoiceRequest(request, url, (request, options) => ctx.upgrade(request, options), ctx.services.piVoice, caller);
   })();
 }

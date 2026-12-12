@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 
 import { PI_VOICE_PATH, PI_VOICE_STATUS_PATH, parsePiFrame } from "../../../packages/protocol/pi-voice.ts";
 import { FrameType } from "../../../packages/mux/relay-mux.ts";
-import { RelaySession, type RelaySessionOptions } from "../relay/session.ts";
+import { RelaySession } from "../relay/session.ts";
+import type { RelaySessionOptions } from "../relay/session-options.ts";
 import { bounded, relayConnection, relayDevice, relayFixture } from "../relay/test-helpers.ts";
 import { PiVoiceHub } from "./services/pi-voice.ts";
 

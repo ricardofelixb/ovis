@@ -1,4 +1,4 @@
-import { herdrSocketPath, type HerdrSubscription, type SubscribeHandlers, type Subscription } from "./channel.ts";
+import { type HandOff, herdrSocketPath, type HerdrSubscription, type SubscribeHandlers, type Subscription } from "./channel.ts";
 import { servedWire, wireCall, wireSubscription } from "./wire.ts";
 import { socketAccepts, socketAddress, socketCall, socketMayListen, socketSubscribe } from "./legacy/socket.ts";
 
@@ -8,14 +8,14 @@ export { refusedSocket } from "./legacy/socket.ts";
 /**
  * The runtime selector: which runtime answers a call to `socketPath`. A runtime served in this process under that
  * address (herdr-core, wire.ts) answers it there; any other address is dialled as herdr's socket (legacy/socket.ts).
- * The one non-test file outside legacy/ that imports it (apps/host/legacy-herdr.conventions.test.ts), so legacy herdr
- * goes by this file alone.
+ * With its terminal half (terminal-select.ts), the only non-test files outside legacy/ that import it
+ * (apps/host/legacy-herdr.conventions.test.ts), so legacy herdr goes by these two files alone.
  */
 
-/** One request, for herdrRpc (client.ts); `connected` is told once the runtime is reached. */
-export function callRuntime(socketPath: string, id: string, method: string, params: object, timeoutMs: number, guard: (() => boolean) | undefined, confirm: (() => Promise<boolean>) | undefined, connected: () => void): Promise<unknown> {
+/** One request, for herdrRpc (client.ts); `connected` is told once the runtime is reached, `handOff` where it hands a write's bytes to the pane. */
+export function callRuntime(socketPath: string, id: string, method: string, params: object, timeoutMs: number, guard: (() => boolean) | undefined, confirm: (() => Promise<boolean>) | undefined, connected: () => void, handOff?: HandOff): Promise<unknown> {
   const served = servedWire(socketPath);
-  return served !== null ? wireCall(served, id, method, params, timeoutMs, guard, confirm, connected) : socketCall(socketPath, id, method, params, timeoutMs, guard, confirm, connected);
+  return served !== null ? wireCall(served, id, method, params, timeoutMs, guard, confirm, connected, handOff) : socketCall(socketPath, id, method, params, timeoutMs, guard, confirm, connected, handOff);
 }
 
 /** The address a dial to `socketPath` reaches (legacy/socket.ts): what client.ts's focus queue keys a runtime by. */

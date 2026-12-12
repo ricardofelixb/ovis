@@ -74,7 +74,7 @@ export function useLoop<T extends Element>(spec: LoopSpec | null): (element: T |
     element.current = node;
     if (node === null || next === "" || typeof node.animate !== "function") return;
     const { keyframes, duration, easing, direction, at }: LoopSpec = JSON.parse(next);
-    const animation = node.animate(keyframes, { duration, easing, direction, iterations: Infinity });
+    const animation = node.animate(keyframes, { duration, easing, ...(direction ? { direction } : {}), iterations: Infinity });
     // a cancel rejects its finish, which an endless loop never reaches: nothing waits on it
     animation.finished.catch(() => {});
     if (at !== undefined) animation.currentTime = at;

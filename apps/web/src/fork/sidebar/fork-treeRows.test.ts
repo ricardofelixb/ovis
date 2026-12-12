@@ -6,7 +6,7 @@ import { agentRoster } from "../../lib/agentRoster.ts";
 import { agentTabName } from "../../lib/sidebarAgents.ts";
 import { forkAgentsRoster, forkTreeOn, forkTreeRows, forkTreeTab } from "./treeRows.ts";
 
-const entry = (id: string, parent?: string) => ({ pane: { pane_id: id, parent_pane_id: parent } });
+const entry = (id: string, parent?: string) => ({ pane: { pane_id: id, ...(parent === undefined ? {} : { parent_pane_id: parent }) } });
 type Entry = ReturnType<typeof entry>;
 const ids = (rows: readonly Entry[]) => rows.map((row) => row.pane.pane_id);
 const folds = (open: string[] = [], selectedPaneId: string | null = null, fold = true) => ({
