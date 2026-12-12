@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRIDGE_PROTOCOL, REMOTE_BUNDLE_VERSION, type Machine, type MachineEvent, type PcInstallJob, type SetupJob, type SshTarget } from "../../../../packages/protocol/machines.ts";
+import { BRIDGE_PROTOCOL, REMOTE_BUNDLE_VERSION as RELEASE_VERSION, type Machine, type MachineEvent, type PcInstallJob, type SetupJob, type SshTarget } from "../../../../packages/protocol/machines.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import type { CompletionTracker } from "../../panes/completion.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
@@ -780,7 +781,7 @@ describe("verify", () => {
     expect(older).toBeInstanceOf(MachineActionRequired);
     expect(older).toMatchObject({ action: "update_bridge" });
     expect(await verify(SOCKET, true)).toMatchObject({ identity: { bundle_version: "older" } });
-    answer = identity({ bundle_version: String(Number(REMOTE_BUNDLE_VERSION) + 1) });
+    answer = identity({ bundle_version: String(Number(RELEASE_VERSION) + 1) });
     expect(await verify().catch((error: unknown) => error)).toMatchObject({ action: "bridge_conflict", newerServer: true });
     answer = identity({ bundle_version: "older", managed_remote: false });
     expect(await verify().catch((error: unknown) => error)).toMatchObject({ action: "setup" });

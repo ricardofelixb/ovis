@@ -12,7 +12,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as net from "node:net";
 import { join } from "node:path";
-import { BRIDGE_PROTOCOL, REMOTE_BUNDLE_VERSION, type Machine, type SetupJob, type SshTarget } from "../../../../packages/protocol/machines.ts";
+import { BRIDGE_PROTOCOL, REMOTE_BUNDLE_VERSION as RELEASE_VERSION, type Machine, type SetupJob, type SshTarget } from "../../../../packages/protocol/machines.ts";
+import { REMOTE_BUNDLE_VERSION } from "../../fork/platform/bundle-version.ts";
 import { CompletionTracker } from "../../panes/completion.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import { WAITING_FOR_WINDOWS_LOGIN } from "../../herdr-host/windows-herdr-start.ts";
@@ -32,7 +33,7 @@ const bridge = (fields: Partial<BridgeDescriptor> = {}): BridgeDescriptor => {
   // its protected channel answers on the port its forward names, with the stand-ins' one key
   return { ...made, bridge_key: FIXTURE_BRIDGE.publicKey, channel_port: made.port };
 };
-const olderBundle = String(Number(REMOTE_BUNDLE_VERSION) - 1);
+const olderBundle = String(Number(RELEASE_VERSION) - 1);
 
 interface Scenario {
   /** the PC as the dialog or the saved row names it */
