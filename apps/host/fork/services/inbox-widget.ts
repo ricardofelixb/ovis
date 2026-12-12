@@ -49,7 +49,7 @@ export function shownWords(summary: PaneSummary | null): string | null {
   const text = summary.text.replace(/\*\*|__|`/g, "").replace(/^#+\s*/, "").replace(/\s+/g, " ").trim();
   if (text === "") return null;
   const said = summary.role === "user" ? `You: ${text}` : text;
-  return said.length > WORDS_MAX ? `${[...said].slice(0, WORDS_MAX - 1).join("").trimEnd()}…` : said;
+  return said.length > WORDS_MAX ? `${Array.from(said).slice(0, WORDS_MAX - 1).join("").trimEnd()}…` : said;
 }
 
 /**

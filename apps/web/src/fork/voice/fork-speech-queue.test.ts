@@ -31,7 +31,7 @@ const realContext = (globalThis as { AudioContext?: unknown }).AudioContext;
 beforeAll(() => {
   Object.assign(globalThis, { AudioContext: FakeAudioContext });
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-    const { text } = JSON.parse(String(init?.body)) as { text: string };
+    const { text } = JSON.parse(typeof init?.body === "string" ? init.body : "") as { text: string };
     asked.push(text);
     if (held.has(text)) await new Promise<void>((resolve) => held.set(text, resolve));
     const body = streamed.get(text) ?? new ReadableStream<Uint8Array>({

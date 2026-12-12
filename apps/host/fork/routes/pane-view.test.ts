@@ -54,7 +54,7 @@ it("hands another PC's pane to that PC with its token", async () => {
     const [url, init] = fetched.mock.calls[0]!;
     expect(url).toBe(`http://pc2:7317${FORK_PANE_VIEW_PATH}`);
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer t2");
-    expect(JSON.parse(String(init?.body))).toEqual({ machine_id: "local", pane_id: "p9", hidden: true });
+    expect(JSON.parse(typeof init?.body === "string" ? init.body : "")).toEqual({ machine_id: "local", pane_id: "p9", hidden: true });
     expect((await ask({ machine_id: "gone", pane_id: "p9", hidden: true })).status).toBe(503);
   } finally { fetched.mockRestore(); }
 });

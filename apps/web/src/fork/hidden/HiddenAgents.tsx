@@ -11,7 +11,7 @@ import { paneStatus } from "../../lib/status.ts";
 import { hiddenMachines } from "./hiddenAgents.ts";
 
 export function HiddenAgents({ machines, shown, watching, onSelect }: {
-  machines: readonly Machine[]; shown: readonly Machine[]; watching: boolean; onSelect(machineId: string, paneId: string): void;
+  machines: readonly Machine[]; shown: readonly Machine[]; watching: boolean; onSelect(this: void, machineId: string, paneId: string): void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);

@@ -280,7 +280,7 @@ function connect(active: Call, machineId: string, paneId: string, voice: PiVoice
     audio,
     audioContext,
     createPeer: () => new RTCPeerConnection(),
-    callAudio: Boolean(mirror?.notice),
+    callAudio: mirror?.notice !== undefined,
     send: (frame) => { if (call === active) send(frame); },
     // a call that has ended still holds its media for a moment: its failing then is not this call's
     onFailed: () => {

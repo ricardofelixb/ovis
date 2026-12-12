@@ -7,7 +7,7 @@ import { REMOTE_BUNDLE_VERSION, sourceBundleVersion } from "./bundle-version.ts"
 interface SourceBundleOptions {
   root?: string;
   version?: string;
-  build?(platform: string, root: string): Promise<void>;
+  build?(this: void, platform: string, root: string): Promise<void>;
 }
 const builds = new Map<string, Promise<void>>();
 

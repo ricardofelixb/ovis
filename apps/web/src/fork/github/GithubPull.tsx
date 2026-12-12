@@ -92,10 +92,10 @@ function StackBox({ detail, openSibling }: { detail: GithubPullDetail; openSibli
 /** A tab's name with its count, when there is one. */
 const counted = (label: string, count: number): string => count > 0 ? `${label} ${count}` : label;
 
-type PullPageActions = { close(): void; openSibling(repository: string, number: number, url: string): void; refreshListing(): void };
+type PullPageActions = { close(this: void): void; openSibling(this: void, repository: string, number: number, url: string): void; refreshListing(): void };
 
 /** One pull request, drawn from GitHub's API in Ovis's own design: the wide pane's page, or the phone's screen. */
-export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pull: GithubPull; wide: boolean; watching: boolean; actions: PullPageActions; onOpened(opened: WorktreeOpened): void }) {
+export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pull: GithubPull; wide: boolean; watching: boolean; actions: PullPageActions; onOpened(this: void, opened: WorktreeOpened): void }) {
   const t = useT();
   const [detail, setDetail] = useState<GithubPullDetail | null>(() => githubPageCache.get(pull.url) ?? null);
   const [error, setError] = useState<string | null>(null);

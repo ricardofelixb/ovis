@@ -508,7 +508,7 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     return json({ action: "created", ...(await created.json() as { workspace_id: string; pane_id: string; agent_started: boolean }) } satisfies SessionResumeResponse);
   }
 
-  const fork = forkDemoRoute(url, method, init, { snapshot, repositories, body: () => bodyOf(init, input) });
+  const fork = forkDemoRoute(url, method, { snapshot, repositories, body: () => bodyOf(init, input) });
   if (fork) return fork;
 
   if (path === "/api/worktree/inventory") {

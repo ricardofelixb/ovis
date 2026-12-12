@@ -24,7 +24,7 @@ const placeOf = (repository: string, path: string | null): Promise<GithubClonePl
  * from the last one used, checked as it is typed. A checkout of the repository already there is
  * opened as it is; something else there is never written over. Answers the workspace it opened.
  */
-export function GithubCloneDialog({ pull, onOpened, onClose }: { pull: GithubPull; onOpened(workspaceId: string): void; onClose(): void }) {
+export function GithubCloneDialog({ pull, onOpened, onClose }: { pull: GithubPull; onOpened(this: void, workspaceId: string): void; onClose(this: void): void }) {
   const t = useT();
   const id = useId();
   const [text, setText] = useState<string | null>(null);

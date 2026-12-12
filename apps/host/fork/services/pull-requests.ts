@@ -113,7 +113,7 @@ export function checksOf(rollup: unknown): PullRequestChecks {
     if (typeof item !== "object" || item === null) continue;
     const { status, conclusion, state } = item as { status?: unknown; conclusion?: unknown; state?: unknown };
     // a check run is done when its status says so, and then its conclusion; a commit status has only a state
-    const verdict = typeof state === "string" && status === undefined ? state : status !== "COMPLETED" ? "PENDING" : String(conclusion ?? "");
+    const verdict = typeof state === "string" && status === undefined ? state : status !== "COMPLETED" ? "PENDING" : typeof conclusion === "string" ? conclusion : "";
     if (["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"].includes(verdict)) return "failing";
     if (["PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"].includes(verdict)) result = "pending";
   }

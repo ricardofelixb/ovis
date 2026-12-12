@@ -11,6 +11,8 @@ import { forkSpeakRepliesItem, replyToSpeak, talkTo, useSpeakReplies } from "./s
 import { stopSpeech } from "./speech.ts";
 import { fakeBuffer, silentWav } from "./speech.fixture.ts";
 
+const fetchUrl = (input: RequestInfo | URL): string => typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
 const t = ((key: string) => key) as Translate;
 
 describe("Speak replies menu item", () => {
@@ -101,9 +103,9 @@ describe("agents that speak their replies", () => {
     spoken = [];
     speechRequested = Promise.withResolvers<void>();
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input);
+      const url = fetchUrl(input);
       if (url.includes("/api/speech")) {
-        spoken.push((JSON.parse(String(init?.body)) as { text: string }).text);
+        spoken.push((JSON.parse(typeof init?.body === "string" ? init.body : "") as { text: string }).text);
         speechRequested.resolve();
         return new Response(silentWav());
       }
@@ -189,9 +191,9 @@ describe("agents that speak their replies", () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
     const late = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes("pane_id=g")) await late.promise;
+      if (fetchUrl(input).includes("pane_id=g")) await late.promise;
       const response = await fetchNow(input, init);
-      if (String(input).includes("pane_id=h")) late.resolve();
+      if (fetchUrl(input).includes("pane_id=h")) late.resolve();
       return response;
     }) as typeof fetch;
     await show({ g: "idle", h: "idle" });
@@ -261,7 +263,7 @@ describe("agents that speak their replies", () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
     const late = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes(`pane_id=${s}`)) await late.promise;
+      if (fetchUrl(input).includes(`pane_id=${s}`)) await late.promise;
       return fetchNow(input, init);
     }) as typeof fetch;
     const of = (pane: string) => (said: string) => said.includes(` of ${pane}.`);
@@ -301,7 +303,7 @@ describe("agents that speak their replies", () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ readAloud: true, speakEveryone: true }));
     const stalled = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes("pane_id=w")) await stalled.promise;
+      if (fetchUrl(input).includes("pane_id=w")) await stalled.promise;
       return fetchNow(input, init);
     }) as typeof fetch;
     try {
@@ -320,7 +322,7 @@ describe("agents that speak their replies", () => {
     window.localStorage.setItem("ovis:fork-settings", JSON.stringify(speaking));
     const stalled = Promise.withResolvers<void>(), fetchNow = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (String(input).includes("pane_id=y")) await stalled.promise;
+      if (fetchUrl(input).includes("pane_id=y")) await stalled.promise;
       return fetchNow(input, init);
     }) as typeof fetch;
     talkTo("pc:y", speaking);

@@ -31,7 +31,7 @@ const METHOD_KEY = "ovis:fork-github-merge-method";
 const savedMethod = (): string | null => { try { return localStorage.getItem(METHOD_KEY); } catch { return null; } };
 
 /** Merge, by the method last used; the first press asks, the second within a few seconds merges. */
-export function GithubMerge({ pull, detail, watching, onDone }: { pull: GithubPull; detail: GithubPullDetail; watching: boolean; onDone(): void }) {
+export function GithubMerge({ pull, detail, watching, onDone }: { pull: GithubPull; detail: GithubPullDetail; watching: boolean; onDone(this: void): void }) {
   const t = useT();
   const methods = detail.merge_methods;
   const [method, setMethod] = useState<Method>(() => methods.find((entry) => entry === savedMethod()) ?? methods[0] ?? "squash");
@@ -74,7 +74,7 @@ export function GithubMerge({ pull, detail, watching, onDone }: { pull: GithubPu
 }
 
 /** Close an open pull request (the first press asks, the second within a few seconds closes), or reopen a closed one. */
-export function GithubClose({ pull, detail, watching, onDone }: { pull: GithubPull; detail: GithubPullDetail; watching: boolean; onDone(): void }) {
+export function GithubClose({ pull, detail, watching, onDone }: { pull: GithubPull; detail: GithubPullDetail; watching: boolean; onDone(this: void): void }) {
   const t = useT();
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,7 +103,7 @@ export function GithubClose({ pull, detail, watching, onDone }: { pull: GithubPu
 }
 
 /** The reply box under the conversation: a comment, or a review that approves or asks for changes. */
-export function GithubReply({ pull, detail, watching, onDone }: { pull: GithubPull; detail: GithubPullDetail; watching: boolean; onDone(): void }) {
+export function GithubReply({ pull, detail, watching, onDone }: { pull: GithubPull; detail: GithubPullDetail; watching: boolean; onDone(this: void): void }) {
   const t = useT();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<Action["action"] | null>(null);

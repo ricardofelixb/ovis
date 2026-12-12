@@ -59,7 +59,7 @@ export async function warmSshAddresses(targets: SshTarget[]): Promise<void> {
 const RESOLVE_MS = 3000;
 
 /** The resolver, replaced in tests (scripts/test-herdr.ts): never the account's ssh or its config there. */
-export const sshAddresses: { resolve(target: SshTarget, config?: string): Promise<string | null> } = {
+export const sshAddresses: { resolve(this: void, target: SshTarget, config?: string): Promise<string | null> } = {
   resolve: (target, config) => resolveWithSsh(target, config),
 };
 export async function resolveWithSsh(target: SshTarget, config?: string): Promise<string | null> {

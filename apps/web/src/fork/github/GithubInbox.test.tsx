@@ -57,7 +57,7 @@ function checkoutApi(listings: WorktreeListing[], replies: Record<string, unknow
   let reads = 0;
   Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (path: string, init?: RequestInit) => {
     if (path.startsWith(DETAIL)) return detailUnread();
-    requests.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    requests.push({ path, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     if (path === "/api/fork/github/pulls") return Response.json(payload);
     if (path === "/api/worktree/list?workspace_id=w1") return Response.json(listings[Math.min(reads++, listings.length - 1)]);
     expect(Object.hasOwn(replies, path)).toBe(true);

@@ -31,8 +31,8 @@ export interface Talk {
   unsent: { to: TalkTarget; text: string } | null;
   setOpen(open: boolean): void;
   tap(to: TalkTarget): void;
-  sendUnsent(): void;
-  discardUnsent(): void;
+  sendUnsent(this: void): void;
+  discardUnsent(this: void): void;
 }
 
 export const TalkContext = createContext<Talk | null>(null);
@@ -136,7 +136,7 @@ export function useTalkMode(shown: boolean, selected: TalkTarget | null, useVoic
     return () => window.removeEventListener("keydown", key);
   }, [on]);
   // closed: the take is dropped, and the agents talked to speak no more unless their own switch is on
-  const cancel = voice.cancel;
+  const cancel = () => voice.cancel();
   useEffect(() => {
     if (on) return;
     cancel();

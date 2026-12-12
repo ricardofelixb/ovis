@@ -459,7 +459,12 @@ describe("the machine events stream of a page nobody sees", () => {
 
 describe("a device's Omarchy theme", () => {
   const colorsToml = `mode = "light"\n${["background", "dark_background", "foreground", "bright_foreground", "accent", "selection", "muted", "red", "yellow", "green", "cyan", "blue", "magenta", "bright_red", "bright_yellow", "bright_green", "bright_cyan", "bright_blue", "bright_magenta"].map((key) => `${key} = "#A1B2C3"`).join("\n")}\n`;
-  const from = (device: string, path: string, init: RequestInit = {}) => new Request(`http://127.0.0.1:7317/api/machines/${path}`, { ...init, headers: { "x-forwarded-for": device, "x-herdr-machine": "1", ...init.headers } });
+  const from = (device: string, path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    if (!headers.has("x-forwarded-for")) headers.set("x-forwarded-for", device);
+    if (!headers.has("x-herdr-machine")) headers.set("x-herdr-machine", "1");
+    return new Request(`http://127.0.0.1:7317/api/machines/${path}`, { ...init, headers });
+  };
 
   it("reaches only the browsers of the device that sent it, and outlives a restart", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "ovis-omarchy-"));
