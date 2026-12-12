@@ -72,7 +72,7 @@ export interface DeskProps {
   label: string;
   tooltip: string;
   /** the desk's PC, pane and state, for tests and the browser */
-  data: { machine: string; pane: string; state?: string };
+  data: { machine: string; pane: string; state?: string | undefined };
   onSelect(): void;
   /** its menu, and its drag across the floor */
   press: PressActions;

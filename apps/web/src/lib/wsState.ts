@@ -1,4 +1,5 @@
 import type { ClientMessage, ClientRole, ServerFeature, ServerMessage } from "../../../../packages/protocol/protocol.ts";
+import type { WriteStamp } from "../../../../packages/protocol/input-ledger.ts";
 import type { CarrierNotice, ConnectionState } from "./connectionState.ts";
 import type { ConnectionTrace } from "./connectionTrace.ts";
 import type { Transport, WebSocketLike } from "./transport.ts";
@@ -75,16 +76,17 @@ export class SocketState {
   /**
    * Per pane, typing sent on this connection that no pong has confirmed yet, in the order sent (see
    * awaitReceipt): `fence` is the id of the first ping sent after it, whose pong (or a later one) proves
-   * the server read it. `id`: sent with its input to a bridge listing "input-receipt", whose input-result
-   * alone confirms it (a pong only proves the bridge read it, not that the pane took it).
+   * the server read it. `id`: sent with its input to a bridge listing "input-receipt" (named keys: "keys-receipt"),
+   * whose input-result alone confirms it (a pong only proves the bridge read it, not that the pane took it).
+   * `text`: what was typed; named keys have none, so nothing of them is held for review when the connection ends.
    */
-  readonly unconfirmed = new Map<string, { text: string; fence: number; id?: number }[]>();
+  readonly unconfirmed = new Map<string, { text?: string; fence: number; id?: number }[]>();
   /** per pane, keys sent as a password and not confirmed yet, nothing of them kept: as `unconfirmed`, an `id` waits for its input-result, a `fence` alone for a pong */
   readonly unconfirmedSecrets = new Map<string, { fence: number; id?: number }[]>();
   /** per pane, how many of those connections ended with, until the pane's terminal says one may not have arrived, with the herdr that pane belonged to (as lostInput) */
   readonly lostSecrets = new Map<string, { lifetime: string | undefined | null; count: number }>();
-  /** Each accepted action the lists above do not hold, from acceptance until confirmed or abandoned (DESIGN 2.5): a submit, pending action or insert until its outcome, its waits included; named keys until a pong after them (`fence`) */
-  readonly actions = new Set<{ readonly fence?: number }>();
+  /** Each accepted action the lists above do not hold, from acceptance until confirmed or abandoned (DESIGN 2.5): a submit, pending action or insert until its outcome, its waits included */
+  readonly actions = new Set<object>();
   nextInput = 1;
   inputFence: number | null = null;
   /**
@@ -142,6 +144,10 @@ export class SocketState {
   left = false;
   shownAt = 0;
   features = new Set<ServerFeature>();
+  /** the forwarding PCs that vouched for `input-ledger` in the bridge's last word on its features (inputLedgerReaches) */
+  inputLedgerHops = 0;
+  /** per pane, the stamp of its last output frame: absent before one, and after a frame without a stamp */
+  readonly paneWrites = new Map<string, WriteStamp>();
   featuresSeen: Promise<void> = Promise.resolve();
   markFeatures: () => void = () => {};
   /** whether a `features` frame may say what this connection's bridge takes before its snapshot; see trustFeatures */

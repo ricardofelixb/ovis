@@ -12,6 +12,7 @@
     "@ovis/mux": "workspace:*",
     "@ovis/ghostty-wasm": "workspace:*",
     "@ovis/fap-link": "workspace:*",
+    "@ovis/sdk": "workspace:*",
     "@ovis/account": "workspace:*",
     "@tiptap/core": "3.34.0",
     "@tiptap/extension-list": "3.34.0",

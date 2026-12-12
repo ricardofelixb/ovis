@@ -2,7 +2,7 @@ import { HIDDEN_WORKSPACE_ID } from "../../../../packages/protocol/fork/pane.ts"
 import type { ConversationTurn, PullRequestEntry, PullRequestListing, SessionSnapshot, WorkspaceCreated, WorkspaceInfo, WorktreeEntry } from "../../../../packages/protocol/protocol.ts";
 import { demoGithubFiles, demoGithubPull, demoGithubPulls } from "../../src/fork/github/githubDemo.ts";
 import { demoNotes } from "../../src/fork/notes/notesDemo.ts";
-import { error, json } from "./responses.ts";
+import { error, json } from "./respond.ts";
 
 type ForkDemo = {
   snapshot(): SessionSnapshot;

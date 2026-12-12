@@ -216,7 +216,7 @@ function onFrame(frame: PiToPhoneFrame): void {
   const active = call;
   if (frame.type === "mute" && active && active.muteInFlight !== undefined) {
     if (frame.muted === active.muteInFlight) {
-      active.muteInFlight = undefined;
+      delete active.muteInFlight;
       syncAssistantMute(active, frame.muted);
     }
     // Acknowledgements must not override a newer local choice or touch the track.
@@ -310,7 +310,7 @@ function connect(active: Call, machineId: string, paneId: string, voice: PiVoice
   };
 }
 
-export interface CallTarget { machineId: string; paneId: string; label: string; voice?: PiVoice }
+export interface CallTarget { machineId: string; paneId: string; label: string; voice?: PiVoice | undefined }
 
 /**
  * Starts a call with the Pi in `paneId` on `machineId`, in `voice` if given and otherwise the one

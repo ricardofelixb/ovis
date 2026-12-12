@@ -162,6 +162,10 @@ connection:
 | The phone left suite 2 out by its own choice | nothing | unchanged |
 | Anything else | nothing | the stronger of the two |
 
+The app keeps this history in best-effort order. When a write of it fails, two tabs save the same
+PC, or the app restarts before it retries, a later connection's record or notice can be lost, or an
+earlier one kept (issue #6502). It never refuses or downgrades a connection.
+
 **The notice** is one line in the page under the header, with an **OK** button. It doesn't cover
 the terminal or the composer, and it takes no focus. Only **OK** uses a notice up. The full sentence
 is in its alert and tooltip. For an older PC, OK hides the line for that connection only and saves
@@ -362,9 +366,15 @@ account (`pair-intent-account`) counts toward 20 of its own, so a flood of those
 pairing with a QR code or a code. A relay in the middle can spend both, so it gets about 40 tries
 in 10 minutes, one in twenty-five thousand, before both pause. A comparison from another PC of the
 account (`pair-intent-pc-vouched`, [Adding a PC of your account](account.md#adding-a-pc-of-your-account))
-counts toward 20 of its own too, but gives a relay no tries: the PC takes one only for a key that a
-device signed in to the account named in an admission, and the PC asking holds the other's key from
-the account's directory, checked against its id, so a relay cannot stand in for either end.
+asks nobody and shows no digits, so it gives a relay no tries: the PC takes one only for a key that a
+device signed in to the account named in a fresh admission, from a peer that proves its own server
+key on this channel, at most one at a time, and lets it in only once the account still lists this PC.
+Once its proof holds it spends one of the five account joins a minute and takes one of the three places
+waiting approvals take, shown to nobody; one abandoned while it holds that place counts toward 20
+failures of its own, while a refused request before its proof, or one whose listing the account
+refuses or cannot answer, gives the place back and counts nothing. The PC asking holds the
+other's key from the account's directory, checked against its id, so a relay cannot stand in for
+either end.
 **Revoke all** ends every comparison under way, an approved one included, and withdraws its prompt. The prompt lives in memory only. The relay learns nothing new: the comparison travels inside the
 encrypted channel, so it sees only a few more frames and their sizes and timing.
 
@@ -1056,13 +1066,19 @@ No secret is exposed in any of these cases.
 
 A mux `GOAWAY` from the phone tells the PC not to hold the session: when the PC reads one, it drops
 the session's resume state, and the session ends with its carrier instead of waiting for the window
-(`apps/host/relay/session.ts`). The web app's own close doesn't send one today. It stops the channel
-on its own side first, attached carrier or not, so no `GOAWAY` goes out, and the PC holds the
-session for a resume until its deadline or one of the ends below. A closed tab, a killed app and a
+(`apps/host/relay/session.ts`). The web app's own close, and a renew, send one when the carrier is
+attached: the channel takes no new input or request from then on, and closes the socket once the
+`GOAWAY` went out, or after 2 s if it never gets its turn (`CLOSE_DRAIN_MS` in
+`packages/mux/relay-channel.ts`). A carrier that is already detached, or a `GOAWAY` that doesn't
+arrive, leaves the PC holding the session until its deadline or one of the ends below. A closed tab, a killed app and a
 reload send nothing either; the PC holds those sessions for the window too, and the limit of 4
 sessions per device bounds how many. A suspended session keeps its place in the PC's session table and gives way before any live one is refused. Revoking the
 device, a role change, a link to another key or stopping the relay ends a suspended session at once,
-and a later resume gets `4011`.
+and a later resume gets `4011`. Turning direct connections off ends every session whose last confirmed carrier was a direct one, one a
+resume moved there and one held since that carrier was lost included: the PC drops its resume state before
+it closes anything, so a later resume over the relay gets `4011`. A session a resume had already moved to
+the relay stays. A session a resume moved to another route counts there
+and is shown on that route.
 
 **A pane that kept printing.** While a device is away its terminal sockets are marked away, so it
 never pauses a pane another viewer is watching. The pane arrives after the resume with no repaint
@@ -1216,7 +1232,7 @@ scope, `/s/<server_id>/~/api/…`, which that PC's service worker answers
   sandbox's opaque origin keeps it away from the app, its device keys and the relay connection.
   As on a direct connection, the PC puts the page's own pictures, scripts and media into it, up to
   8 MiB each and 32 MiB in all (for a page of up to 8 MiB); a larger video or sound gets no address
-  through the relay (`EMBED_FILE_BYTES`, `EMBED_TOTAL_BYTES` and `EMBED_PAGE_BYTES` in [`apps/host/services/files/file-view.ts`](../apps/host/services/files/file-view.ts)), so it doesn't play.
+  through the relay (`EMBED_FILE_BYTES`, `EMBED_TOTAL_BYTES` and `EMBED_PAGE_BYTES` in [`apps/host/services/files/file-page.ts`](../apps/host/services/files/file-page.ts)), so it doesn't play.
 - **Links.** In the hosted app, **Open in a new tab**, and **Copy link** in an installed app's
   window, give an address that opens the file in the app's reader for that PC
   (`/s/<server_id>/#read=…`, in the fragment, so the host never sees the file), which connects through the relay by itself. **Open raw file** opens
@@ -1660,7 +1676,8 @@ plugin; a browser stays on the relay.
   carriers in (used, one replaces its own oldest), three past every place for each such device at most, so another
   device's unused carriers never keep it from replacing its own sessions. Peers outside private IPv4 are refused before upgrade, and on the Tailscale address
   every peer outside Tailscale's range (each listener takes only its own network's peers). Removing a device, stopping
-  the relay, resetting its identity or turning direct connections off ends them.
+  the relay, resetting its identity or turning direct connections off ends them, and none is kept for a resume
+  ([Resuming a session](#resuming-a-session)); this covers a session a resume moved onto a direct carrier, and one held since its direct carrier was lost, too.
 - **The app moves on its own.** An app with a socket for it (`RelayTransport` `directSocket`)
   tries the PC's direct carriers first, two at a time (the plugins open no more), its first LAN and its
   Tailscale one first, all within 1.5 s, whenever it connects or

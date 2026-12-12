@@ -18,7 +18,7 @@ import type { Finishes } from "../panes/finishes.ts";
 import { openCodeVerificationCheckpoint } from "../panes/opencode-native.ts";
 import type { AgentNews, MachineManager } from "../services/machines/machines.ts";
 import type { ownStatuses } from "../panes/own-status.ts";
-import type { PushService } from "../services/notify/push.ts";
+import type { PushService } from "../services/notify/push-payload.ts";
 import type { createStatusHub } from "./status.ts";
 
 /** one lost holder reports every terminal it held in one burst: reports this soon after are the same loss, later ones another */
@@ -141,7 +141,7 @@ export function statusCollectorArgs(hub: StatusCollectorHub): Parameters<typeof 
       if (machines) return machines.localAgents(panes, !refreshed) && refreshed === true;
       return hub.bridgeAgents.hear(panes);
     },
-    onResync: (panes, newer, askedAt = Date.now()) => {
+    onResync: (panes, newer, askedAt) => {
       const projected = panes.map((pane) => ({ ...pane, agent_status: resting(pane.pane_id, pane.agent, pane.agent_status) }));
       finishes.resync(completions, projected, newer);
       const settled = (pane: HerdrPane): AgentStatus => completions.current(pane.pane_id) ?? pane.agent_status;

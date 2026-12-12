@@ -6,7 +6,7 @@ export interface PressActions {
   /** the agent's menu, as its row's: at the pointer, or under the element for a key */
   onMenu(anchor: HTMLElement, point: Point): void;
   /** given, the press can move it: the pointer where the drag began, then where it goes */
-  onDrag?: { start(from: Point): void; move(to: Point): void; drop(at: Point): void; cancel(): void };
+  onDrag?: { start(from: Point): void; move(to: Point): void; drop(at: Point): void; cancel(): void } | undefined;
 }
 
 /** how long a finger holds before the press picks the desk up, and how far a pointer goes before it moves it */

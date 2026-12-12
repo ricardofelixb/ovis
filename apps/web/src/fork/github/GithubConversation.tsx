@@ -27,7 +27,7 @@ export const onDiff = (thread: GithubThread): boolean => !thread.outdated && thr
 /** Opens the Files tab at a thread's line. */
 export type JumpToLine = (thread: GithubThread) => void;
 
-export function GithubThreadView({ thread, inDiff = false, onJump }: { thread: GithubThread; inDiff?: boolean; onJump?: JumpToLine }) {
+export function GithubThreadView({ thread, inDiff = false, onJump }: { thread: GithubThread; inDiff?: boolean; onJump?: JumpToLine | undefined }) {
   const t = useT();
   const place = <code dir="auto">{thread.path}{thread.line !== null && `:${thread.line}`}</code>;
   // under its line in the diff, the code and the place are already in view; elsewhere the place opens it there

@@ -206,6 +206,9 @@ export interface AppHeaderProps {
   moreCrumbGoal: string | null;
   filesBeside: boolean;
   toggleFiles: () => void;
+  fapAvailable?: boolean;
+  fapOpen?: boolean;
+  onToggleFap?: () => void;
 }
 
 /** The app's header and its More menus: what it draws comes from App, which owns all of it. */
@@ -216,7 +219,8 @@ export function AppHeader({
   selectedWorkspace, targetHerdr, shownHerdr, selectedTitle, selectedAgent, terminalAttach, view, pressPane, setView, alertsOffDot, headerConnection, chipConnected,
   connWord, session, sessionLines, sessionShort, crumb, position, actions, herdrPrefixWaiting, pcSwitch, shortcutTitle, isSheetWidth, tabsInHeader, tabSheet,
   toggleTabSheet, closeTabSheet, more, toggleMore, closeMore, moreGroup, closeMoreGroup, moreWaiting, groupItems, moreItems, chatShown, preloadFiles, phoneTabRow,
-  workspaceTabCount, stripInHeader, statusBarShown, waitingDot, moreLabel, moreCrumbPath, moreCrumbGoal, filesBeside, toggleFiles
+  workspaceTabCount, stripInHeader, statusBarShown, waitingDot, moreLabel, moreCrumbPath, moreCrumbGoal, filesBeside, toggleFiles,
+  fapAvailable = false, fapOpen = false, onToggleFap
 }: AppHeaderProps) {
   const t = useT();
   const newWorkspaceOff = viewOnly(selectedMachineId) || selectedMachine?.state !== "connected";
@@ -355,6 +359,17 @@ export function AppHeader({
           <HeaderLens view={view} peek={terminalPeek !== null} terminalAttach={terminalAttach} sheet={isSheetWidth}
             title={(label) => shortcutTitle(label, "toggle-view")} onToggle={() => actions.toggleView("header")}
             onView={(next) => { setView(next, "header"); setDrawerOpen(false); }} />
+        )}
+        {screenMachineName === null && fapAvailable && onToggleFap && (
+          <button
+            type="button"
+            className="header-text-button"
+            data-testid="fap-toggle-btn"
+            aria-pressed={fapOpen}
+            onClick={onToggleFap}
+          >
+            Agent Link
+          </button>
         )}
         {selectedPane && screenMachineName === null && wideScreen && (
           <button type="button" className="header-text-button header-files-button is-icon" aria-label={t("Browse files")} title={t("Files")} aria-pressed={filesDocked ? filesBeside : undefined} onPointerEnter={preloadFiles} onFocus={preloadFiles} onClick={toggleFiles}>

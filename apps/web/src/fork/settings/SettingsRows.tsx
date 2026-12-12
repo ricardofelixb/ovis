@@ -12,7 +12,7 @@ import { AGENTS_VIEWS, NAVIGATIONS, REPLY_ANIMATIONS, type ForkSettings } from "
 import { FORK_TABS, forkPageLabel, forkPageNote, forkTab, onForkTab, pickForkTab, type ForkTab } from "./page.ts";
 
 /** Settings → Fork: the rows only this fork has, by what they change, kept apart from SettingsDialog.tsx. */
-export function ForkPage({ assistantMachines }: { assistantMachines?: readonly Machine[] }) {
+export function ForkPage({ assistantMachines }: { assistantMachines?: readonly Machine[] | undefined }) {
   const { settings, update } = useSettings();
   const t = useT();
   const toggle = (key: ForkSwitch, label: string, icon: LucideIcon, description: string) => <SettingsRow icon={icon} label={label} description={description} reset={[key]}>

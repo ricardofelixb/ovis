@@ -7,7 +7,8 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
-import { CodexServers, onServedStatus, servedStatus } from "../approvals/codex.ts";
+import { onServedStatus, servedStatus } from "../approvals/codex.ts";
+import { CodexServers } from "../approvals/codex-servers.ts";
 import { ApprovalHub } from "../approvals/hub.ts";
 import type { StatusCollectorDeps } from "../herdr-host/collector.ts";
 import * as gjc from "../agents/gjc/gjc-status.ts";
@@ -30,7 +31,7 @@ const steeringPanel = (entry: string) => `• Working (2s • esc to interrupt)\
 function pane(argv: string[] = ["codex"], options: Record<string, unknown> = {}) {
   const typed: string[] = [];
   const now = { status: "working", screen: "" };
-  const on: { keys?: (keys: string[]) => void; read?: (count: number) => void; frame?: () => void; submit?: () => { over: Promise<boolean> } } = {};
+  const on: { keys?: ((keys: string[]) => void) | undefined; read?: (count: number) => void; frame?: (() => void) | undefined; submit?: () => { over: Promise<boolean> } } = {};
   let reads = 0;
   spyOn(processStart, "processStartedAtAsync").mockImplementation(async () => 1000);
   spyOn(herdr, "paneProcessInfo").mockImplementation(async () => ({ pane_id: "p", shell_pid: 41000, foreground_processes: [{ pid: 41001, name: "codex", argv }] }) as Awaited<ReturnType<typeof herdr.paneProcessInfo>>);

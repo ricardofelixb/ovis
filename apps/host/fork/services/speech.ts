@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:f
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SPEECH_MAX_CHARS, SPEECH_VOICES, type SpeechVoice } from "../../../../packages/protocol/speech.ts";
-import { errorResponse, isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
+import { errorResponse } from "../../herdr/worded-errors.ts";
+import { isJsonObject, jsonResponse, setRequestRoute } from "../../platform/http.ts";
 
 const RELEASE = "v4.0.1";
 const VERSION = "3.3.0";
@@ -106,7 +107,7 @@ async function startPocket(dir: string): Promise<SpeechEngine> {
       const form = new FormData();
       form.set("text", text);
       form.set("voice_url", voice);
-      const response = await fetch(`${base}/tts`, { method: "POST", body: form, signal });
+      const response = await fetch(`${base}/tts`, { method: "POST", body: form, signal: signal ?? null });
       if (!response.ok || !response.body) throw new Error(`Pocket TTS answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
       return response.body;
     },

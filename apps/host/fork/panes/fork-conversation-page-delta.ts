@@ -5,7 +5,7 @@
  * A chat on a slow link then reads a few KB when a turn changes, not its whole newest page.
  */
 import type { ConversationTurn } from "../../../../packages/protocol/protocol.ts";
-import { remember } from "../../agents/claude/claude-subagents.ts";
+import { remember } from "../../agents/claude/claude-subagent-files.ts";
 
 /** the newest pages sent, by their answer version: a few for each chat polling them */
 const sent = new Map<string, readonly ConversationTurn[]>();

@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { BRIDGE_PROTOCOL, type SetupJob, type SshTarget } from "../../../../packages/protocol/machines.ts";
 import { CompletionTracker } from "../../panes/completion.ts";
 import { MachineManager } from "./machines.ts";
-import type { PushService } from "../notify/push.ts";
+import type { PushService } from "../notify/push-payload.ts";
 import { posixHost } from "./remote-host.ts";
 import { SshConnection } from "./ssh.ts";
 import { tunnelRelays } from "./machine-tunnel.fixture.ts";
+import { FIXTURE_BRIDGE } from "./machine-tunnel.fixture.ts";
 import { herdrMachineId } from "./herdr-profile-state.ts";
 
 it.each(["socket success", "socket failure", "session success", "session failure", "stale independent socket"])("keeps the old connection and workspaces until %s settles", async (outcome) => {
@@ -17,7 +18,7 @@ it.each(["socket success", "socket failure", "session success", "session failure
   const id = "12345678-1234-1234-1234-123456789abe";
   const a = { destination: "fixture-only", session: "a", herdr_socket: "/home/fixture/.config/herdr/sessions/a/herdr.sock" };
   const b = { ...a, ...(outcome.startsWith("session") ? { session: "b" } : {}), herdr_socket: "/home/fixture/desktop/herdr/sessions/b/herdr.sock" };
-  const descriptor = (socket: string) => ({ socket_path: socket, pid: 4242, port: socket === a.herdr_socket ? 12345 : 12346, token: "a".repeat(64), bridge_protocol: BRIDGE_PROTOCOL, bundle_version: REMOTE_BUNDLE_VERSION, managed_remote: true });
+  const descriptor = (socket: string) => ({ socket_path: socket, pid: 4242, port: socket === a.herdr_socket ? 12345 : 12346, token: "a".repeat(64), bridge_protocol: BRIDGE_PROTOCOL, bundle_version: REMOTE_BUNDLE_VERSION, managed_remote: true, bridge_key: FIXTURE_BRIDGE.publicKey, channel_port: socket === a.herdr_socket ? 12345 : 12346 });
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   writeFileSync(join(dir, "machines.json"), JSON.stringify([{ id, name: "fixture", enabled: false, target: a }]));
   const relays: ReturnType<typeof Bun.serve>[] = [];
@@ -40,7 +41,7 @@ it.each(["socket success", "socket failure", "session success", "session failure
       return Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request, server) {
         const path = new URL(request.url).pathname;
         if (path === "/api/bridge") return Response.json({ ...descriptor(socket), socket_id: socket, herdr: { protocol: 22, version: "0.9.3" } });
-        if (path === "/api/session") return Response.json({ snapshot: { panes: [], workspaces: [{ id: socket, name: socket }] } });
+        if (path === "/api/session") return Response.json({ snapshot: { panes: [], agents: [], workspaces: [{ id: socket, name: socket }] } });
         if (path === "/ws" && server.upgrade(request, { data: undefined })) return;
         return new Response("absent", { status: 404 });
       }, websocket: { message() {} } });
@@ -86,7 +87,7 @@ it.each(["manual", "catalog socket", "catalog new", "manual default", "catalog d
   const own = (session?: string) => session ? `/home/fixture/.config/herdr/sessions/${session}/herdr.sock` : "/home/fixture/.config/herdr/herdr.sock";
   const socket = byDefault ? own() : kind === "catalog new" ? own("work") : "/home/fixture/desktop/herdr/sessions/work/herdr.sock";
   const found = [...(byDefault ? [{ socket_path: socket, label: "Default session" }] : []), { socket_path: byDefault ? own("work") : socket, session: "work", label: "work" }];
-  const descriptor = { socket_path: socket, pid: 4242, port: 12345, token: "a".repeat(64), bridge_protocol: BRIDGE_PROTOCOL, bundle_version: REMOTE_BUNDLE_VERSION, managed_remote: true };
+  const descriptor = { socket_path: socket, pid: 4242, port: 12345, token: "a".repeat(64), bridge_protocol: BRIDGE_PROTOCOL, bundle_version: REMOTE_BUNDLE_VERSION, managed_remote: true, bridge_key: FIXTURE_BRIDGE.publicKey, channel_port: 12345 };
   if (!catalog) writeFileSync(join(dir, "machines.json"), JSON.stringify([{ id, name: "fixture", enabled: false, target: { destination: "fixture-only" } }]));
   let started = false, bridged = false;
   const relays: ReturnType<typeof Bun.serve>[] = [];
@@ -105,7 +106,7 @@ it.each(["manual", "catalog socket", "catalog new", "manual default", "catalog d
       return Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request, server) {
         const path = new URL(request.url).pathname;
         if (path === "/api/bridge") return Response.json({ ...descriptor, socket_id: "fixture:1", herdr: { protocol: 22, version: "0.9.3" } });
-        if (path === "/api/session") return Response.json({ snapshot: { panes: [], workspaces: [] } });
+        if (path === "/api/session") return Response.json({ snapshot: { panes: [], agents: [], workspaces: [] } });
         if (path === "/ws" && server.upgrade(request, { data: undefined })) return;
         return new Response("absent", { status: 404 });
       }, websocket: { message() {} } });
@@ -205,7 +206,7 @@ it.each(["refused", "gone", "usable"] as const)("reuses a live bridge for a chos
   const dir = mkdtempSync(join(tmpdir(), "machine-herdr-reuse-"));
   const id = "12345678-1234-1234-1234-123456789abe";
   const socket = "/home/other/.config/herdr/herdr.sock";
-  const descriptor = { socket_path: socket, pid: 4242, port: 12345, token: "b".repeat(64), bridge_protocol: BRIDGE_PROTOCOL, bundle_version: REMOTE_BUNDLE_VERSION, managed_remote: true };
+  const descriptor = { socket_path: socket, pid: 4242, port: 12345, token: "b".repeat(64), bridge_protocol: BRIDGE_PROTOCOL, bundle_version: REMOTE_BUNDLE_VERSION, managed_remote: true, bridge_key: FIXTURE_BRIDGE.publicKey, channel_port: 12345 };
   writeFileSync(join(dir, "machines.json"), JSON.stringify([{ id, name: "fixture", enabled: false, target: { destination: "fixture-only", herdr_socket: socket } }]));
   let starts = 0;
   const checked: string[] = [];
@@ -224,7 +225,7 @@ it.each(["refused", "gone", "usable"] as const)("reuses a live bridge for a chos
       return Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request, server) {
         const path = new URL(request.url).pathname;
         if (path === "/api/bridge") return Response.json({ ...descriptor, socket_id: "fixture:1", herdr: { protocol: 22, version: "0.9.3" } });
-        if (path === "/api/session") return Response.json({ snapshot: { panes: [], workspaces: [] } });
+        if (path === "/api/session") return Response.json({ snapshot: { panes: [], agents: [], workspaces: [] } });
         if (path === "/ws" && server.upgrade(request, { data: undefined })) return;
         return new Response("absent", { status: 404 });
       }, websocket: { message() {} } });

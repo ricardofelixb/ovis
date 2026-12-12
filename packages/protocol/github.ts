@@ -4,8 +4,8 @@ import type { PullRequestEntry } from "./workspace-lifecycle.ts";
 export interface GithubPull extends PullRequestEntry {
   repository: string;
   /** the gh account that listed it: its page is read with that account's token */
-  account?: string;
-  workspace_id?: string;
+  account?: string | undefined;
+  workspace_id?: string | undefined;
   /** reviewed by that account, then changed: commits came after its latest review */
   updated_since_review?: boolean;
   /** the stack it is part of (GitHub's id for it) and its place there, 1 at the bottom */

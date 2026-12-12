@@ -13,7 +13,7 @@ export function SidebarFooter({ start, afterSettings, watching = false, onSettin
   start?: ReactNode;
   /** drawn beside the gear (upstream's Inbox entry) */
   afterSettings?: ReactNode;
-  watching?: boolean;
+  watching?: boolean | undefined;
   onSettings(): void;
   /** a sign-in tab the usage popover opened; a watching device has none */
   onUsageLogin(paneId: string): void;

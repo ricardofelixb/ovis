@@ -49,9 +49,9 @@ export interface PiVoiceSocketData {
     /** the PC the pane is on, when it is not this one: the call goes through to that PC's server */
     machine?: PiVoiceMachine;
     /** frames the phone sent while Pi was still being reached */
-    waiting?: string[];
+    waiting?: string[] | undefined;
     relay?: PiVoiceRelay | PiVoiceMachineRelay;
-    unwatch?: () => void;
+    unwatch?: (() => void) | undefined;
     closed?: boolean;
   };
 }
@@ -98,7 +98,7 @@ export class PiVoiceRelay {
   #lastSeen: number;
   #done = false;
 
-  constructor(phone: PiVoiceSocket, pi: PiEnd, options: { every: (run: () => void, ms: number) => () => void; now: () => number; onEnd: () => void; voice?: PiVoice }) {
+  constructor(phone: PiVoiceSocket, pi: PiEnd, options: { every: (run: () => void, ms: number) => () => void; now: () => number; onEnd: () => void; voice?: PiVoice | undefined }) {
     this.#phone = phone;
     this.#pi = pi;
     this.#now = options.now;
@@ -460,7 +460,7 @@ export function withPiVoiceSockets<T extends object>(core: WebSocketHandler<T>, 
     },
     message(ws, message) {
       if (isVoice(ws)) hub.message(ws, message);
-      else return core.message(ws as ServerWebSocket<T>, message);
+      else return core.message?.(ws as ServerWebSocket<T>, message);
     },
     close(ws, code, reason) {
       if (isVoice(ws)) hub.close(ws);

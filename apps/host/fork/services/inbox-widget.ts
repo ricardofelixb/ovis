@@ -8,7 +8,7 @@ import { summaryOf, type PaneSummaries, type PaneSummary } from "../../../../pac
 import { paneConversation, type ConversationStores } from "../../panes/conversation.ts";
 import { jsonResponse } from "../../platform/http.ts";
 import { writePrivateState } from "../../platform/private-state.ts";
-import type { PushService } from "../../services/notify/push.ts";
+import type { PushService } from "../../services/notify/push-payload.ts";
 
 /**
  * The phone app's home-screen widget (app/android/ovis-widget): the agents of the alerts' own view
@@ -99,7 +99,7 @@ export class InboxWidget {
   private readonly endpoints: Set<string>;
   /** each row's last words, with the status and time they were read at */
   private readonly words = new Map<string, { stamp: string; text: string | null }>();
-  private timer?: { id: ReturnType<typeof setTimeout>; at: number };
+  private timer: { id: ReturnType<typeof setTimeout>; at: number } | undefined;
   private readonly deliveries = new Map<string, { at: number; rows: string | undefined }>();
   private readonly pending = new Set<string>();
   private readonly unchecked = new Set<string>();
@@ -112,7 +112,7 @@ export class InboxWidget {
   private lastRows = "[]";
   private snapshot: { rows: InboxWidgetRow[]; rendered: string } = { rows: [], rendered: "[]" };
 
-  constructor(private readonly push: PushService, private readonly options: { stateDir: string; serverId?: () => string | undefined; now?: () => number; lastWords?: LastWords }) {
+  constructor(private readonly push: PushService, private readonly options: { stateDir: string; serverId?: (() => string | undefined) | undefined; now?: (() => number) | undefined; lastWords?: LastWords }) {
     let saved: unknown = null;
     try { saved = JSON.parse(readFileSync(join(options.stateDir, STATE_FILE), "utf8")); } catch { }
     const list = (saved as { endpoints?: unknown } | null)?.endpoints;

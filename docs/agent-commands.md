@@ -11,7 +11,7 @@ For what a user sees, read the [user guide](guide.md#features).
 Everything here rests on three rules. A change that breaks one of them is a bug, whatever it fixes.
 
 1. **The catalog describes forms, not just names.** Each row of `GET /api/pane/commands`
-   ([`SlashCommand`](../packages/protocol/protocol.ts)) says how each typed form behaves: bare, with a given
+   ([`SlashCommand`](../packages/protocol/slash-commands.ts)) says how each typed form behaves: bare, with a given
    subcommand, or with any other argument. A form needs nothing (`none`), opens a dialog a reader
    knows (`dialog`, naming the reader), or is not known (`unknown`). Terminal-only commands are
    omitted from the Chat catalog rather than listed as a separate terminal group.
@@ -72,7 +72,7 @@ seconds, which marks it `terminal-required`.
 Some listed commands only work with an argument: their row has forms, none of them `bare`
 (Claude's `/fast`, Codex's `/review`, Hermes' `/new`, cmd's `/model`). Sent without one, the agent
 opens its own picker in the pane, so the send is marked `terminal-required` from the start
-([`commandSendFrom`](../apps/host/panes/prompt.ts)). It still goes to the agent.
+([`commandSendFrom`](../apps/host/panes/command-sends.ts)). It still goes to the agent.
 
 Chat opens **Earlier sessions** for a bare `/resume` and never sends it. An app of 0.5.16 or older
 (the Android 1.0.13 shell bundles one) still sends it as plain text, because it only caught
@@ -112,7 +112,7 @@ the send's window. It is never merged into history, never starts another action,
 from observe-role connections.
 
 A row belongs to the agent session it was sent in (`commandOutcomes` in
-[`apps/host/panes/prompt.ts`](../apps/host/panes/prompt.ts)); once herdr reports another session, terminal or agent
+[`apps/host/panes/command-sends.ts`](../apps/host/panes/command-sends.ts)); once herdr reports another session, terminal or agent
 process in the pane, the row is hidden. Where the session cannot be told apart for sure, the row is
 hidden rather than shown with a wrong result.
 

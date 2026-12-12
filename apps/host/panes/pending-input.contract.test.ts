@@ -6,17 +6,18 @@ import { basename, join } from "node:path";
 import { createServer, TYPED_SETTLE_MS } from "../index.ts";
 import * as herdrClient from "../herdr/client.ts";
 import { herdrRpc, paneRead, paneScrollInfo, sessionSnapshot } from "../herdr/client.ts";
-import { leftByEndedRuns, runLabel, testSocketPath } from "../../../scripts/test-herdr.ts";
-import { noteSubmitted, parseInteractivePrompt } from "./prompt.ts";
+import { leftByEndedRuns, runLabel, testSocketPath, closeTestWorkspaces } from "../../../scripts/test-herdr.ts";
+import { noteSubmitted } from "./command-sends.ts";
+import { parseInteractivePrompt } from "./prompt-read.ts";
 import type { PendingMessage, ServerMessage } from "../../../packages/protocol/protocol.ts";
 import * as processStart from "../platform/process-start.ts";
 import * as pendingInput from "./pending-input.ts";
 import { OmoStatus } from "../agents/common/line-status.ts";
-import * as claudeStore from "../agents/claude/claude-store.ts";
+import * as claudeSessions from "../agents/claude/claude-sessions.ts";
 import * as agentLaunchModule from "./agent-launch.ts";
 import * as piModule from "../agents/pi/pi.ts";
 import * as codexModule from "../agents/codex/codex.ts";
-import { CodexServers } from "../approvals/codex.ts";
+import { CodexServers } from "../approvals/codex-servers.ts";
 import * as codexServer from "../approvals/codex.ts";
 import { MachineManager } from "../services/machines/machines.ts";
 import { DeviceStore } from "../services/access/devices.ts";
@@ -165,16 +166,21 @@ beforeAll(async () => {
   // only in the isolated test session: never in a live one a run opted into (HERDR_TEST_LIVE=1)
   const shared = testSocketPath();
   if (process.env["HERDR_SOCKET"] !== shared) return;
-  for (const workspace of leftByEndedRuns((await sessionSnapshot(shared)).workspaces, "ovis-test-pending")) {
-    await herdrRpc("workspace.close", { workspace_id: workspace }, shared).catch(() => undefined);
-  }
+  await closeTestWorkspaces(leftByEndedRuns((await sessionSnapshot(shared)).workspaces, "ovis-test-pending"), shared);
 });
 afterEach(async () => {
-  for (const item of active.splice(0)) { for (const socket of item.sockets) socket.close(); await item.stop(); await herdrRpc("workspace.close", { workspace_id: item.workspace }).catch(() => undefined); }
-  fakePiTranscripts.clear();
-  fakeCodexTranscripts.clear();
-  unavailablePiTranscripts.clear();
-  failedPiIdentityLookups.clear();
+  const items = active.splice(0);
+  try {
+    for (const item of items) { for (const socket of item.sockets) socket.close(); await item.stop(); }
+  } finally {
+    try { await closeTestWorkspaces(items.map(item => item.workspace)); }
+    finally {
+      fakePiTranscripts.clear();
+      fakeCodexTranscripts.clear();
+      unavailablePiTranscripts.clear();
+      failedPiIdentityLookups.clear();
+    }
+  }
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -1011,7 +1017,7 @@ describe("connection-owned pending input", () => {
     const f = await setup(`claude-session-${cleared ? "cleared" : "kept"}`);
     expect((await herdrClient.paneGet(f.pane)).agent_session ?? null).toBeNull();
     let sessionId = "11111111-1111-4111-8111-111111111111";
-    const session = spyOn(claudeStore, "claudeForegroundSession").mockImplementation(async (processes) =>
+    const session = spyOn(claudeSessions, "claudeForegroundSession").mockImplementation(async (processes) =>
       processes.some((entry) => entry.name === "claude") ? sessionId : null);
     try {
       const message = await f.queue(545, "for the session before clear");
@@ -1035,7 +1041,7 @@ describe("connection-owned pending input", () => {
 
   it("leaves a message uncertain, without its Enter, when its hookless Claude session cannot be read after its own paste (#2279)", async () => {
     const f = await setup("claude-session-unread-after-paste");
-    const session = spyOn(claudeStore, "claudeForegroundSession").mockImplementation(async (processes) =>
+    const session = spyOn(claudeSessions, "claudeForegroundSession").mockImplementation(async (processes) =>
       processes.some((entry) => entry.name === "claude") && !herdrWrites.includes(`text ${f.pane}`) ? "11111111-1111-4111-8111-111111111111" : null);
     try {
       const message = await f.queue(2125, "for the session read before the paste");
@@ -2189,7 +2195,7 @@ describe("a create request's first message", () => {
   it("is bound to the agent session it was queued under: a /resume in the same process before its page attaches gets it held with pending_target_changed, never typed", async () => {
     const f = await setup("first-resumed");
     let sessionId = "11111111-1111-4111-8111-111111111111";
-    const session = spyOn(claudeStore, "claudeForegroundSession").mockImplementation(async (processes) =>
+    const session = spyOn(claudeSessions, "claudeForegroundSession").mockImplementation(async (processes) =>
       processes.some((entry) => entry.name === "claude") ? sessionId : null);
     try {
       const page = await f.another(false);

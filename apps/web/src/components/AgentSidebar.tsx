@@ -62,10 +62,10 @@ interface AgentRowBodyProps {
   context: string;
   /** what herdr plugins report on the pane (`$name` tokens), in the order herdr's rows draw them */
   tokens: readonly string[];
-  backgroundTasks?: number;
-  plan?: PlanSummary;
+  backgroundTasks?: number | undefined;
+  plan?: PlanSummary | undefined;
   paneContext?: PaneContext | undefined;
-  status?: AgentStatus;
+  status?: AgentStatus | undefined;
   note?: string | null;
   muted: boolean;
   locked?: boolean;
@@ -73,8 +73,8 @@ interface AgentRowBodyProps {
   blockedNote?: string | null;
   blockedLabel?: string | null;
   /** how far the agent says it is, 0 to 100 (herdr-core's OSC 7501 progress) */
-  progress?: number;
-  helper?: boolean;
+  progress?: number | undefined;
+  helper?: boolean | undefined;
   /** a job agent's role (fork: its icon stands in for the mark) */
   role?: HerdrPane["agent_role"];
   since?: string | null;
@@ -150,7 +150,7 @@ export interface AgentSidebarProps {
   selectedPaneId: string | null;
   stateWord(machine: Machine): string;
   /** this device only watches: it sees the shared mutes and cannot change them */
-  watching?: boolean;
+  watching?: boolean | undefined;
   foldRequest?: { folded: boolean; seq: number } | null;
   listId?: string;
   listEnd?: ReactNode;
@@ -158,7 +158,7 @@ export interface AgentSidebarProps {
   /** the row menu's tab items (agentTabMenu.ts); without them the menu holds the agent's own items only */
   tabActions?: Pick<AppActions, "openNewTab" | "renameTabOf" | "closeTabOf" | "moveTabToWorkspace">;
   /** a PC's layout offer: Rename tab only where its tab row renames (lib/machineContext.tsx) */
-  appLayout?: (machineId: string) => LayoutOffer;
+  appLayout?: ((machineId: string) => LayoutOffer) | undefined;
   /** the sidebar's only list (the switch's Agents): no heading, never folded, its agents in state groups */
   alone?: boolean;
 }
@@ -292,7 +292,7 @@ export function agentSortItems(settings: Settings, update: (patch: Partial<Setti
 }
 
 /** `workspaces`: Move to workspace… turned the menu into its second level, the workspaces the tab can go to */
-interface PinMenu { key: string; anchor: HTMLElement; point?: { x: number; y: number }; previousFocus?: HTMLElement | null; workspaces?: boolean }
+interface PinMenu { key: string; anchor: HTMLElement; point?: { x: number; y: number } | undefined; previousFocus?: HTMLElement | null | undefined; workspaces?: boolean }
 
 export function AgentSidebar({ machines, selectedMachineId, selectedPaneId, stateWord, watching = false, foldRequest = null, listId: givenListId, listEnd, onSelect, tabActions, appLayout, alone = false }: AgentSidebarProps) {
   const t = useT();

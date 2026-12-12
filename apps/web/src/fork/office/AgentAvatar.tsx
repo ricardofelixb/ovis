@@ -7,7 +7,7 @@ export interface AgentAvatarProps {
   /** the agent's mark's px size; a pet fills its slot instead (office.css) */
   size?: number;
   /** the running agent's pane: without it the agent's mark is drawn */
-  paneId?: string | null;
+  paneId?: string | null | undefined;
   machineId?: string;
   status?: KnownStatus;
 }

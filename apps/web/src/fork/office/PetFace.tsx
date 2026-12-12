@@ -16,7 +16,7 @@ export const useOfficeFaces = (): boolean => useSettings().settings.agentsView =
  * Its species names the harness; it moves as at its desk in every mood, resting too, each
  * loop held still off screen (loop.ts), and an offline row dims it.
  */
-type PetFaceProps = { agent: string; status?: KnownStatus | AgentStatus; paneId?: string | null; machineId?: string };
+type PetFaceProps = { agent: string; status?: KnownStatus | AgentStatus | undefined; paneId?: string | null; machineId?: string | undefined };
 export function PetFace({ agent, status, paneId, machineId }: PetFaceProps) {
   const species = useOfficeSpecies(agent, paneId, machineId);
   return <span className="agent-pet">

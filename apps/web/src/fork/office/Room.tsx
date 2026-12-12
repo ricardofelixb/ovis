@@ -72,7 +72,7 @@ export interface BoardPlace { key: string; label: string; note: string; current:
  * otherwise its lines whole, as its tooltip and label give them, scrolling what the office has no room for, by the wheel, a
  * finger or the arrow, Page, Home and End keys.
  */
-export function OfficeBoard({ width, room, office, agents, load, now, rest, places }: { width: number; room: number; office: number; agents: readonly BoardAgent[]; load: number; now: number; rest?: BoardRest; places?: readonly BoardPlace[] }) {
+export function OfficeBoard({ width, room, office, agents, load, now, rest, places }: { width: number; room: number; office: number; agents: readonly BoardAgent[]; load: number; now: number; rest?: BoardRest | undefined; places?: readonly BoardPlace[] | undefined }) {
   const [open, setOpen] = useState(false);
   const spot = useRef<HTMLDivElement>(null);
   // a press anywhere else closes it; a press in its list does not, so a finger can pick a workspace

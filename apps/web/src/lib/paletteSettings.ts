@@ -77,7 +77,7 @@ export function actionAliases(t: Translate): Readonly<Record<string, string>> {
 export interface SearchableRow<T> {
   item: T;
   title: string;
-  aliases?: string;
+  aliases?: string | undefined;
 }
 
 function normalize(text: string): string {
@@ -108,7 +108,7 @@ export function rankByTitle<T>(query: string, rows: readonly SearchableRow<T>[])
 
 export interface SettingsPageRequest {
   page: SettingsPageId;
-  section?: string;
+  section?: string | undefined;
 }
 
 /**

@@ -10,17 +10,20 @@ import { handlePluginRequest } from "./plugin-routes.ts";
 import { handlePaneRequest } from "./pane-routes.ts";
 import { handleTasksRequest } from "./tasks-routes.ts";
 import { BACKGROUND_AGENT_PATH, handleBackgroundAgentRequest } from "../panes/background-agent.ts";
-import { agentPrompt, paneGet } from "../herdr/client.ts";
+import { paneGet } from "../herdr/client.ts";
+import { ovisWriter, promptAgent } from "../terminal/input-ledger.ts";
 import { handlePlanRequest } from "./plan-routes.ts";
 import { handleArtifactsRequest } from "../agents/claude/claude-artifacts.ts";
 import { handleBtwRequest } from "../agents/omp/omp-btw.ts";
-import { paneTranscript } from "../panes/conversation.ts";
+import { paneTranscript } from "../panes/transcript-paths.ts";
 import { ConversationNotStarted, ConversationUnavailable } from "../agents/common/conversation-shared.ts";
 import { catalogLocate, handleSideQuestionRequest } from "../panes/side-question.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { handleSessionHistoryRequest, handleSessionResumeRequest, SESSION_HISTORY_PATH, SESSION_RESUME_PATH } from "./session-history-routes.ts";
-import { errorResponse, setRequestRoute } from "../platform/http.ts";
-import { confirmClaudeModelSwitch, handlePromptRequest, type PromptRequestOptions } from "../panes/prompt.ts";
+import { setRequestRoute } from "../platform/http.ts";
+import { errorResponse } from "../herdr/worded-errors.ts";
+import type { PromptRequestOptions } from "../panes/prompt-read.ts";
+import { confirmClaudeModelSwitch, handlePromptRequest } from "../panes/prompt.ts";
 import { handlePaneModelRequest, paneModelControl } from "../panes/pane-model.ts";
 import { terminalModelReason } from "../pane-models/terminal-model.ts";
 import { AGENT_MODELS_PATH } from "../../../packages/protocol/agent-models.ts";
@@ -105,7 +108,7 @@ export async function askedRoutes(route: RouteRequest): Promise<RouteAnswer> {
         // a /btw waiting its turn is typed only into the agy conversation it was asked about
         const now = await paneTranscript(paneId, options.codexHome).catch(() => null);
         if (now?.source !== "agy-transcript" || !("agy" in now) || now.agy?.session !== session) throw new Error("the pane no longer runs that agy conversation");
-        await agentPrompt(paneId, text);
+        await promptAgent(ovisWriter("http"), paneId, text);
       },
     },
     holdOpen: (seconds) => ctx.timeout(request, seconds),

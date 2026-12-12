@@ -19,8 +19,9 @@ import type { TailnetIdentity, TailnetNode } from "../services/access/tailscale.
 import { tailnetNodeGate, type TailnetNodes } from "../services/access/tailnet-nodes.ts";
 import type { OmarchyThemeStore } from "../fork/services/omarchy-themes.ts";
 import { TAILSCALE_CONTROLS } from "./dispatch-routes.ts";
-import { badRequest, errorResponse, jsonResponse, setRequestRoute, wordHerdrFailures } from "../platform/http.ts";
-import { requestOrigin, serveStatic } from "./static.ts";
+import { badRequest, jsonResponse, setRequestRoute } from "../platform/http.ts";
+import { errorResponse, wordHerdrFailures } from "../herdr/worded-errors.ts";
+import { requestOrigin, serveStatic, staticSite } from "./static.ts";
 import { compressResponse } from "./compress.ts";
 import { AGENT_MODELS_PATH } from "../../../packages/protocol/agent-models.ts";
 import type { ShellAgentLocator } from "../agents/shell-agents.ts";
@@ -29,7 +30,7 @@ import { type AgentInstaller, INSTALL_PATH, SIGN_IN_PATH } from "../panes/agent-
 import { textEditAllowed } from "../services/files/file-edit.ts";
 import { RUNTIME_MOVE_ROUTE } from "../services/machines/runtime-move.ts";
 import type { MoveService } from "../services/machines/runtime-move-service.ts";
-import type { OpenCodePromptState } from "../panes/prompt.ts";
+import type { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import type { ApprovalHub } from "../approvals/hub.ts";
 import type { LocalConfirms } from "../account/local-confirm.ts";
 import type { PendingRedemption, PendingRedemptions } from "../account/pending.ts";
@@ -57,9 +58,10 @@ import { handleVoiceRequest, type VoiceService } from "../services/voice.ts";
 import { NO_ROUTE, type RouteAnswer, type RouteRequest } from "./route-request.ts";
 import { deviceRoutes } from "./device-routes.ts";
 import { runtimeRoutes, updateRoutes } from "./runtime-routes.ts";
+import { moveSuggestionRoutes } from "./move-suggestion-routes.ts";
 import { serviceRoutes, usageRoutes } from "./service-routes.ts";
 import { healthRoutes } from "./health-routes.ts";
-import { localRoutes } from "./local-routes.ts";
+import { localRoutes, SESSION_PASSIVE_PATH } from "./local-routes.ts";
 import { askedRoutes } from "./asked-routes.ts";
 import { paneContext } from "../agents/common/pane-context.ts";
 import { handleMachineFileRequest } from "../services/files/machine-files.ts";
@@ -70,13 +72,13 @@ import { pcLinks } from "../../../packages/protocol/pc-links.ts";
 import { listedDevices } from "../services/access/listed-devices.ts";
 import { machinePairingEvents } from "./machine-pairing-events.ts";
 import { RECEIPT_RESUME_ID } from "../../../packages/protocol/receipt-resume.ts";
-import { visitSurface } from "../services/telemetry.ts";
+import { visitSurface } from "../services/telemetry-records.ts";
 import type { TelemetryIngress } from "../../../packages/protocol/telemetry.ts";
 import { handlePortalRequest } from "../services/access/portal.ts";
 import { handleAccountRequest } from "../account/routes.ts";
 import { handleRelayRequest } from "../relay/routes.ts";
 import { handleAlertWebhookRequest } from "../services/notify/alert-webhook.ts";
-import { handlePushRequest } from "../services/notify/push.ts";
+import { handlePushRequest } from "../services/notify/push-requests.ts";
 
 type PortalStartup = { ok: true } | { ok: false; error: unknown };
 
@@ -90,6 +92,11 @@ export interface RequestServices extends ForkServices {
   readonly hostname: string;
   readonly token: string;
   readonly bridgeToken: string;
+  /**
+   * This server answers its connection server through a protected channel (bridge-channel.ts): the token its registration
+   * names then opens nothing on any other listener, only through that channel's `channel` peer.
+   */
+  readonly bridgeChannel: boolean;
   readonly bootId: string;
   readonly devices: DeviceStore;
   /** the desktop app's per-launch secret for its own window (packages/protocol/machines.ts WINDOW_SECRET_ENV); empty when none */
@@ -135,21 +142,21 @@ export interface RequestServices extends ForkServices {
   readonly clientConnectionLog: ClientConnectionLog;
   readonly requestLog: RequestLog;
   /** acts waiting for this PC's screen (apps/host/account/local-confirm.ts); only with the Step 2 release flag */
-  readonly localConfirms?: LocalConfirms;
+  readonly localConfirms?: LocalConfirms | undefined;
   /** releases `ovis recover` made since this start (apps/host/account/recovery.ts); only with the release flag */
   /** devices waiting for this PC's screen to approve their key (apps/host/account/pending.ts); only with the release flag */
-  readonly pendingRedemptions?: PendingRedemptions;
+  readonly pendingRedemptions?: PendingRedemptions | undefined;
   /** pairings that prove their key and wait for this PC's screen (apps/host/account/key-proof.ts); Linux with the flag only */
-  readonly keyProofPairings?: KeyProofPairings;
+  readonly keyProofPairings?: KeyProofPairings | undefined;
   /**
    * Opens this PC's local confirm page in a browser on its own desktop, as `ovis confirm` does, so its port stays in no
    * answer (R8). False when no page listens or there is no desktop to open it on.
    */
-  readonly openConfirmPage?: () => Promise<boolean>;
+  readonly openConfirmPage?: (() => Promise<boolean>) | undefined;
   /** the tailscale CLI /api/access reads and POST /api/access/tailscale/serve runs; unset, the one this PC has */
   readonly tailscaleBinary?: string | null | undefined;
   /** puts a waiting key on this PC's screen */
-  readonly askScreenForKey?: (entry: PendingRedemption) => void;
+  readonly askScreenForKey?: ((entry: PendingRedemption) => void) | undefined;
   readonly portalStartupResult: PortalStartup | undefined;
   readonly portalStartup: Promise<PortalStartup>;
 }
@@ -160,9 +167,13 @@ export interface ServerContext {
   upgrade(request: Request, options: { headers?: Bun.HeadersInit; data: SocketData | PiVoiceSocketData }): boolean;
   readonly port: number | undefined;
   /** `serverId`: the relay identity the device signed in to, which a `link` must name (docs/account.md). */
-  readonly peer: { kind: "socket" } | { kind: "relay"; device: DeviceMatch; sessionId: string; serverId: string; key: string };
+  /**
+   * `channel`: the request came through this server's protected channel (bridge-channel.ts), to the listener it binds for
+   * that alone. It is never a local connection, whatever address it comes from, and only a bearer token admits it.
+   */
+  readonly peer: { kind: "socket" } | { kind: "channel" } | { kind: "relay"; device: DeviceMatch; sessionId: string; serverId: string; key: string };
   readonly services: RequestServices;
-  readonly relayBodyBudget?: EventStreamBudget;
+  readonly relayBodyBudget?: EventStreamBudget | undefined;
   /** The Bun server itself, for Computer view proxying; none over a relay. */
   readonly server?: Server<SocketData | ForkSocketData>;
   /**
@@ -180,7 +191,7 @@ export interface ServerContext {
 
 /** the route groups in the order handleRequest asks them */
 const ROUTE_GROUPS: readonly ((route: RouteRequest) => RouteAnswer | Promise<RouteAnswer>)[] = [
-  pcRoutes, forkRoutes, deviceRoutes, updateRoutes, accountRoutes, serviceRoutes, usageRoutes, notifyRoutes, healthRoutes, runtimeRoutes,
+  pcRoutes, forkRoutes, deviceRoutes, updateRoutes, accountRoutes, serviceRoutes, usageRoutes, notifyRoutes, healthRoutes, runtimeRoutes, moveSuggestionRoutes,
   localRoutes, askedRoutes,
 ];
 
@@ -206,6 +217,10 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const url = new URL(request.url);
   const { pathname } = url;
   const relayPeer = ctx.peer.kind === "relay" ? ctx.peer.device : undefined;
+  const channelPeer = ctx.peer.kind === "channel";
+  // once this server has a protected channel, the token its registration names opens nothing outside it: the bridge token,
+  // and for a bridge this app started (bridgeOnly) its own token too, which is the one that bridge registers
+  const offChannel = ctx.services.bridgeChannel && !channelPeer;
   const windowPcAction = WINDOW_PC_PATH.exec(pathname)?.[1];
   const machineAsked = /^\/api\/machines\/([^/]+)(?:\/|$)/.exec(pathname)?.[1];
   const mutating = !["GET", "HEAD", "OPTIONS"].includes(request.method);
@@ -237,7 +252,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     setRequestRoute("/api/account/local-confirm");
     return jsonResponse({ error: { code: "local_required", message: "Confirm this on this PC's own screen." } }, 403);
   }
-  const bridgeAuthorized = options.profile !== "machine" && relayPeer === undefined && ctx.lanHttps !== true && isAuthenticated(request, bridgeToken);
+  const bridgeAuthorized = options.profile !== "machine" && relayPeer === undefined && ctx.lanHttps !== true && !offChannel && isAuthenticated(request, bridgeToken);
   // the connection server that reaches this one as its PC reads its update status and asks for the
   // update on offer: an Ovis run on this PC by itself is updated through its own updater, never
   // replaced (apps/host/services/machines/machines.ts ownOffer). An install still names the offered revision and the
@@ -247,8 +262,9 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // the same server runs the move to herdr-core here for the person on its side (docs/runtime-move.md,
   // "On another PC"); each move route still asks for the app's own header and no query (updateRequestAllowed)
   const bridgeMovePath = RUNTIME_MOVE_ROUTE.test(pathname);
-  const bridgePath = pathname === "/api/bridge" || pathname === "/api/session" || pathname === SESSION_HISTORY_PATH || pathname === SESSION_RESUME_PATH || pathname === "/api/agents" || pathname === "/api/agent-catalog" || pathname === INSTALL_PATH || pathname === SIGN_IN_PATH || pathname === "/api/agent/rename" || pathname === "/api/agent/commands" || pathname === "/api/integrations" || (pathname === "/api/system" && request.method === "GET") || (pathname === "/api/usage/peer" && request.method === "POST") || pathname === "/api/usage/statusline" || pathname === "/api/plugins/actions" || pathname === "/api/plugin/action" || pathname.startsWith("/api/pane/") || pathname.startsWith("/api/workspace/") || pathname.startsWith("/api/worktree/") || pathname.startsWith("/api/tab/") || pathname === "/api/layout/ratio" || pathname.startsWith("/api/fs/") || pathname === FORK_PANE_VIEW_PATH || pathname === "/ws" || bridgeUpdatePath || bridgeMovePath;
-  const ip = relayPeer === undefined ? ctx.requestIP(request) : null;
+  const bridgePath = pathname === "/api/bridge" || pathname === "/api/session" || pathname === SESSION_PASSIVE_PATH || pathname === SESSION_HISTORY_PATH || pathname === SESSION_RESUME_PATH || pathname === "/api/agents" || pathname === "/api/agent-catalog" || pathname === INSTALL_PATH || pathname === SIGN_IN_PATH || pathname === "/api/agent/rename" || pathname === "/api/agent/commands" || pathname === "/api/integrations" || (pathname === "/api/system" && request.method === "GET") || (pathname === "/api/usage/peer" && request.method === "POST") || pathname === "/api/usage/statusline" || pathname === "/api/plugins/actions" || pathname === "/api/plugin/action" || pathname.startsWith("/api/pane/") || pathname.startsWith("/api/workspace/") || pathname.startsWith("/api/worktree/") || pathname.startsWith("/api/tab/") || pathname === "/api/layout/ratio" || pathname.startsWith("/api/fs/") || pathname === FORK_PANE_VIEW_PATH || pathname === "/ws" || bridgeUpdatePath || bridgeMovePath;
+  // a channel peer's address is this server's own channel end, never the person's: it is not a local connection
+  const ip = relayPeer === undefined && !channelPeer ? ctx.requestIP(request) : null;
   const loopback = ip !== null && isLoopbackAddress(ip.address);
   const forwarded = relayPeer === undefined && cameThroughProxy(request.headers);
   const funnel = relayPeer === undefined && request.headers.has("tailscale-funnel-request");
@@ -257,13 +273,20 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const requestHost = request.headers.get("host");
   // the guessing budget of the address that asks (auth.ts): a token presented while it waits is not compared
   // on the LAN listener `via lan-https` puts every peer in one shared budget too (auth.ts sharedKey)
-  const client = relayPeer !== undefined ? `relay:${relayPeer.id}` : ctx.lanHttps === true && ip !== null ? `${ip.address} via lan-https` : authClient(ip?.address ?? null, request.headers);
-  const presented = relayPeer === undefined ? presentedToken(request, token, client) : null;
+  const client = relayPeer !== undefined ? `relay:${relayPeer.id}` : channelPeer ? "bridge-channel" : ctx.lanHttps === true && ip !== null ? `${ip.address} via lan-https` : authClient(ip?.address ?? null, request.headers);
+  const presented = relayPeer === undefined && !(offChannel && options.bridgeOnly === true) ? presentedToken(request, token, client) : null;
   // counted at once, before any await below lets a concurrent guess pass the same check. Every
   // wrong token counts, a paired watch device's too (a right one would upgrade it to drive);
   // the connection server's own bridge token does not
   if (presented === "wrong" && !bridgeAuthorized) recordPresentedTokenFailure(client);
   const tokenMatched = presented === "match";
+  // the channel lets in nobody by where they come from: only its connection server's token
+  // the token the channel's registration names alone: the bridge token, or for a bridge this app started (bridgeOnly) its own
+  // token, which is the one it registers; never another way in this server has
+  if (channelPeer && !(options.bridgeOnly === true ? tokenMatched : bridgeAuthorized)) {
+    setRequestRoute("bridge-channel");
+    return unauthorizedJson();
+  }
   let pairedDevice: DeviceMatch | null;
   try {
     // a script's `Authorization: Device` header stands for the cookie a browser holds (#2744)
@@ -377,7 +400,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     return jsonResponse({ error: { code: "machine_profile", message: "This control is unavailable in the machine profile" } }, 409);
   }
   const profileRoster = options.profile === "machine" && machineRosterPath(pathname);
-  const engineRefusal = profileRoster || (options.profile === "machine" && (pathname === "/api/session" || pathname === "/ws")) ? await options.machineRefusal?.() : undefined;
+  const engineRefusal = profileRoster || (options.profile === "machine" && (pathname === "/api/session" || pathname === SESSION_PASSIVE_PATH || pathname === "/ws")) ? await options.machineRefusal?.() : undefined;
 
   const readOnly = access.level === "full" && access.role === "watch";
   // who started a followed sign-in: only that device (or that signed-in browser) reaches it again
@@ -397,7 +420,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   const fileRead = /^\/api\/(?:machines\/[^/]+\/)?fs\//.test(pathname);
   const directoryListing = /^\/api\/(?:machines\/[^/]+\/)?workspace\/directories$/.test(pathname);
   // Signing a device's own alerts in is a preference of that device, so `watch` keeps
-  // it. The endpoint it registers is https-only (apps/host/services/notify/push.ts), and that is the
+  // it. The endpoint it registers is https-only (apps/host/services/notify/push-payload.ts), and that is the
   // protection: a watch device's subscription is delivered every status change anyway.
   // /api/push/test stays with a session that can drive only because it is a mutation; /api/push/status
   // is a POST only to keep the subscription out of the address, and answers the device about its own.
@@ -423,7 +446,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   // a repository's checkouts are its folders' paths and branches, those not open in herdr too; the worktree
   // dialog that lists them is a drive feature, and the sidebar names a branch only for a driving device (#2250)
   const worktreeList = /^\/api\/(?:machines\/[^/]+\/)?worktree\/(?:list|pull-requests|inventory)$/.test(pathname);
-  // the digits of a waiting comparison are what approving it takes (docs/account.md, "Who may admit a device")
+  // the digits of a waiting comparison are what approving it takes (docs/relay.md, "Who gets in")
   const pairingDigits = pathname === "/api/relay/pairings";
   // a device that waits to link (it paired with a code made for a PC in no account) has the role with the fewest
   // rights, and sends one mutation: its own link, which makes it a device (apps/host/account/routes.ts). Its relay
@@ -502,8 +525,8 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
     setRequestRoute("owner-refusal");
     return jsonResponse({ error: { code: "owner_only", message: "Add PCs from your Tailscale on this PC itself, or from a device paired with it directly." } }, 403);
   }
-  // Another PC of the account is paired with this PC's server by a device that drives this PC (docs/account.md, "Adding a
-  // PC of your account"): a window direct to it, or a device paired with it over the relay, which is how the hosted shell
+  // Another PC of the account is paired with this PC's server by a device that drives this PC (docs/remote-pcs.md, "Through
+  // the relay"): a window direct to it, or a device paired with it over the relay, which is how the hosted shell
   // and the phone reach this PC at all. Their account sign-in posts the admission that vouches for this PC, and a member
   // still picks the digits on the other PC. An open LAN window or a Portal visitor has no such sign-in and must not have
   // this PC pair itself with whatever PC they name; a watching device is refused above and in machine-api.ts (read_only).
@@ -562,7 +585,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
 
   // static client - public even when the API is gated, so the login UI can load
   setRequestRoute("static");
-  return serveStatic(route.pathname, request.headers.get("accept-encoding"), requestOrigin(request));
+  return (options.distDir === undefined ? serveStatic : staticSite(options.distDir))(route.pathname, request.headers.get("accept-encoding"), requestOrigin(request));
   })());
   });
 }
@@ -700,15 +723,23 @@ function pcRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {
       pairings: machinePairingEvents(ctx, access, keys, joinViewer),
     } : undefined;
     const managedReceipts = options.bridgeOnly === true && ctx.peer.kind !== "relay" && bearerMatches(request, token);
-    const upgraded = ctx.upgrade(request, { headers, data: connectionData({ machineEvents, deviceId, commandBrowser, managedReceipts, ...(ctx.peer.kind === "relay" && ctx.peer.device.id === deviceId && ctx.peer.key ? { provedKey: ctx.peer.key } : {}), readOnly, ...(openAccess && !bridgeAuthorized ? { open: true } : {}), bridge: bridgeAuthorized, ...(surface ? { surface } : {}), ...(ingress === undefined ? {} : { ingress }), ...recheck, ...(untilRefused ? { untilLock: untilRefused } : {}) }) });
+    const upgraded = ctx.upgrade(request, { headers, data: connectionData({ ...(machineEvents === undefined ? {} : { machineEvents }), deviceId, ...(commandBrowser === undefined ? {} : { commandBrowser }), managedReceipts, ...(ctx.peer.kind === "relay" && ctx.peer.device.id === deviceId && ctx.peer.key ? { provedKey: ctx.peer.key } : {}), readOnly, ...(openAccess && !bridgeAuthorized ? { open: true } : {}), bridge: bridgeAuthorized, ...(surface ? { surface } : {}), ...(ingress === undefined ? {} : { ingress }), ...recheck, ...(untilRefused ? { untilLock: untilRefused } : {}) }) });
     if (upgraded) return undefined;
     return new Response("websocket upgrade required", { status: 426 });
   })();
   if (pathname === FAP_SOCKET_PATH) {
     setRequestRoute(pathname);
     const deviceId = access.level === "full" ? access.device?.id : undefined;
-    return handleFapSocket(request, access, (owner) =>
-      ctx.upgrade(request, { headers, data: connectionData({ relay: owner, deviceId, readOnly: false, ...(untilRefused ? { untilLock: untilRefused } : {}) }) }));
+    return handleFapSocket(
+      request,
+      access,
+      (owner, socketReadOnly = false) =>
+        ctx.upgrade(request, { headers, data: connectionData({ relay: owner, deviceId, readOnly: socketReadOnly, ...(untilRefused ? { untilLock: untilRefused } : {}) }) }),
+      {
+        ...(options.fapDisabled !== undefined ? { fapDisabled: options.fapDisabled } : {}),
+        ...(options.localFiles !== undefined ? { localFiles: options.localFiles } : {}),
+      },
+    );
   }
   return NO_ROUTE;
 }

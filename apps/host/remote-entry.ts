@@ -1,7 +1,9 @@
 import "./platform/adopt-legacy-env.ts";
 import { createServer } from "./index.ts";
+import { refuseStateFolderEntry, StateFolderRefusal } from "./platform/state-folder.ts";
 import { ROOT } from "./platform/entries.ts";
 import { bridgeIdentity, descriptorLive, descriptorPath, registerBridge } from "./services/machines/bridge.ts";
+import { newBridgeKey } from "./services/machines/bridge-channel.ts";
 import { acquireOwnerDirectory } from "./platform/owner-guard.ts";
 import { parseProcessLine, staleMarker } from "./herdr-host/herdr-marker.ts";
 import { refusedSocket } from "./herdr/runtime-select.ts";
@@ -13,11 +15,12 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { chosenHerdrSocketStatus, discoverHerdrSessions, validHerdrSocket } from "./herdr-host/herdr-discovery.ts";
+import { stopPinned } from "./platform/pinned-stop.ts";
 
 // What setup asks the installed runtime before a bridge runs (apps/host/services/machines/remote-host.ts): the bundle carries no sources a
 // `bun -e` could import, so the answers come from this entry, and nothing below runs for them
 const [request, socketArgument, ...extra] = process.argv.slice(2);
-const REMOTE_USAGE = "usage: ovis-server remote [--discover | --socket-status <herdr socket>]\n  with no argument: the bridge for the herdr session HERDR_REMOTE_SESSION names, started over SSH";
+const REMOTE_USAGE = "usage: ovis-server remote [--discover | --socket-status <herdr socket> | --stop-pinned <pid> <birth>]\n  with no argument: the bridge for the herdr session HERDR_REMOTE_SESSION names, started over SSH";
 const DRAIN_MS = 10_000;
 if (request === "--help" || request === "-h") {
   console.log(REMOTE_USAGE);
@@ -29,6 +32,11 @@ if (request === "--discover" && socketArgument === undefined) {
 }
 if (request === "--socket-status" && socketArgument !== undefined && extra.length === 0) {
   console.log(await chosenHerdrSocketStatus(socketArgument));
+  process.exit(0);
+}
+// the stop of an older bridge an update replaces, through a handle bound to the process checked (platform/pinned-stop.ts)
+if (request === "--stop-pinned" && socketArgument !== undefined && extra.length === 1) {
+  console.log(stopPinned(Number(socketArgument), { platform: process.platform, value: extra[0]! }));
   process.exit(0);
 }
 if (request !== undefined) {
@@ -65,6 +73,14 @@ function staleWindowsMarker(path: string): boolean {
 
 const descriptor = descriptorPath();
 mkdirSync(dirname(descriptor), { recursive: true, mode: 0o700 });
+// the bridges folder holds this bridge's lock, log and results before its own state folder is checked (createServer):
+// a link there, or another account's folder, is refused before the first write in it
+try { refuseStateFolderEntry(dirname(descriptor)); }
+catch (error) {
+  if (!(error instanceof StateFolderRefusal)) throw error;
+  console.error(`The SSH bridge cannot start: ${error.message.replace(/\. Set OVIS_STATE_DIR .*$/, "")}. Make ${dirname(descriptor)} a folder of this account's own, then connect again.`);
+  process.exit(1);
+}
 async function startBridge(): Promise<void> {
 const resultDirectory = dirname(descriptor);
 const currentResult = process.env["HERDR_REMOTE_RESULT"];
@@ -148,8 +164,11 @@ try {
   const token = randomBytes(32).toString("hex");
   // a folder a machine profile marked is its own: createServer refuses it (apps/host/platform/profile-marker.ts)
   // started over SSH with a bare PATH: omo and gjc are often only on the login shell's
-  const server = createServer({ port: 0, hostname: "127.0.0.1", token, machines: false, bridgeOnly: true, stateDir: descriptor + ".state", shellAgents: new ShellAgentLocator(), agentDetector: new AgentDetector({ locate: catalogLocator({ probe: defaultLoginProbe() }) }) });
-  const registration = registerBridge(server.port, token);
+  // the app reaches this bridge only through its protected channel, with a key of this process's alone that its
+  // registration names (bridge-channel.ts); its token opens nothing on its plain port
+  const bridgeKey = newBridgeKey();
+  const server = createServer({ port: 0, hostname: "127.0.0.1", token, bridgeChannel: bridgeKey.keyPair, machines: false, bridgeOnly: true, stateDir: descriptor + ".state", shellAgents: new ShellAgentLocator(), agentDetector: new AgentDetector({ locate: catalogLocator({ probe: defaultLoginProbe() }) }) });
+  const registration = registerBridge(server.port, token, { channel: { port: server.bridgeChannelPort!, key: bridgeKey.publicKey } });
   if (!registration.registered) {
     // the app finds a bridge only through its descriptor: an unregistered one serves nobody, and
     // the app would start one more on every retry, so this one stops

@@ -1,6 +1,58 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `79dcf9bfa96d4b9fe2f3dfdc3a6afc40e8ba38df`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `79465e1dad4ba5b5de95e29c0672565a391d8610`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 79465e1da
+
+Agent Link adds read-only sharing, a thread view and SDK commands. Desktop installs can use the shared herdr-core session. Desktop terminals gain a GPU renderer and a switch back to DOM rendering. Remote PC setup can use an SSH channel bound to the bridge key.
+
+`8bff8dea5` replaces the fork's duplicate release comparison helpers with upstream's machine helpers. `5936a4c4e` replaces the fork's demo response helpers with upstream's `apps/web/site/demo/respond.ts`. Neither removal retires a fork feature.
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/cli/plugin.test.ts` | Keep default-session socket tests alongside upstream's launch and link tests. |
+| `apps/cli/plugin.ts` | Keep the default-session hook on the split CLI entry. |
+| `apps/host/compiled-server.contract.test.ts` | Check the fork's compiled bridge revision with upstream's compiled-server contract. |
+| `apps/host/core/input-receipt.test.ts` | Keep Escape-settle coverage alongside ledger receipts and cursor-key delivery. |
+| `apps/host/core/input.ts` | Record the fork's fallback Escape settle time after the upstream ledger accepts input. |
+| `apps/host/core/status.ts` | Keep helper muting, pane-move workspace IDs and inbox digests with upstream's status lifetime. |
+| `apps/host/herdr-core/core-wire.ts` | Use upstream's split wire dispatcher and skip synthetic workspaces in apps/host/herdr-core/core-wire-answers.ts. |
+| `apps/host/index.ts` | Wire fork routes, voice and screen sockets into the reorganized host. |
+| `apps/host/relay/session.ts` | Use upstream's disposal and resume cleanup and keep Pi voice handling distinct from pane sockets. |
+| `apps/host/routes/dispatch.ts` | Keep fork routing and the existing role and origin checks alongside passive sessions and Agent Link. |
+| `apps/host/routes/machine-api.ts` | Keep device Open, theme SSE and background roster signals alongside upstream machine actions. |
+| `apps/host/routes/pane-routes.ts` | Keep the fork conversation delta with the split pane readers and upstream route changes. |
+| `apps/host/routes/server-options.ts` | Keep fork configuration alongside upstream's host options. |
+| `apps/host/services/machines/machine-events.ts` | Keep theme and background roster events with upstream's machine feed. |
+| `apps/host/services/machines/machines.test.ts` | Keep fork setup and runtime coverage with upstream's protected bridge tests. |
+| `apps/host/services/machines/machines.ts` | Keep local runtime labels and hc twin suppression; move revision verification into apps/host/services/machines/machines-setup.ts. |
+| `apps/host/services/notify/push.ts` | Keep quiet sends, helper muting and moved workspace alerts, with types in apps/host/services/notify/push-payload.ts. |
+| `apps/web/package.json` | Add the upstream SDK workspace and keep the Notes editor dependencies. |
+| `apps/web/site/demo/transport.ts` | Add the hidden fixture to upstream's split demo entry, with insertion and PR routing in apps/web/site/demo/paneRoutes.ts and apps/web/site/demo/pcRoutes.ts. |
+| `apps/web/src/App.tsx` | Keep the fork app hooks and mount upstream Agent Link surfaces. |
+| `apps/web/src/AppHeader.tsx` | Keep the fork header lens and add upstream's Agent Link action. |
+| `apps/web/src/components/AgentSidebar.tsx` | Keep fork background filters, grouping and sidebar hooks alongside upstream's sidebar actions. |
+| `apps/web/src/components/ChatView.scrollInput.test.tsx` | Keep fork sent-bubble coverage and upstream's frame-by-frame scroll tests. |
+| `apps/web/src/components/ChatView.tsx` | Keep fork footer handoff and motion alongside upstream's clamp and scroll changes. |
+| `apps/web/src/components/MachineSidebar.tsx` | Keep fork sidebar controls and upstream's machine list changes. |
+| `apps/web/src/components/PaneTerminal.tsx` | Keep fork terminal and pane view hooks alongside upstream's renderer changes. |
+| `apps/web/src/components/RepoDiff.tsx` | Keep fork PR actions and upstream's diff selection and rendering. |
+| `apps/web/src/lib/i18n.ja.ts` | Keep fork Japanese keys with the upstream additions. |
+| `apps/web/src/lib/i18n.ko.ts` | Keep fork Korean keys with the upstream additions. |
+| `apps/web/src/lib/i18n.zh.ts` | Keep fork Chinese keys with the upstream additions. |
+| `apps/web/src/lib/notifications.ts` | Keep fork notifications using upstream's strict optional types. |
+| `apps/web/src/lib/settings.legacy-fixture.ts` | Keep the fork legacy settings examples with upstream's fixture revisions. |
+| `apps/web/src/lib/settings.ts` | Keep the fork preferences and migrations alongside upstream's settings readers. |
+| `apps/web/src/lib/useTabReorder.ts` | Keep folded-tab boundaries and fork strip geometry with upstream's types. |
+| `bun.lock` | Regenerate from upstream with Bun; retain Notes resolutions. |
+| `packages/protocol/machines.ts` | Keep fork roster and theme fields alongside upstream PC and bridge types. |
+| `packages/protocol/protocol.ts` | Keep fork wire fields, including the running tool flag in packages/protocol/conversation.ts, on top of upstream's type split. |
+| `scripts/build-remote-bundle.ts` | Stamp the fork revision alongside upstream's release number and protected-channel capability. |
+| `scripts/ci-browser-timings.json` | Adopt timings for the upstream assignments and retain the fork's established manual header entries. |
+| `scripts/ci-browser.test.ts` | Keep existing manual header entries and upstream coverage for script assignment. |
+| `scripts/conventions.test.ts` | Check fork demo routes alongside the moved upstream route modules. |
+| `scripts/ratchets/long-files.json` | Use upstream's empty long-file exception list after its splits. |
+| `scripts/release-guards.ts` | Keep the shared fingerprint and fork manifest URL alongside upstream's release checks. |
 
 ## Upstream sync to 79dcf9bfa
 

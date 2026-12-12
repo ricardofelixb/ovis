@@ -10,13 +10,13 @@ import { deriveServerId, proofKey, serverChallenge, verifyServerProof } from "..
 import { MuxEngine, MuxStreamError } from "../../../packages/mux/relay-mux-engine.ts";
 import { ResumeAdapter } from "../../../packages/mux/relay-resume.ts";
 import { ResumeCandidates } from "../../../packages/crypto/resume-keys.ts";
-import type { ResumeHost, ResumeRegistration, ResumeTable } from "./resume.ts";
+import type { ResumeHost, ResumeRegistration } from "./resume.ts";
 import type { HttpStream, MuxClock, SessionFrame, WsStream } from "../../../packages/mux/relay-mux-engine.ts";
-import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, DIRECT_CARRIER, DIRECT_TAILNET, E2EE_REKEY, E2EE_RESUME, E2EE_SUITE, FrameType, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, PAIR_INTENT_ACCOUNT, PAIR_INTENT_PC, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, PAIR_SAS_FEATURE, RELAY_HINTS, RELAY_PROTOCOL, REQUEST_HEADERS, RESPONSE_HEADERS, SERVER_TIME_HEADER, WS_CONTINUATION_CAPACITY } from "../../../packages/mux/relay-mux.ts";
-import type { HeaderList, PairApprover, SessionError } from "../../../packages/mux/relay-mux.ts";
+import { ACCOUNT_FEATURE, ACCOUNT_LISTING_ERRORS, ACCOUNT_OPENS_ALL_FEATURE, DIRECT_CARRIER, DIRECT_TAILNET, E2EE_REKEY, E2EE_RESUME, E2EE_SUITE, FrameType, KEY_PROOF_FEATURE, LARGE_WS_MESSAGES, LIMITS_V1, MuxProtocolError, PAIR_INTENT_ACCOUNT, PAIR_INTENT_PC, PAIR_INTENT_VOUCHED, PAIR_PC_PROOF, PAIR_SAS_FEATURE, RELAY_HINTS, RELAY_PROTOCOL, RESPONSE_HEADERS, SERVER_TIME_HEADER, WS_CONTINUATION_CAPACITY } from "../../../packages/mux/relay-mux.ts";
+import type { SessionError } from "../../../packages/mux/relay-mux.ts";
 import { PC_CODE_ACCOUNT_ONLY } from "../../../packages/mux/relay-mux.ts";
 import type { BlockReceipt } from "../../../packages/protocol/account-devices-api.ts";
-import { PairingRateLimitedError, type DeviceMatch, type KeptOut, type PairingPath } from "../services/access/devices.ts";
+import { PairingRateLimitedError, type DeviceMatch, type PairingPath } from "../services/access/devices.ts";
 import { joinVerdict } from "./join-verdict.ts";
 import type { RemoteApprover } from "./pairing-approvals.ts";
 import { accountDeviceId } from "../../../packages/crypto/account-records.ts";
@@ -25,132 +25,16 @@ import type { ListingVerdict } from "../account/mailbox.ts";
 import { PENDING_MS } from "../account/pending.ts";
 import { pullForRefusedSignIn } from "./refused-signin.ts";
 import { accountSignInRefusal } from "../account/account-signin.ts";
-import type { RequestServices, ServerContext } from "../routes/dispatch.ts";
-import { jsonResponse } from "../platform/http.ts";
+import type { ServerContext } from "../routes/dispatch.ts";
 import type { EventStreamBudget } from "../routes/machine-api.ts";
 import { forkRelayVoice } from "../fork/routes/services.ts";
 import type { PiVoiceSocketData } from "../fork/services/pi-voice.ts";
 import type { SocketData } from "../core/index.ts";
-import { VirtualSocket, type RelaySocketHandlers } from "./virtual-socket.ts";
+import { VirtualSocket } from "./virtual-socket.ts";
 import { logAccess } from "../platform/connection-diagnostics.ts";
 import { RELAY_ORIGIN, relayClock } from "./clock.ts";
-
-/** The PC a first join waits on, as the phone names it (PAIR_CHALLENGE `approve_on`); any other system is a PC. */
-const APPROVER_OF: Partial<Record<NodeJS.Platform, PairApprover>> = { darwin: "mac", win32: "windows", linux: "linux" };
-
-/** How long a sign-in waits for the account service's word on this PC's listing: with a refused sign-in's pull before it, still inside the device's ADMISSION_MS. */
-export const LISTING_WAIT_MS = 4_000;
-/**
- * How long a join waits for the account service's word on its admission (accountJoin). Past it the service did not
- * answer in time, and the join hears that while the person still looks at it; the read goes on for the next try.
- */
-export const JOIN_ADMISSION_WAIT_MS = 8_000;
-/** Records per direction under one key, for a device that offered E2EE_REKEY. */
-export const REKEY_EVERY = 65_536;
-const SOURCE_LIMIT = 3 * 1024 * 1024;
-const SESSION_LIMIT = 32 * 1024 * 1024;
-
-/** Shared by HTTP and the WebSocket adapter; client identity headers never become Request headers. */
-export function relayHeaders(list: HeaderList): Headers {
-  const headers = new Headers();
-  const allowed: readonly string[] = REQUEST_HEADERS;
-  for (const [name, value] of list) if (allowed.includes(name)) headers.append(name, value);
-  headers.set("origin", RELAY_ORIGIN);
-  headers.set("sec-fetch-site", "same-origin");
-  headers.set("accept-encoding", "identity");
-  return headers;
-}
-
-/**
- * The calls a device may make while it waits to link (it paired with a code made for a PC in no account and
- * has not linked; docs/account.md): reading its own account status and sending its link. This is the whole list.
- * Whatever is not one of the two is refused before any route runs, a path that exists nowhere included.
- */
-function linkStep(request: Request): boolean {
-  const { pathname } = new URL(request.url);
-  return (request.method === "GET" && pathname === "/api/account/status") || (request.method === "POST" && pathname === "/api/account/link");
-}
-
-/**
- * How long a session waits for the answers already on their way once its device went before it linked
- * (RelaySession.leave); after that it ends without them.
- */
-export const LEAVING_MS = 5_000;
-
-/** What a device that waits to link is answered for everything else. */
-function linkRequired(): Response {
-  return jsonResponse({ error: { code: "link_required", message: "This device paired with a code that adds this PC to an Ovis account. It gets nothing here until it has linked itself into an account: sign in on it, then scan the code again." } }, 403, { "cache-control": "no-store" });
-}
-
-/**
- * Why a join approved on both sides ends with nobody let in, as SESSION_ERROR `auth_failed` says it in its message, when
- * this PC itself keeps the key out (join-verdict.ts); an app that knows none of these says its general refusal, as
- * before.
- */
-const KEPT_OUT_CAUSES: Readonly<Record<KeptOut, string>> = {
-  closed: "kept_out_closed", untrusted: "kept_out_untrusted", account_hold: "kept_out_account_hold", revoked: "kept_out_revoked",
-};
-
-export interface RelaySessionOptions {
-  readonly channel: SecureChannel;
-  readonly services: RequestServices;
-  /** The server's listening port, resolved after binding (including port: 0). */
-  readonly port: number;
-  readonly serverId: string;
-  readonly serverVersion: string;
-  readonly minSupportedClient: string;
-  readonly routingOverhead: number;
-  readonly maxWireMessageBytes: number;
-  readonly clock?: MuxClock;
-  readonly dispatch?: RequestServices["dispatch"];
-  /** The core's SocketLike handlers. Without either adapter, WS_OPEN is refused. */
-  readonly websocket?: RelaySocketHandlers;
-  /** Owns the upgrade and socket lifecycle, including stream disposal. Absent adapters refuse WS_OPEN. */
-  readonly onWs?: (stream: WsStream, exchange: RelayWebSocketRequest) => void;
-  readonly onClose?: (code: SessionError) => void;
-  readonly onAuthenticated?: (deviceId: string) => void;
-  readonly onChosen?: () => void;
-  readonly relayHints?: () => readonly string[];
-  /**
-   * This PC's direct carriers (server/relay/direct.ts), told in AUTH_OK to a phone that offered DIRECT_CARRIER;
-   * with `tailnet` (it also offered DIRECT_TAILNET) its Tailscale one too.
-   */
-  readonly directCarriers?: (tailnet: boolean) => readonly string[];
-  /**
-   * A carrier that came straight to this PC rather than through the relay: devices sign in on it, and
-   * nothing pairs (a code or a comparison), so pairing and its guesses stay on the relay.
-   */
-  readonly signInOnly?: boolean;
-  /** Refuse codeless SAS digit-comparison pairing while still allowing six-digit code pairing (direct carriers). */
-  readonly noSasPairing?: boolean;
-  /**
-   * Asked once a pairing on this carrier would make a device new to this PC (a code that holds, or a comparison both
-   * people confirmed), before the device is made: true when its relay refuses new client sessions to this PC now
-   * (server/relay/link.ts). The session then makes no device and says nothing more: the relay closes the client.
-   */
-  readonly refuseNewDevice?: () => boolean;
-  /** Records per direction under one key once the device's HELLO offered E2EE_REKEY; REKEY_EVERY by default. */
-  readonly rekeyEvery?: number;
-  /**
-   * This PC's signed suite record (suites.ts) over `suites`, the reading the channel took as its hello arrived
-   * (relay-e2ee.ts acceptedSuites): made once for a HELLO that offers E2EE_SUITE and sent in the final WELCOME beside
-   * `hello_sha256`. Without it, or when it has none to give, the digest still goes and the device stores no record.
-   */
-  readonly suiteRecord?: (suites: readonly number[]) => SuiteRecord | undefined;
-  /**
-   * The resumable sessions of this PC (resume.ts). With it and `resumeKey`, a device that offers E2EE_RESUME and signs
-   * in with AUTH keeps its session through a lost carrier for the table's window.
-   */
-  readonly resumeTable?: ResumeTable;
-  /** The split's resume key of `channel`'s handshake: the session owns it and zeroes it. */
-  readonly resumeKey?: Uint8Array;
-}
-
-export interface RelayWebSocketRequest {
-  readonly request: Request;
-  readonly context: ServerContext;
-  upgrade?: Parameters<ServerContext["upgrade"]>[1];
-}
+import type { RelaySessionOptions, RelayWebSocketRequest } from "./session-options.ts";
+import { APPROVER_OF, JOIN_ADMISSION_WAIT_MS, KEPT_OUT_CAUSES, LEAVING_MS, linkRequired, linkStep, LISTING_WAIT_MS, REKEY_EVERY, relayHeaders, SESSION_LIMIT, SOURCE_LIMIT } from "./session-policy.ts";
 
 function closePendingRelay(exchange: RelayWebSocketRequest): void {
   const data = exchange.upgrade?.data;
@@ -175,7 +59,10 @@ export class RelaySession implements ResumeHost {
   private welcomed = false;
   private sas: {
     label: string; kind?: DeviceKind; publicKey: string; commitment: Uint8Array; pcNonce: Uint8Array; expiresAt: number;
-    phoneConfirmed: boolean; approved: boolean; approvedBy?: RemoteApprover; ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopKey?: () => void; stopApprover?: () => void;
+    phoneConfirmed: boolean; approved: boolean; approvedBy?: RemoteApprover | undefined;
+    /** a PC vouched for: the account whose admission let it in, and the binding that put this PC in it, as they were at its request */
+    vouchedIn?: { readonly account: string; readonly binding: string };
+    ended: boolean; membersOnly: boolean; localOnly: boolean; firstJoin: boolean; closes: number; withdraw?: () => void; cancelDeadline?: () => void; stopRevokeAll?: () => void; stopKey?: () => void; stopApprover?: () => void;
   } | undefined;
   private device: DeviceMatch | undefined;
   private closingReason: SessionError | undefined;
@@ -202,7 +89,9 @@ export class RelaySession implements ResumeHost {
   private serverTime = false;
   private unwatch: (() => void) | undefined;
   private sourceBytes = 0;
+  /** The session's clock, which stops while the session waits for a resume, and the base clock it runs on. */
   private readonly clock: MuxClock;
+  private readonly baseClock: MuxClock;
   private readonly activity = new Map<number, () => void>();
   private readonly sockets = new Map<WsStream, Pick<VirtualSocket<SocketData | PiVoiceSocketData>, "close" | "closed" | "drain" | "data"> | undefined>();
   private readonly requests = new Set<HttpStream>();
@@ -222,6 +111,8 @@ export class RelaySession implements ResumeHost {
   private resumable = false;
   private registration: ResumeRegistration | undefined;
   private suspendedAtClose = false;
+  /** The sessions of the way in (a relay link, the direct carrier) this session's last confirmed carrier came by. */
+  private owner: Set<RelaySession> | undefined;
   /** The interval both ends switched to at HELLO (E2EE_REKEY): every resumed carrier keeps it. */
   rekeyEvery: number | undefined;
 
@@ -234,8 +125,9 @@ export class RelaySession implements ResumeHost {
     if (binding && options.resumeKey) this.candidates = ResumeCandidates.fromHandshake(options.resumeKey, binding);
     else options.resumeKey?.fill(0);
     this.carrier = options.channel;
+    this.baseClock = options.clock ?? relayClock;
     // the session's clock and the engine's stop while the session waits for a resume
-    this.adapter = new ResumeAdapter(options.clock ?? relayClock, this.candidates !== undefined, () => this.carrier.close(4000, "Relay carrier send failed"),
+    this.adapter = new ResumeAdapter(this.baseClock, this.candidates !== undefined, () => this.carrier.close(4000, "Relay carrier send failed"),
       // the frames to send again are gone: the next request gets 4011, and the device opens a fresh channel
       () => this.forgetResume());
     this.clock = this.adapter.clock;
@@ -259,6 +151,8 @@ export class RelaySession implements ResumeHost {
       onEnding: () => this.forgetResume(),
       onClose: (error) => {
         this.forgetResume();
+        this.owner?.delete(this);
+        this.owner = undefined;
         this.adapter.end();
         // a session nobody ended, whose channel went away, is no error of this PC's: logged as `carrier_lost`, never as the
         // `internal_error` the mux stands in with for it (MuxEngine.carrierLost)
@@ -385,6 +279,33 @@ export class RelaySession implements ResumeHost {
     this.carrierGone = true;
     this.adapter.end();
     this.mux.carrierLost();
+  }
+
+  /**
+   * The way in that holds `sessions` carries this session now: its first carrier's, or the one a resume was confirmed
+   * on. It leaves the way in it was in at once, so that one no longer counts, closes or ends it. A held session stays
+   * with the way in of its last confirmed carrier until another is confirmed.
+   */
+  carriedBy(sessions: Set<RelaySession>): void {
+    this.owner?.delete(this);
+    this.owner = sessions;
+    sessions.add(this);
+  }
+
+  /**
+   * This PC stops the way in this session last ran on (direct connections turned off, the relay stopped), decided in
+   * the call, before anything is awaited: the session leaves the resume table first, so no close that follows and no
+   * resume elsewhere keeps it, and a held one ends there. A live one's sockets are told `reason`; their last data and
+   * closes go out before the GOAWAY that tells the device to go, which a peer acts on at once.
+   */
+  async shutdown(reason: string): Promise<void> {
+    const held = this.suspended;
+    this.forgetResume();
+    if (held) { this.end(); return; }
+    for (const socket of this.sockets.values()) socket?.close(1001, reason);
+    await this.mux.flush();
+    this.mux.goAway("shutdown", 0);
+    await this.mux.flush();
   }
 
   /** The session leaves the resume table and its secrets are zeroed, whatever ends it. */
@@ -517,7 +438,7 @@ export class RelaySession implements ResumeHost {
         this.keyProof = frame.payload.features.includes(KEY_PROOF_FEATURE);
         this.pcCodeAdd = frame.payload.features.includes(PC_CODE_ACCOUNT_ONLY);
         this.listingErrors = frame.payload.features.includes(ACCOUNT_LISTING_ERRORS);
-        // an intent is selected only with pair-sas, and only the one offered (docs/account.md, "Negotiation")
+        // an intent is selected only with pair-sas, and only the one offered (docs/relay.md, "Who gets in")
         const intents = frame.payload.features.filter((f) => f === PAIR_INTENT_PC || f === PAIR_INTENT_ACCOUNT || f === PAIR_INTENT_VOUCHED);
         if (intents.length > 1) { this.close("protocol_error"); return; }
         // the vouched intent is selected only with pair-pc-proof offered: an older PC that offers it alone reads the
@@ -624,6 +545,7 @@ export class RelaySession implements ResumeHost {
         }
         let membersOnly = false;
         let firstJoin = false;
+        let vouchedIn: { account: string; binding: string } | undefined;
         // taken under the PC's own add-me screen: this comparison stays the PC's to decide, whenever its digits show
         const localOnly = this.options.services.relay.approvals.localOnlyOpen();
         if (this.intent === "vouched" || !this.options.services.relay.approvals.windowOpen()) {
@@ -636,6 +558,13 @@ export class RelaySession implements ResumeHost {
           // the one vouched join at a time is taken only once its admission held: a request the account never saw holds no
           // slot, so nobody can make a real PC's join fail by asking first
           if (this.intent === "vouched" && !this.options.services.relay.approvals.reserveVouched(this.sessionId)) { this.close("auth_failed"); return; }
+          if (this.intent === "vouched") {
+            // what the admission was checked under, which the join keeps to its end and the row it makes names
+            const { devices } = this.options.services;
+            const account = devices.account(), binding = devices.serviceBinding() ?? devices.linkBinding();
+            if (account === null || binding === null) { this.close("auth_failed"); return; }
+            vouchedIn = { account, binding };
+          }
           membersOnly = true;
           firstJoin = joined === "first";
         }
@@ -646,6 +575,7 @@ export class RelaySession implements ResumeHost {
         this.sas = {
           label: frame.payload.label, ...(sasKind === undefined ? {} : { kind: sasKind }), publicKey: frame.payload.public_key, commitment: fromBase64Url(frame.payload.commitment),
           pcNonce: randomPairNonce(), expiresAt: Date.now() + PAIR_APPROVAL_MS, phoneConfirmed: false, approved: false, ended: false, membersOnly, localOnly, firstJoin, closes: this.options.services.relay.approvals.closes,
+          ...(vouchedIn === undefined ? {} : { vouchedIn }),
         };
         this.sas.cancelDeadline = this.clock.setTimeout(() => { if (this.pairing) this.close("timeout"); }, PAIR_APPROVAL_MS);
         // revoking every device also ends a comparison under way, even one the owner already approved
@@ -673,11 +603,23 @@ export class RelaySession implements ResumeHost {
         // a pause that began while this phone held its reveal still keeps its prompt off the owner's screen
         this.options.services.devices.assertRelayPairing(this.path);
         if (proof && (!this.vouchedEligible(sas.publicKey) || !this.options.services.relay.approvals.takeAccountJoin())) { this.close("auth_failed"); return; }
-        const asked = this.options.services.relay.approvals.ask(proof?.id ?? sas.label,
+        if (proof) {
+          // another PC of the account, its server proven and its key admitted by the account: let in on the account's word
+          // alone, as an account device is, with nobody asked (docs/account.md, "Adding a PC"). It joins
+          // this PC alone, once it confirms and the account still lists this PC (finishPairing). It still takes one of the
+          // places a waiting approval takes, shown nowhere, and from here on its end without a device counts as a failed
+          // vouched pairing, as one a member was asked about did (endPairing)
+          const withdraw = this.options.services.relay.approvals.hold();
+          if (!withdraw) { this.close("auth_failed"); return; }
+          sas.withdraw = withdraw;
+          this.state = "pair-wait";
+          sas.approved = true;
+          this.finishPairing();
+          return;
+        }
+        const asked = this.options.services.relay.approvals.ask(sas.label,
           pairDigits(this.sasBinding, sas.publicKey, phoneNonce, sas.pcNonce), sas.expiresAt,
-          // a PC vouched for is asked as "pair this PC": it joins this PC alone, and the approver's app signs nothing for it;
-          // marked vouched, so that app shows who is asking and checks the admission, as for an account join
-          { intent: this.intent === "account" ? "account" : "pc", key: sas.publicKey, deviceId: accountDeviceId(this.options.serverId, sas.publicKey), membersOnly: sas.membersOnly, localOnly: sas.localOnly, vouched: this.intent === "vouched", ...(proof ? { provenServerId: proof.id } : {}), firstJoin: sas.firstJoin });
+          { intent: this.intent === "account" ? "account" : "pc", key: sas.publicKey, deviceId: accountDeviceId(this.options.serverId, sas.publicKey), membersOnly: sas.membersOnly, localOnly: sas.localOnly, firstJoin: sas.firstJoin });
         if (!asked) { this.close("auth_failed"); return; }
         this.state = "pair-wait";
         sas.withdraw = asked.withdraw;
@@ -685,7 +627,6 @@ export class RelaySession implements ResumeHost {
           if (this.sas !== sas || this.state !== "pair-wait") return;
           if (!decision.approved) { this.close("auth_failed"); return; }
           sas.approved = true;
-          if (decision.pcLabel) sas.label = decision.pcLabel;
           sas.approvedBy = decision.by;
           // an approver revoked or given another role before the phone confirms takes the approval with it, for good
           if (decision.by) sas.stopApprover = this.options.services.devices.onRevoke(decision.by.id, () => { if (this.pairing) this.close("auth_failed"); });
@@ -715,15 +656,21 @@ export class RelaySession implements ResumeHost {
   private finishPairing(): void {
     const sas = this.sas;
     if (!sas || !sas.phoneConfirmed || !sas.approved || this.state !== "pair-wait") return;
-    // a member's approval from afar lets a device in on the account's word: asked about first, as a sign-in's is, and
-    // nothing is written until the account service confirms this PC's listing
-    const binding = sas.approvedBy?.scope === "account" ? this.options.services.devices.serviceBinding() : null;
+    // a member's approval from afar, or a PC of the account vouched for, lets a device in on the account's word: asked
+    // about first, as a sign-in's is, and nothing is written until the account service confirms this PC's listing
+    // a PC vouched for is checked against whichever binding put this PC in the account, as a sign-in is
+    const { devices } = this.options.services;
+    const bindingNow = (): string | null => this.intent === "vouched" ? devices.serviceBinding() ?? devices.linkBinding()
+      : sas.approvedBy?.scope === "account" ? devices.serviceBinding() : null;
+    const binding = bindingNow();
+    // a PC vouched for is let in only under the binding its admission was checked under, whose listing the account confirms
+    if (this.intent === "vouched" && (binding === null || binding !== sas.vouchedIn?.binding)) { this.close("auth_failed"); return; }
     if (binding !== null && !this.options.services.accountMailbox.listingFresh(binding)) {
       this.state = "verifying";
       void this.listingVerdict(binding).then((verdict) => {
         if (!this.mux.active || this.sas !== sas || sas.ended) return;
         // no word of the account service is no failed pairing of this device's: it counts against nobody
-        if (verdict !== "confirmed" || this.options.services.devices.serviceBinding() !== binding) { this.endPairing(true); this.refuseListing(verdict); return; }
+        if (verdict !== "confirmed" || bindingNow() !== binding) { this.endPairing(true); this.refuseListing(verdict); return; }
         this.state = "pair-wait";
         this.admitCompared(sas);
       });
@@ -750,7 +697,7 @@ export class RelaySession implements ResumeHost {
     const { devices } = this.options.services;
     // The PC may have joined an account after the pick. A PC-only approval is never a member's word.
     if (sas.approvedBy?.scope === "pc" && devices.account() !== null) { this.close("auth_failed"); return; }
-    if (this.intent === "vouched" && (!sas.approvedBy || !this.vouchedEligible(sas.publicKey))) { this.close("auth_failed"); return; }
+    if (this.intent === "vouched" && !this.vouchedEligible(sas.publicKey)) { this.close("auth_failed"); return; }
     const verdict = joinVerdict(this.options.services, sas.publicKey, sas.approvedBy === undefined ? undefined : { by: sas.approvedBy.id, id });
     if (verdict.lets === "out") {
       // an account join the account service admitted with that key (membersOnly) hears why. A
@@ -761,7 +708,7 @@ export class RelaySession implements ResumeHost {
       if (cause !== null) { this.endPairing(true); this.failPairing(cause); return; }
     }
     let device: DeviceMatch | undefined;
-    try { device = devices.pairRelayApproved(sas.label, sas.publicKey, { path: this.path, id, ...(sas.approvedBy === undefined ? {} : { addedBy: sas.approvedBy.id }), ...(sas.kind === undefined ? {} : { kind: sas.kind }) }, undefined, this.admitNewDevice)?.device; }
+    try { device = devices.pairRelayApproved(sas.label, sas.publicKey, { path: this.path, id, ...(sas.approvedBy === undefined ? {} : { addedBy: sas.approvedBy.id }), ...(sas.vouchedIn === undefined ? {} : { vouchedIn: sas.vouchedIn.account }), ...(sas.kind === undefined ? {} : { kind: sas.kind }) }, undefined, this.admitNewDevice)?.device; }
     catch (error) {
       if (error instanceof PairingRateLimitedError) { this.close("auth_failed"); return; }
       throw error;
@@ -784,6 +731,7 @@ export class RelaySession implements ResumeHost {
     sas.stopKey?.();
     sas.stopApprover?.();
     sas.withdraw?.();
+    // a PC vouched for counts only once it took a place at its reveal (withdraw): one refused before counts against nobody
     if (!counted && (this.intent !== "vouched" || sas.withdraw)) this.options.services.devices.noteRelayFailure(this.path);
   }
 
@@ -945,7 +893,8 @@ export class RelaySession implements ResumeHost {
     // its last wait would be on a clock that is stopped
     if (this.suspended) { this.close("auth_revoked"); return; }
     if (this.requests.size === 0) { this.close("auth_revoked"); return; }
-    this.leaving = this.clock.setTimeout(() => this.close("auth_revoked"), LEAVING_MS);
+    // on the base clock: a suspension that starts while the answers go out does not stretch the wait
+    this.leaving = this.baseClock.setTimeout(() => this.close("auth_revoked"), LEAVING_MS);
   }
 
   private choose(): void {
@@ -1061,7 +1010,7 @@ export class RelaySession implements ResumeHost {
     try {
       const request = new Request(RELAY_ORIGIN + stream.request.target, {
         method: stream.request.method, headers: relayHeaders(stream.request.headers),
-        body: stream.request.body === "stream" ? stream.body : undefined, signal: abort.signal,
+        body: stream.request.body === "stream" ? stream.body : null, signal: abort.signal,
       });
       const context = this.context(device, timeout, () => false, budget);
       if (stream.request.body === "stream") stream.accept();

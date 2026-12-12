@@ -5,11 +5,14 @@ import { ping, HerdrError } from "../herdr/client.ts";
 import { windowsControlBinary } from "../terminal/windows-control.ts";
 import { capabilities } from "../runtime/capabilities.ts";
 import type { PreferenceStore } from "../services/preferences.ts";
-import { type OmpLookups, OpenCodePromptState, shownPromptText } from "../panes/prompt.ts";
-import { attachableIdentity, sidecarAvailable } from "../pty/sidecar.ts";
+import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
+import type { OmpLookups } from "../panes/prompt-askings.ts";
+import { shownPromptText } from "../panes/prompt-read.ts";
+import { attachableIdentity, sidecarAvailable } from "../herdr/terminal-select.ts";
 import type { UsageLoginService } from "../services/usage/usage-login.ts";
 import type { UsageService } from "../services/usage/usage.ts";
 import { claudeBoxReads, createSubmitText, freeAgentInput, freeClaudeBox } from "./composer.ts";
+import { ovisWriter } from "../terminal/input-ledger.ts";
 import { claudeInputEmpty } from "../agents/claude/claude-input.ts";
 import { type Client, createConnections, type SocketData } from "./connections.ts";
 import { createInputLane } from "./input.ts";
@@ -29,7 +32,7 @@ type CoreOptions = Parameters<typeof createTerminalRegistry>[0]["options"] & Par
     attachRetryForMs?: number;
     attachHeldRetryMs?: number;
     attachRelookupForMs?: number;
-    attachHoldMs?: number;
+    attachHoldMs?: number | undefined;
     accountOpensAll?: boolean;
   };
 
@@ -87,7 +90,7 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
     paneMoved: (from, to) => { movePendingPane(from, to); paneMoved(from, to); } });
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
   status.onHerdrReplaced(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); });
-  const { push, alertWebhook, clientSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = status;
+  const { push, alertWebhook, clientSnapshot, passiveSnapshot, deliverySnapshot, currentHerdrLifetime, queueHeld, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = status;
   const socketHandlers = createSocket({
     chatLeft: options.chatLeft,
     herdrFailure: options.herdrFailure,
@@ -123,14 +126,14 @@ export function createCore({ options, devices, preferences, usage, usageLogin, b
 
   return {
     readPaneServices: () => { status.captureLifetime(); return status; },
-    sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, clientSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
+    sidecar, serialize, settleAfterTyping, personTyped, push, alertWebhook, logPushError, clientSnapshot, passiveSnapshot, machines, broadcastAll, collector, websocket, queueFirstMessage, askFirstMessage, hookTurn,
     chatConnected,
     /**
      * Readies an agent's input box before typing a command (such as Claude Code's `/model` switch).
      */
     freeAgentInput(paneId: string, kind: string, sent: string | null, deadline: number, mayType: () => boolean): Promise<void> {
       const authorize = () => { if (!mayType()) throw new HerdrError("taken_over", "A person took this session over."); };
-      return kind === "claude" ? freeClaudeBox(paneId, false, authorize, deadline, false, sent) : freeAgentInput(paneId, kind);
+      return kind === "claude" ? freeClaudeBox(ovisWriter("composer"), paneId, false, authorize, deadline, false, sent) : freeAgentInput(paneId, kind);
     },
     hookContextChanged(paneId: string, context: PaneContext | null): void {
       contextChanged(paneId, context);

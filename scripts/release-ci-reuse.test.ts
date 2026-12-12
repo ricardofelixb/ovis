@@ -19,6 +19,7 @@ const ONE_JOB = "Browser regression (other scripts)";
 const split = (names: string[]): string[] => names.flatMap((name) => {
   switch (name) {
     case ONE_JOB: return [1, 2, 3].map((part) => `${ONE_JOB.slice(0, -1)} ${part}/3)`);
+    case "Fast checks": return ["Fast checks (1/3)", "Fast checks (2/3)", "Fast checks (3/3)"];
     case "Integration tests": return ["Integration tests (1/3)", "Integration tests (2/3)", "Integration tests (3/3)"];
     case "herdr-core live contract": return ["herdr-core live contract (0.1.17)", "herdr-core live contract (0.1.18)", "herdr-core live contract (0.1.23)"];
     default: return [name];
@@ -155,23 +156,23 @@ describe("the run's jobs", () => {
       expect(finding.answer).toBe("no");
       expect(why(finding)).toStartWith(`run ${RUN}: the jobs are not ci.yml's (`);
     }
-    expect(why(jobsFinding(withJob(SELF_HOSTED, { "Fast checks": null }), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (missing "Fast checks")`);
+    expect(why(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": null }), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (missing "Fast checks (1/3)")`);
     expect(why(jobsFinding(jobs([]), completed, commit))).toContain(`missing "Detect changes"`);
   });
 
   it("refuses a job ci.yml does not have, and a job listed twice", () => {
     expect(why(jobsFinding(passed([...SELF_HOSTED, "Deploy"]), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (not ci.yml's, or there twice: "Deploy")`);
-    expect(why(jobsFinding(passed([...SELF_HOSTED, "Fast checks"]), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (not ci.yml's, or there twice: "Fast checks")`);
-    expect(why(jobsFinding(passed(SELF_HOSTED.map((name) => (name === "Fast checks" ? "fast checks" : name))), completed, commit)))
-      .toBe(`run ${RUN}: the jobs are not ci.yml's (missing "Fast checks"; not ci.yml's, or there twice: "fast checks")`);
+    expect(why(jobsFinding(passed([...SELF_HOSTED, "Fast checks (1/3)"]), completed, commit))).toBe(`run ${RUN}: the jobs are not ci.yml's (not ci.yml's, or there twice: "Fast checks (1/3)")`);
+    expect(why(jobsFinding(passed(SELF_HOSTED.map((name) => (name === "Fast checks (1/3)" ? "fast checks" : name))), completed, commit)))
+      .toBe(`run ${RUN}: the jobs are not ci.yml's (missing "Fast checks (1/3)"; not ci.yml's, or there twice: "fast checks")`);
     // a job of a called workflow is listed under its caller's name
     expect(jobsFinding(passed(SELF_HOSTED.map((name) => `validate / ${name}`)), completed, commit).answer).toBe("no");
   });
 
   it("refuses a job of another run, another attempt or another commit", () => {
     for (const over of [{ run_id: RUN + 1 }, { run_id: String(RUN) }, { run_id: undefined }, { run_attempt: 2 }, { run_attempt: undefined }, { head_sha: "b".repeat(40) }, { head_sha: undefined }]) {
-      expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks": over }), completed, commit))
-        .toEqual({ answer: "no", why: `job "Fast checks" is not of attempt 1 of run ${RUN} for this commit` });
+      expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": over }), completed, commit))
+        .toEqual({ answer: "no", why: `job "Fast checks (1/3)" is not of attempt 1 of run ${RUN} for this commit` });
     }
     expect(jobsFinding(passed(SELF_HOSTED), { ...completed, attempt: 2 }, commit).answer).toBe("no");
   });
@@ -182,20 +183,20 @@ describe("the run's jobs", () => {
     }
     expect(jobsFinding({ total_count: 104, jobs: passed(SELF_HOSTED).jobs }, completed, commit)).toEqual({ answer: "no", why: `GitHub listed ${SELF_HOSTED.length} of the 104 jobs of run ${RUN}` });
     expect(jobsFinding({ total_count: 9, jobs: passed(SELF_HOSTED).jobs }, completed, commit).answer).toBe("no");
-    for (const entry of [null, "job", { ...listedJob("Fast checks"), name: undefined }, { ...listedJob("Fast checks"), status: undefined }, { ...listedJob("Fast checks"), conclusion: undefined }, { ...listedJob("Fast checks"), conclusion: 0 }]) {
+    for (const entry of [null, "job", { ...listedJob("Fast checks (1/3)"), name: undefined }, { ...listedJob("Fast checks (1/3)"), status: undefined }, { ...listedJob("Fast checks (1/3)"), conclusion: undefined }, { ...listedJob("Fast checks (1/3)"), conclusion: 0 }]) {
       expect(jobsFinding(jobs([...passed(SELF_HOSTED).jobs.slice(1), entry]), completed, commit)).toEqual({ answer: "no", why: `a job of run ${RUN} has no name, status or conclusion` });
     }
   });
 
   it("refuses a completed run with a job that is not", () => {
-    expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks": { status: "in_progress", conclusion: null } }), completed, commit))
-      .toEqual({ answer: "no", why: `"Fast checks" is "in_progress" although run ${RUN} is completed` });
+    expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": { status: "in_progress", conclusion: null } }), completed, commit))
+      .toEqual({ answer: "no", why: `"Fast checks (1/3)" is "in_progress" although run ${RUN} is completed` });
   });
 
   it("waits for a run still going while no job of it has ended without passing", () => {
     const wait: Finding = { answer: "wait", why: `main's run ${RUN} is in_progress and no job of it has failed` };
     expect(jobsFinding(jobs([]), running, commit)).toEqual(wait);
-    expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks": { status: "in_progress", conclusion: null }, "Integration and browser": null }), running, commit)).toEqual(wait);
+    expect(jobsFinding(withJob(SELF_HOSTED, { "Fast checks (1/3)": { status: "in_progress", conclusion: null }, "Integration and browser": null }), running, commit)).toEqual(wait);
     expect(jobsFinding(withJob(SELF_HOSTED, { "Integration tests (1/3)": { status: "queued", conclusion: null } }), running, commit)).toEqual(wait);
     expect(jobsFinding(passed(SELF_HOSTED), running, commit)).toEqual(wait);
     expect(jobsFinding(jobs([]), { ...running, status: "queued" }, commit)).toEqual({ answer: "wait", why: `main's run ${RUN} is queued and no job of it has failed` });
@@ -219,26 +220,26 @@ describe("job names", () => {
     expect(matrixJobs(1)).toEqual(["Browser regression (other scripts)"]);
     expect(matrixJobs(3)).toEqual([1, 2, 3].map((shard) => `Browser regression (other scripts ${shard}/3)`));
     expect(matrixJobs(4)).toEqual([1, 2, 3, 4].map((shard) => `Browser regression (other scripts ${shard}/4)`));
-    for (const required of ["Fast checks", "Integration and browser", "Native Windows install"]) expect(CI_JOBS).toContain(required);
+    for (const required of ["Fast checks (1/3)", "Integration and browser", "Native Windows install"]) expect(CI_JOBS).toContain(required);
   });
 
-  it("takes every part of three, four or five", () => {
+  it("takes every part of three, four or six", () => {
     expect(namesProblem(shards(" 1/3", " 2/3", " 3/3"))).toBeNull();
     expect(namesProblem(shards(" 3/3", " 1/3", " 2/3"))).toBeNull();
     expect(namesProblem(shards(" 1/4", " 2/4", " 3/4", " 4/4"))).toBeNull();
-    expect(namesProblem(shards(" 1/5", " 2/5", " 3/5", " 4/5", " 5/5"))).toBeNull();
+    expect(namesProblem(shards(" 1/6", " 2/6", " 3/6", " 4/6", " 5/6", " 6/6"))).toBeNull();
     expect(namesProblem(shards(" 4/4", " 2/4", " 1/4", " 3/4").reverse())).toBeNull();
   });
 
   it("refuses shards that are incomplete, mixed, doubled or of another size", () => {
-    const neither = `the jobs are not ci.yml's ("Browser regression (other scripts)" is neither all of 1/3 to 3/3 nor all of 1/4 to 4/4 nor all of 1/5 to 5/5)`;
+    const neither = `the jobs are not ci.yml's ("Browser regression (other scripts)" is neither all of 1/3 to 3/3 nor all of 1/4 to 4/4 nor all of 1/6 to 6/6)`;
     expect(namesProblem(shards())).toBe(neither);
     expect(namesProblem(shards(" 1/4", " 2/4", " 3/4"))).toBe(neither);
     expect(namesProblem(shards(" 2/4", " 3/4", " 4/4"))).toBe(neither);
     expect(namesProblem(shards(" 1/3", " 2/3"))).toBe(neither);
     expect(namesProblem(shards(" 1/3", " 2/3", " 3/3", " 1/4", " 2/4", " 3/4", " 4/4"))).toBe(neither);
     expect(namesProblem(shards(" 3/3", " 1/4"))).toBe(neither);
-    for (const list of [[""], ["", " 1/3", " 2/3", " 3/3"], [" 1/3", " 2/3", " 3/3", " 3/3"], [" 1/4", " 2/4", " 3/4", " 4/4", " 4/4"], ["", ""], [" 1/2", " 2/2"], [" 1/4", " 2/4", " 3/4", " 4/4", " 5/4"], [" 0/4", " 1/4", " 2/4", " 3/4"], [" 1/1"], ["  1/4", " 2/4", " 3/4", " 4/4"]]) {
+    for (const list of [[""], ["", " 1/3", " 2/3", " 3/3"], [" 1/3", " 2/3", " 3/3", " 3/3"], [" 1/4", " 2/4", " 3/4", " 4/4", " 4/4"], ["", ""], [" 1/2", " 2/2"], [" 1/4", " 2/4", " 3/4", " 4/4", " 5/4"], [" 1/5", " 2/5", " 3/5", " 4/5", " 5/5"], [" 0/4", " 1/4", " 2/4", " 3/4"], [" 1/1"], ["  1/4", " 2/4", " 3/4", " 4/4"]]) {
       expect(namesProblem(shards(...list))).toStartWith("the jobs are not ci.yml's (not ci.yml's, or there twice: ");
     }
   });
@@ -616,7 +617,7 @@ describe("the script as the reuse job runs it", () => {
     const forged = "\n::error title=Release validation::forged\r\n::set-output name=green::true";
     const shown = String.raw`\n::error title=Release validation::forged\r\n::set-output name=green::true`;
     const branch = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? passed(SELF_HOSTED) : runs(listedRun({ head_branch: `main${forged}` }))));
-    const named = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? withJob(SELF_HOSTED, { "Fast checks": { name: `Fast checks${forged}`, conclusion: "failure" } }) : runs(listedRun())));
+    const named = await run({}, (url) => Response.json(url.pathname.endsWith("/jobs") ? withJob(SELF_HOSTED, { "Fast checks (1/3)": { name: `Fast checks${forged}`, conclusion: "failure" } }) : runs(listedRun())));
     for (const [result, level, message] of [
       [branch, "notice", `Running CI in this run: run ${RUN}: head_branch is "main${shown}", not main.`],
       [named, "warning", `Running CI in this run: "Fast checks${shown}" ended "failure" in main's run ${RUN}.`],
@@ -699,19 +700,19 @@ describe("ci.yml", () => {
     expect(names.sort(), UPDATE).toEqual([...CI_JOBS, CI_MATRIX_JOB].sort());
   });
 
-  it("splits the browser matrix into three, four or five parts", () => {
+  it("splits the browser matrix into three, four or six parts", () => {
     const browser = ci.jobs["browser-other"];
     expect(browser?.name, UPDATE).toBe(CI_MATRIX_JOB);
     const shard = browser?.strategy?.matrix?.["shard"];
     if (typeof shard !== "string") throw new Error(UPDATE);
     const lists = [...shard.matchAll(/'(\[[\d,\s]*\])'/g)].map((match) => JSON.parse(match[1]!) as number[]);
     for (const list of lists) expect(list).toEqual(Array.from({ length: list.length }, (_, index) => index + 1));
-    // two labels may share a count (the VMs and the Linux runners' common label take five)
+    // two labels may share a count (the VMs and the Linux runners' common label take six)
     expect([...new Set(lists.map((list) => list.length))].sort(), UPDATE).toEqual([...CI_SHARD_COUNTS].sort());
     expect(shard.replace(/'\[[\d,\s]*\]'/g, "'[]'")).toBe("${{ fromJSON(contains(needs.changes.outputs.linux, 'ovis-vm') && '[]' || contains(needs.changes.outputs.linux, 'ovis-linux') && '[]' || contains(needs.changes.outputs.linux, 'self-hosted') && '[]' || '[]') }}");
-    // each label's count, in the expression's order: the VMs five, the Linux runners' common label five (sized for the
+    // each label's count, in the expression's order: the VMs six, the Linux runners' common label six (sized for the
     // VMs among them), the self-hosted PC three, GitHub-hosted four
-    expect(lists.map((list) => list.length)).toEqual([5, 5, 3, 4]);
+    expect(lists.map((list) => list.length)).toEqual([6, 6, 3, 4]);
   });
 
   it("calls no other workflow, whose jobs a run would list under another name", () => {
@@ -1104,7 +1105,7 @@ describe("the merge queue run that stands for main's push run (queueCovers)", ()
   });
 
   it("refuses a queue run with any job skipped, cancelled or missing", async () => {
-    const plants: Array<Record<string, Fields | null>> = [{ "Fast checks": { conclusion: "skipped" } }, { "Native Windows install": { conclusion: "cancelled" } }, { "Hook kill tests (container)": null }];
+    const plants: Array<Record<string, Fields | null>> = [{ "Fast checks (1/3)": { conclusion: "skipped" } }, { "Native Windows install": { conclusion: "cancelled" } }, { "Hook kill tests (container)": null }];
     for (const changed of plants) expect(await verdict({ [jobsPath(commit, QUEUE)]: queueJobs(changed) })).toBe("no");
   });
 
@@ -1158,7 +1159,7 @@ describe("the merge queue run that stands for main's push run (queueCovers)", ()
       const m2 = { repository: REPO, sha: M2 };
       for (const over of [
         { [queueRunsPath(m2)]: runs() },
-        { [jobsPath(m2, QUEUE + 2)]: withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.map((name) => [name, { run_id: QUEUE + 2, head_sha: M2, ...(name === "Fast checks" ? { conclusion: "skipped" } : {}) }]))) },
+        { [jobsPath(m2, QUEUE + 2)]: withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.map((name) => [name, { run_id: QUEUE + 2, head_sha: M2, ...(name === "Fast checks (1/3)" ? { conclusion: "skipped" } : {}) }]))) },
         { [jobsPath(m2, QUEUE + 2)]: withJob(SELF_HOSTED, Object.fromEntries(SELF_HOSTED.map((name) => [name, { run_id: QUEUE + 2, head_sha: M2, ...(name === "Integration tests (2/3)" ? { conclusion: "failure" } : {}) }]))) },
         { [pullsPath(m2, M2)]: [pull(M2, 5999, { head: { repo: { full_name: "someone/ovis" } } })] },
       ]) expect(await problem(over)).toContain(`main's commit ${M2} has no passed merge queue run of its own`);

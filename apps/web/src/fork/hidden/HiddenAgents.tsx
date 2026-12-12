@@ -15,7 +15,7 @@ export function HiddenAgents({ machines, shown, watching, onSelect }: {
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; point?: { x: number; y: number }; previousFocus?: HTMLElement | null } | null>(null);
+  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; point?: { x: number; y: number } | undefined; previousFocus?: HTMLElement | null | undefined } | null>(null);
   const hidden = useMemo(() => hiddenMachines(machines, shown), [machines, shown]);
   // the same items as an agent row in the roster above: Unhide stands among them
   const own = useAgentOwnMenu(hidden, watching);
