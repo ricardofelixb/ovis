@@ -54,6 +54,14 @@ Agent Link adds read-only sharing, a thread view and SDK commands. Desktop insta
 | `scripts/ratchets/long-files.json` | Use upstream's empty long-file exception list after its splits. |
 | `scripts/release-guards.ts` | Keep the shared fingerprint and fork manifest URL alongside upstream's release checks. |
 
+### Verification
+
+- Reviewed all 43 conflicts and the merge report's dropped-line candidates. The core dispatcher matches upstream because the synthetic workspace checks moved to the answer module. The long-file record matches upstream because the split files no longer need exceptions. Other candidates were moved imports, strict optional types, lint fixes, lockfile resolutions, and the two duplicate helpers noted above.
+- Generated type and theme freshness, typecheck, lint and build passed. The first typecheck fixture failures were fixed in `38ca9efcc`. The first lint report was new to the merge. `6aa5a7320` fixed the fork diagnostics and `eae069387` recorded the measured ceiling. The build retry passed after the browser build released the Vite lock.
+- The bridge tests passed after `3b5e9d07d` made current fixtures use the fork's source revision and kept numeric release examples. The compiled server and relay tests passed with isolated herdr and the PTY host, after attempts without those fixtures failed. No code change was needed for those fixture failures.
+- The collector pin and conventions passed against the incoming upstream revision, whose wait counts already include its file moves. Targeted host and web tests and six fork browser scripts passed. Chromium needed a shorter path to the same temporary directory.
+- GitHub Actions is disabled for the fork. The PR reported no checks and the Fork CI dispatch returned HTTP 422. GitHub settings were left unchanged.
+
 ## Upstream sync to 79dcf9bfa
 
 - Upstream moves the legacy herdr socket and the in-process subscription behind the runtime selector in `79dcf9bfa`. The status collector pins cover both paths and still record the fork's pane-move workspace ID. `apps/host/core/fork-status-collector.test.ts` covers the handoff.
