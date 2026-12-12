@@ -203,7 +203,8 @@ test("loads once, opens the page beside the list, and refreshes without redirect
 
 test("offers a clone for unknown repos, nothing to observers, and shows empty and CLI errors", async () => {
   for (const watching of [false, true]) {
-    (payload as { review: { workspace_id?: string }[] }).review[0]!.workspace_id = watching ? "w1" : undefined;
+    const review = (payload as { review: { workspace_id?: string }[] }).review[0]!;
+    if (watching) review.workspace_id = "w1"; else delete review.workspace_id;
     await openPull(() => {}, watching);
     expect(button("Checkout")).toBeUndefined();
     expect(button("Clone and checkout") !== undefined).toBe(!watching);
