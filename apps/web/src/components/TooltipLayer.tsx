@@ -113,13 +113,15 @@ export function TooltipLayer() {
     const stash = (anchor: HTMLElement, value: string, via: "hover" | "focus"): void => {
       if (stashed?.element === anchor) { stashed.via = via; return; }
       release(true);
-      anchor.removeAttribute("title");
+      // Set title="" (not removeAttribute) so both the element's and any ancestor's native bubble
+      // are suppressed (HTML §3.2.6.1), and React's removeAttribute("title") still queues a mutation.
+      anchor.setAttribute("title", "");
       const observer = new window.MutationObserver(() => {
         if (stashed === null || stashed.element !== anchor) return;
         const next = anchor.getAttribute("title");
         if (next === null || next.trim() === "") { hide(false, false); return; }
         stashed.value = next;
-        anchor.removeAttribute("title");
+        anchor.setAttribute("title", "");
         observer.takeRecords();
         if (shownAnchor === anchor) setTooltip({ anchor, text: next });
       });
@@ -130,7 +132,7 @@ export function TooltipLayer() {
     const onPointerOver = (event: PointerEvent): void => {
       if (event.pointerType === "touch") return;
       const target = findTitleTarget(event.target, stashed);
-      if (target === null) { if (stashed?.via === "hover") hide(true); return; }
+      if (target === null) { if (stashed !== null && (stashed.via === "hover" || !stashed.element.isConnected)) hide(true); return; }
       if (stashed?.element === target.anchor) return;
       const warm = shownAnchor !== null || Date.now() - lastHiddenAt <= WARM_WINDOW_MS;
       if (shownAnchor !== null) { lastHiddenAt = Date.now(); shownAnchor = null; }
