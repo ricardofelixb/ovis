@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 
 import { openPage, type Page } from "../lib/page.fixture.ts";
 import { PANE_COVER_SELECTOR } from "../lib/panePresentation.ts";
 import { TooltipLayer } from "./TooltipLayer.tsx";
+
+const composerCss = readFileSync(new URL("./Composer.css", import.meta.url), "utf8");
 
 let page: Page;
 
@@ -50,7 +53,7 @@ describe("TooltipLayer", () => {
     setRect(btn, 100, 40, 80, 30);
 
     pointer("pointerover", btn);
-    expect(btn.getAttribute("title")).toBeNull();
+    expect(btn.getAttribute("title")).toBe("");
     advance(200);
     expect(tip()).toBeNull();
 
@@ -87,7 +90,7 @@ describe("TooltipLayer", () => {
     pointer("pointerout", a, { relatedTarget: b });
     pointer("pointerover", b, { relatedTarget: a });
     expect(a.getAttribute("title")).toBe("First");
-    expect(b.getAttribute("title")).toBeNull();
+    expect(b.getAttribute("title")).toBe("");
     expect(tip()?.textContent).toBe("Second");
 
     pointer("pointerout", b, { relatedTarget: document.body });
@@ -129,7 +132,7 @@ describe("TooltipLayer", () => {
 
     act(() => { btn.focus(); });
     expect(tip()?.textContent).toBe("Run command");
-    expect(btn.getAttribute("title")).toBeNull();
+    expect(btn.getAttribute("title")).toBe("");
 
     // Pointer movement over unrelated untitled elements leaves a focus tooltip visible.
     pointer("pointerout", scroller, { relatedTarget: document.body });
@@ -173,12 +176,24 @@ describe("TooltipLayer", () => {
 
     await act(async () => { btn.setAttribute("title", "Copied"); await Promise.resolve(); });
     expect(tip()?.textContent).toBe("Copied");
-    expect(btn.getAttribute("title")).toBeNull();
+    expect(btn.getAttribute("title")).toBe("");
 
     await act(async () => { btn.setAttribute("title", ""); await Promise.resolve(); });
     expect(tip()).toBeNull();
     expect(btn.getAttribute("title")).toBe("");
 
+    // Conditional React `title={undefined}` calls removeAttribute("title") while active: must dismiss and not restore stale text.
+    btn.setAttribute("title", "Temporary");
+    pointer("pointerover", btn);
+    advance(450);
+    expect(tip()?.textContent).toBe("Temporary");
+    expect(btn.getAttribute("title")).toBe("");
+    await act(async () => { btn.removeAttribute("title"); await Promise.resolve(); });
+    expect(tip()).toBeNull();
+    pointer("pointerout", btn, { relatedTarget: document.body });
+    expect(btn.getAttribute("title")).toBeNull();
+
+    // Unmounting while active restores title if element is still connected.
     await page.render(createElement("div", null,
       createElement("button", { type: "button", id: "unmount-btn", title: "Restore me" }),
       createElement(TooltipLayer),
@@ -187,9 +202,27 @@ describe("TooltipLayer", () => {
     setRect(unmountBtn, 100, 40, 40, 30);
     pointer("pointerover", unmountBtn);
     advance(450);
-    expect(unmountBtn.getAttribute("title")).toBeNull();
+    expect(unmountBtn.getAttribute("title")).toBe("");
     await page.render(createElement("div", null, createElement("button", { type: "button", id: "unmount-btn", title: "Restore me" })));
     expect(unmountBtn.getAttribute("title")).toBe("Restore me");
+
+    // Removing a focused anchor from the DOM dismisses its tooltip on the next pointerover.
+    await page.render(createElement("div", null,
+      createElement("button", { type: "button", id: "vanish", title: "Gone soon" }),
+      createElement(TooltipLayer),
+    ));
+    const vanish = page.one<HTMLButtonElement>("#vanish");
+    setRect(vanish, 100, 40, 40, 30);
+    act(() => { vanish.focus(); });
+    expect(tip()?.textContent).toBe("Gone soon");
+    vanish.remove();
+    pointer("pointerover", document.body);
+    expect(tip()).toBeNull();
+  });
+
+  it("does not stack a duplicate CSS ::after tooltip on desktop focus of ComposerContextRing", () => {
+    expect(composerCss).toContain(".composer-context[aria-expanded=\"true\"]::after");
+    expect(composerCss).not.toMatch(/\.composer-context:is\([^)]*span:focus-visible/);
   });
 
   it("preserves multiline titles, uses Popover API when present, flips above when clipped, clamps horizontally, and repositions on resize", async () => {
