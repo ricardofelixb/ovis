@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { createElement } from "react";
 
 import { Turn } from "../../components/ChatTurn.tsx";
+import { ChatPaneContext } from "../../components/ChatWork.tsx";
 import { SentWaitingList } from "../../components/SentWaiting.tsx";
 import { imageMention } from "../../lib/compose.ts";
 import { openPage } from "../../lib/page.fixture.ts";
@@ -21,7 +22,9 @@ it.each(["saved fork settings", "a previous connection", "a remembered pane"])("
     const text = `Compare ${imageMention(typed)}with ${imageMention(upload)}`;
     await page.render(createElement(SettingsProvider, null, <>
       <Turn paneId="w1:p1" turn={{ role: "user", ts: null, parts: [{ kind: "text", text }] }} rowKey="turn:1" live={false} waiting={false} showThinking={false} />
-      <SentWaitingList sends={[{ id: 1, pane: "w1:p1", text, at: Date.now(), after: null }]} />
+      <ChatPaneContext.Provider value="w1:p1">
+        <SentWaitingList sends={[{ id: 1, pane: "w1:p1", text, at: Date.now(), after: null }]} />
+      </ChatPaneContext.Provider>
     </>));
     const labels = [...page.container.querySelectorAll(".markdown-image-chip")].map((chip) => chip.textContent);
     expect(labels).toEqual(["[Image #2]", "[Image #2]"]);
