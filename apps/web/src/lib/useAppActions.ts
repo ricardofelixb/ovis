@@ -260,7 +260,6 @@ export function useAppActions({
           || !machinesRef.current.find((machine) => machine.id === found.machineId)?.snapshot?.panes.some((pane) => pane.pane_id === created.pane_id));
         const still = selectionStill(asked, selectionRef.current);
         if (still) openWhenListed(found.machineId, created.pane_id, asked);
-        void load();
         ahead?.handTo(found.machineId, created.pane_id, still);
       },
       moveTabToWorkspace: async ({ machineId, tabId, workspaceId, notice }) => {
