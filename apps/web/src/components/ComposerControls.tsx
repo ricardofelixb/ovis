@@ -7,6 +7,7 @@ import { useT } from "../lib/i18n.ts";
 import { Artifacts } from "./Artifacts.tsx";
 import { BackgroundTasks } from "./BackgroundTasks.tsx";
 import {
+  COMPOSER_ACTION_BASE_CLS,
   COMPOSER_CONTROLS_LEFT_CLS,
   COMPOSER_CONTROLS_RIGHT_CLS,
   COMPOSER_ICON_BTN_CLS,
@@ -167,7 +168,7 @@ export function ComposerSendStop({ action, onVoice, sending, stopDisabled, sendD
           <Square aria-hidden="true" />
         </button>
       ) : action === "voice" ? (
-        <button type="button" className="composer-action composer-voice" aria-label={t("Start live voice")} title={t("Start live voice")}
+        <button type="button" className={`${COMPOSER_ACTION_BASE_CLS} composer-voice text-primary-text`} aria-label={t("Start live voice")} title={t("Start live voice")}
           onPointerDown={(event) => event.preventDefault()} onClick={onVoice}>
           <AudioLines aria-hidden="true" />
         </button>

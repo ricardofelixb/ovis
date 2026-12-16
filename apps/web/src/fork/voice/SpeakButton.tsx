@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { LoaderCircle, Pause, Play, Square, Volume2, VolumeX } from "lucide-react";
 import type { ConversationTurn } from "../../../../../packages/protocol/protocol.ts";
+import { CHAT_AGENT_META_BTN_CLS } from "../../components/chatClasses.ts";
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
 import { replyToSpeak } from "./speakReplies.tsx";
@@ -22,9 +23,9 @@ export function SpeakButton({ paneId, turn }: { paneId: string; turn: Conversati
   const tap = () => (started ? toggleSpeechPause() : status === "loading" ? stopSpeech() : reply !== null && speak(reply.id, reply.text, settings.speechVoice));
   if (!settings.readAloud || reply === null) return null;
   return <>
-    <button type="button" className={busy ? "chat-meta-btn chat-speak is-active" : "chat-meta-btn chat-speak"} aria-label={label} title={label} aria-pressed={busy} onClick={tap}>
+    <button type="button" className={`${CHAT_AGENT_META_BTN_CLS} chat-speak${busy ? " is-active" : ""}`} aria-label={label} title={label} aria-pressed={busy} onClick={tap}>
       {status === "loading" ? <LoaderCircle className="chat-speak-progress" aria-hidden="true" /> : status === "playing" ? <Pause aria-hidden="true" /> : status === "paused" ? <Play aria-hidden="true" /> : status === "failed" ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
     </button>
-    {started && <button type="button" className="chat-meta-btn chat-speak" aria-label={t("Stop reading")} title={t("Stop reading")} onClick={stopSpeech}><Square aria-hidden="true" /></button>}
+    {started && <button type="button" className={`${CHAT_AGENT_META_BTN_CLS} chat-speak`} aria-label={t("Stop reading")} title={t("Stop reading")} onClick={stopSpeech}><Square aria-hidden="true" /></button>}
   </>;
 }
