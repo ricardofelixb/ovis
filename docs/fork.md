@@ -1,6 +1,36 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `414c3b6e5526151eeb0ab4427a5912667fc9c50d`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `59e5c17dbb8f9a97fbb04e876bad27b104207e4a`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 59e5c17db
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/agents/pi/pi.ts` | Keep the minimal voice bridge inputs and pass through upstream's Pi process hints. |
+| `apps/host/core/status.ts` | Keep inbox widget and helper alert hooks with upstream's Agy timer cleanup. |
+| `apps/host/herdr-core/core-wire-answers.ts` | Exclude every fork synthetic workspace from upstream's worktree lookup. |
+| `apps/host/services/files/project-favicon.ts` | Keep root-first icon priority and call `apps/host/fork/services/workspace-favicon.ts` for declared workspaces. Manifest reads and icon lookups use verified handles under the checkout root. |
+| `apps/web/src/App.tsx`, `apps/web/src/AppHeader.tsx`, `apps/web/src/AppPaneSlots.tsx` | Keep Places, Computer, hidden selection, office faces and phone controls on upstream's layout and memoized handlers. The header uses upstream's lens controls and keeps the More preference. |
+| `apps/web/src/components/AgentSidebar.tsx`, `apps/web/src/components/MachineSidebar.tsx`, `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/Sidebar.css` | Keep helper groups, names, hidden rows, office layout, Computer and Places with upstream's indexes and row styles. Pull request checkout shares the new worktree handoff. |
+| `apps/web/src/components/ChatTimeline.tsx`, `apps/web/src/components/SentWaiting.tsx` | Keep the footer shrink signal and the reserved waiting row with the new chat layout. |
+| `apps/web/src/components/ChatTurn.tsx`, `apps/web/src/components/ChatView.css`, `apps/web/src/components/Markdown.tsx` | Keep word fades, read aloud and pull request links. Use upstream's task list indent and Markdown utilities. |
+| `apps/web/src/components/ChatWork.tsx` | Keep the fork parser for Pi edit arguments and use upstream's diff card, colors and other edit formats. |
+| `apps/web/src/components/CommandPalette.tsx`, `apps/web/src/components/ConversationSearch.tsx`, `apps/web/src/components/PaneCanvas.tsx`, `apps/web/src/components/TabStrip.tsx` | Carry office faces, row and tab hiding, grouped counts and phone faces onto upstream's styles and optimistic roster. |
+| `apps/web/src/components/Composer.tsx`, `apps/web/src/components/Composer.css`, `apps/web/src/components/ComposerControls.tsx` | Keep Pi voice, tooltip focus and draft offset handling alongside upstream's clipboard handling and button styles. |
+| `apps/web/src/components/FilePanelResizer.tsx`, `apps/web/src/lib/filePanelWidth.ts`, `apps/web/src/lib/useSidebarLayout.ts` | Use upstream's resize hook and width storage. `apps/web/src/fork/panels/filesBrowserPanel.ts` holds the distinct browser bounds and adjacent panel allowance. |
+| `apps/web/src/components/KeyBar.tsx`, `apps/web/src/components/KeyBarNewKey.tsx`, `apps/web/src/components/KeyBarPalette.tsx` | Keep Super available with Computer and combine it with the upstream key styling and hold handling. |
+| `apps/web/src/components/PaneTerminal.tsx`, `apps/web/src/components/RowMenu.tsx` | Keep terminal drag passthrough, quiet receipts, current folder for input and the optional menu switch. |
+| `apps/web/src/lib/api.ts`, `apps/web/src/lib/useAppActions.ts`, `apps/web/src/lib/useMachineRoster.ts`, `apps/web/src/lib/useSelection.ts` | Preserve delta reconstruction, fork menu actions, hidden roster filtering and selection. Keep upstream's session reads, previous and next agent, and optimistic worktree roster. |
+| `apps/web/src/styles.css` | Keep the Claude and office tokens. Shared tooltip and minimap card styling lives in `apps/web/src/fork/component-overrides.css` after upstream removed the global rule. |
+| `bun.lock`, `scripts/ci-browser-timings.json` | Regenerate the upstream lockfile with Bun and retain Notes dependencies. Keep upstream's latest shard timings except for the two existing fork exclusions. |
+
+### Upstream replacements
+
+- `0cbfab34c` supplies task list indentation, so the fork's extra CSS is gone after the styling migration.
+- `9653218f0` supplies the styled header lens controls. The duplicate fork component is gone, but the More setting still controls their placement.
+- `fb4350dd3` supplies shared resize and storage behavior. The fork keeps only the width rules for a separate browser panel.
+- `30f3680c8` supplies textarea line ending normalization. The duplicate function is gone; draft offset conversion and undo handling stay.
+- `c0c6d09a2` replaces unconditional fresh conversation bodies with ETag revalidation and a fresh object on a 304. The fork still requests a delta when the page changed.
 
 ## Upstream sync to 414c3b6e5
 

@@ -14,11 +14,13 @@ export interface PaneControls {
 }
 
 export interface AppActions {
-  selectPane: (paneId: string) => void;
+  selectPane: (paneId: string, focusInput?: boolean) => void;
   selectAdjacentPane: (direction: -1 | 1) => void;
   selectAdjacentTab: (direction: -1 | 1) => void;
   selectTabNumber: (number: number) => void;
   selectAdjacentWorkspace: (direction: -1 | 1) => void;
+  /** the agent before or after the open one in the Agents list's order, on any PC it shows */
+  selectAdjacentAgent: (direction: -1 | 1) => void;
   setView: (view: PaneView, source: TelemetryViewSource | null) => void;
   toggleView: (source: TelemetryViewSource) => void;
   counted?: (action: TelemetryAction, source: TelemetryActionSource) => void;

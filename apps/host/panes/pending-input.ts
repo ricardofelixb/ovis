@@ -7,8 +7,12 @@ export interface PendingIdentity {
   session: string | null;
   /** Undefined is unbound, null an unproven binding. A known selection never follows a new thread. */
   codexSelection?: string | null | undefined;
+  requireEmptyCodexEditor?: true;
   agySelection?: string | undefined;
-  readonly claudeSelection?: string | undefined;
+  agyVisit?: string | undefined;
+  claudeSelection?: string | undefined;
+  /** A cold submit first verified without waiting behind other input. Only an explicit Send now can adopt it. */
+  readonly claudeRecovery?: string | undefined;
   pendingTarget?: string | undefined;
   /** A later hold can replace the displayed error while the original launch remains unverified. */
   readonly unverifiedLaunch?: Fault | undefined;
@@ -42,6 +46,7 @@ export function samePendingIdentity(before: PendingIdentity, after: PendingIdent
   return before.agent === after.agent && before.terminalId === after.terminalId
     && (before.codexSelection === undefined || before.codexSelection === after.codexSelection)
     && (before.agySelection === undefined || before.agySelection === after.agySelection)
+    && (before.agyVisit === undefined || before.agyVisit === after.agyVisit)
     && before.claudeSelection === after.claudeSelection
     && !changed(before.session, after.session) && !changed(before.omoSession, after.omoSession)
     && !changed(before.claudeSession, after.claudeSession)
@@ -58,6 +63,8 @@ export interface FirstMessageAsk { at(paneId: string): void; end(): void }
 
 export interface PendingRecord<Owner, Lease> {
   owner: Owner;
+  /** The submit id belongs to the original connection, even after another takes over the row. */
+  resumed?: true;
   paneId: string;
   lease: Lease;
   identity: PendingIdentity;
@@ -188,9 +195,13 @@ export class PendingInputs<Owner, Lease> {
 
   list(owner: Owner, paneId: string): PendingMessage[] {
     const waiting = this.waits.get(paneId);
-    return [...this.records.values()].filter((item) => item.owner === owner && item.paneId === paneId).map((item) => ({ ...item.message, ...(item.message.error ? { error: { ...item.message.error } } : {}),
-      ...(item.identity.pendingTarget ? { pending_target: item.identity.pendingTarget } : {}),
-      ...(waiting !== undefined && item.message.state === "queued" ? { waiting } : {}) }));
+    return [...this.records.values()].filter((item) => item.owner === owner && item.paneId === paneId).map((item) => {
+      // A later hold can suggest Send now, but the launch still rules it out. Keep the queue's own hold reason.
+      const error = item.message.state === "held" ? item.identity.unverifiedLaunch ?? item.message.error : item.message.error;
+      return { ...item.message, ...(error ? { error: { ...error } } : {}),
+        ...(item.identity.pendingTarget ? { pending_target: item.identity.pendingTarget } : {}),
+        ...(waiting !== undefined && item.message.state === "queued" ? { waiting } : {}) };
+    });
   }
 
   waitingFor(paneId: string, waiting: PendingMessage["waiting"]): void {
@@ -232,7 +243,7 @@ export class PendingInputs<Owner, Lease> {
   /** `agentOnly`: for an agent alone (packages/protocol/protocol.ts submit `agent_only`); the caller has seen an agent in `identity` */
   /** `fault`: held from the start for this reason, told with the message's first listing */
   enqueue(owner: Owner, paneId: string, requestId: number, text: string, lease: Lease, identity: PendingIdentity, held = false, agentOnly = false, fault?: Fault): PendingRecord<Owner, Lease> {
-    const previous = [...this.records.values()].find((item) => item.owner === owner && item.message.request_id === requestId);
+    const previous = [...this.records.values()].find((item) => item.owner === owner && !item.resumed && item.message.request_id === requestId);
     if (previous) {
       if (previous.paneId !== paneId || previous.message.text !== text) throw new PendingInputError("invalid_submit_id", "This submit id already belongs to another message");
       return previous;
@@ -271,6 +282,23 @@ export class PendingInputs<Owner, Lease> {
   }
 
   retains(owner: Owner, id: string): boolean { return this.records.get(id)?.owner === owner; }
+
+  resending(id: string): boolean {
+    return [...this.resends.values()].some((entry) => entry.id === id && entry.settledAt === null);
+  }
+
+  /** A new connection can manage a continued row without adopting the old connection's request ids. */
+  resume(owner: Owner, paneId: string, matches: (item: PendingRecord<Owner, Lease>) => boolean): void {
+    let changed = false;
+    for (const item of this.records.values()) {
+      if (item.paneId !== paneId || !this.closed.has(item.owner) || !matches(item)) continue;
+      item.owner = owner;
+      item.resumed = true;
+      item.message.request_id = 0;
+      changed = true;
+    }
+    if (changed) this.publish(owner, paneId);
+  }
 
   /** The pending message `id`, still held here, was accepted for an agent alone: a saved copy's resend keeps that whatever it says. */
   agentOnly(paneId: string, id: string): boolean { const item = this.records.get(id); return item?.paneId === paneId && item.message.agent_only === true; }
@@ -453,8 +481,9 @@ export class PendingInputs<Owner, Lease> {
    * A snapshot's reading of the pane, taken when nothing newer than `mark` was told. herdr's events can trail it (#4118
    * case B): an event older than the reading still counts as the turn's evidence, as no event carries herdr's order.
    */
-  observe(paneId: string, status: AgentStatus, mark: number): void {
+  observe(paneId: string, status: AgentStatus, mark: number, source: "snapshot" | "dialog" = "snapshot"): void {
     if (this.mark(paneId) !== mark) return;
+    if (source === "dialog" && this.gates.get(paneId)?.committed) return;
     this.readBy.set(paneId, "read");
     this.read(paneId, status, this.now());
   }
@@ -465,9 +494,9 @@ export class PendingInputs<Owner, Lease> {
     this.apply(paneId, status, at);
   }
 
-  /** A message of the pane waits, or a turn has not been seen or told to finish: one sent now goes behind it. */
-  waiting(paneId: string): boolean {
-    return this.gates.get(paneId)?.committed === true || this.turns.has(paneId)
+  /** A native queue can take another message during a committed turn. It still waits behind unsent and unconfirmed rows. */
+  waiting(paneId: string, queue: "next-turn" | "native" = "next-turn"): boolean {
+    return (queue === "next-turn" && this.gates.get(paneId)?.committed === true) || this.turns.has(paneId)
       || [...this.records.values()].some((item) => item.paneId === paneId && (item.inFlight || item.message.state === "queued" || this.blocksQueue(item)));
   }
 
@@ -511,10 +540,13 @@ export class PendingInputs<Owner, Lease> {
     }
   }
 
-  hold(owner: Owner, paneId?: string, fault: Fault = { code: "pending_lease_lost", message: "The pane connection changed; send this message explicitly after reviewing it" }): void {
+  hold(owner: Owner, paneId?: string, fault?: Fault, keep?: (item: PendingRecord<Owner, Lease>) => boolean): void {
+    if (!fault && this.closed.has(owner)) return;
+    fault ??= { code: "pending_lease_lost", message: "The pane connection changed; send this message explicitly after reviewing it" };
     const panes = new Set<string>();
     for (const item of this.records.values()) {
       if (item.owner !== owner || (paneId !== undefined && item.paneId !== paneId)) continue;
+      if (!item.inFlight && item.message.state === "queued" && keep?.(item)) continue;
       if (item.message.state === "queued" || item.inFlight) {
         item.message.state = item.inFlight ? "uncertain" : "held"; item.message.error = fault;
         panes.add(item.paneId);
@@ -564,9 +596,10 @@ export class PendingInputs<Owner, Lease> {
     for (const owner of owners) { this.publish(owner, from); this.publish(owner, to); }
   }
 
-  close(owner: Owner): void {
+  close(owner: Owner, keep?: (item: PendingRecord<Owner, Lease>) => boolean): void {
+    if (this.closed.has(owner)) return;
     const held = new Set([...this.records.values()].filter((item) => item.owner === owner && item.message.state === "held" && !item.inFlight).map((item) => item.paneId));
-    this.hold(owner);
+    this.hold(owner, undefined, undefined, keep);
     for (const pane of held) this.publish(owner, pane);
     this.closed.set(owner, this.elapsed());
   }
@@ -588,7 +621,7 @@ export class PendingInputs<Owner, Lease> {
       }
     }
     for (const [owner, closedAt] of this.closed) if (this.elapsed() - closedAt >= CLOSED_RETENTION_MS) {
-      for (const [id, item] of this.records) if (item.owner === owner && !item.inFlight) {
+      for (const [id, item] of this.records) if (item.owner === owner && !item.inFlight && item.message.state !== "queued") {
         if (item.message.state === "uncertain") this.finish(item, "dismissed");
         else this.records.delete(id);
       }

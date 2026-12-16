@@ -15,7 +15,7 @@ import { fetchVoiceStatus, saveVoiceConfig } from "../lib/api.ts";
 import type { VoiceStatus } from "../../../../packages/protocol/voice.ts";
 import { dictationLocale, VOICE_CONFIG_EVENT } from "../lib/voice.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import { FILE_PANEL_DOCK_QUERY } from "../lib/filePanelWidth.ts";
+import { FILE_PANEL_DOCK_QUERY } from "../lib/panelWidth.ts";
 
 function WrapPreview({ wrap }: { wrap: boolean }) {
   return (
@@ -127,7 +127,7 @@ export function ChatPage() {
 
       <SettingsFold kind="more" keys={["autoSendQueued", "wrapCode", "editTextFiles", "reopenFileOnReturn", "filesPanel", "reuseExternalLinkTab", ...(settings.voiceInput === "off" ? [] : ["voiceLanguage", "voiceEngine", "voicePolishChat", "voicePolishTerminal"] as const)]}>
         <SettingsGroup title={t("Composer")} section="composer-more">
-          <SettingsRow icon={Send} label={t("Send queued messages automatically")} description={t("On every device, a message sent while the agent is working goes by itself when the agent finishes. When off, it waits until you press Send now.")} reset={["autoSendQueued"]}>
+          <SettingsRow icon={Send} label={t("Send queued messages automatically")} description={t("On every device, follow-ups go to the agent's own queue when available. Otherwise, Ovis waits for the turn to end and can still send after you disconnect. Turn this off to wait for Send now.")} reset={["autoSendQueued"]}>
             <Toggle label={t("Send queued messages automatically")} checked={settings.autoSendQueued} onChange={(autoSendQueued) => update({ autoSendQueued })} />
           </SettingsRow>
         </SettingsGroup>

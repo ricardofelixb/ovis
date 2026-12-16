@@ -24,6 +24,16 @@ const message = (role: string, text: string, phase?: string) => item({
 });
 const jsonl = (...records: unknown[]) => records.map((record) => JSON.stringify(record)).join("\n");
 
+it("hides Codex's injected side boundary and preserves identical text typed by a person", () => {
+  const boundary = message("user", "Side conversation boundary.\n\nEverything before this boundary is inherited history from the parent thread.");
+  const injected = { client_authored: false, retained_source: { id: { turn_id: "auto-compact-1", role: "user" }, complete: false } };
+  expect(parseCodexTranscript(jsonl({ ...boundary, metadata: injected }))).toEqual([]);
+  expect(parseCodexTranscript(jsonl({ ...boundary, metadata: { client_authored: false } }))).toHaveLength(1);
+  const typed = { client_authored: false, retained_source: { id: { turn_id: "01a27909-f76c-7783-bcca-8f5b4284cf99", role: "user" }, complete: true } };
+  expect(parseCodexTranscript(jsonl({ ...boundary, metadata: typed }))).toHaveLength(1);
+  expect(parseCodexTranscript(jsonl({ ...boundary, metadata: { client_authored: true } }))).toHaveLength(1);
+});
+
 const CLOCK_THREAD_CPUTIME_ID_LINUX = 3;
 const CLOCK_THREAD_CPUTIME_ID_DARWIN = 16;
 
@@ -2083,5 +2093,21 @@ describe("a Codex turn that ended in an error", () => {
       appendFileSync(path, `${done}\n`);
       expect(await codexLastTurnEnd(path, 2048)).toBe("answered");
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("summarizes Codex code-mode exec calls from exec_command scripts and CommandExecution items", () => {
+    const turns = parseCodexTranscript(jsonl(
+      item({ type: "custom_tool_call", call_id: "c1", name: "exec", input: 'text(await tools.exec_command({cmd:"git status\\nwhoami"}))' }, "2026-12-15T10:00:00Z"),
+      item({ type: "custom_tool_call_output", call_id: "c1", output: "clean" }, "2026-12-15T10:00:01Z"),
+      item({ type: "custom_tool_call", call_id: "c2", name: "exec", input: "text(await tools.exec_command({cmd:'ls -la\\npwd'}))" }, "2026-12-15T10:00:01Z"),
+      item({ type: "custom_tool_call_output", call_id: "c2", output: "ok" }, "2026-12-15T10:00:02Z"),
+      item({ type: "custom_tool_call", call_id: "c3", name: "exec", input: "text(await tools.exec_command({cmd:`cat $HOME/a\\necho done`}))" }, "2026-12-15T10:00:02Z"),
+      item({ type: "custom_tool_call_output", call_id: "c3", output: "ok" }, "2026-12-15T10:00:02Z"),
+      item({ type: "custom_tool_call", call_id: "c4", name: "exec", input: "await eval(load('r'))(`bun test`)" }, "2026-12-15T10:00:02Z"),
+      event({ type: "item_completed", item: { type: "CommandExecution", id: "exec-1", command: ["/bin/bash", "-lc", "bun test\necho ok"] } }, "2026-12-15T10:00:03Z"),
+      item({ type: "custom_tool_call_output", call_id: "c4", output: "passed" }, "2026-12-15T10:00:04Z"),
+    ));
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.parts.map((part) => part.kind === "tool" ? part.summary : null)).toEqual(["git status", "ls -la", "cat $HOME/a", "bun test"]);
   });
 });

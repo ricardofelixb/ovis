@@ -13,6 +13,8 @@ import { FirstMessageInterrupted, type AgentLaunch } from "../core/index.ts";
 import type { MoveReceipt } from "../platform/order-sequence.ts";
 import { agentFault, type AgentPayload } from "../panes/agent-launch.ts";
 import { createDirectory, expandedDirectory, listDirectories } from "../services/files/directories.ts";
+import { scopeToPolicy, type FileSafetyScope } from "../services/files/file-view.ts";
+import { FileSafetyError } from "../services/files/fs-safety.ts";
 import { HerdrError, tabMove, tabRename, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
 import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
 import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
@@ -47,6 +49,7 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * read, so a stalled herdr (10 s per call) cannot hold the answer past the request's 60 s idle limit.
  */
 export const INVENTORY_BUDGET_MS = 30_000;
+const INVENTORY_CONCURRENCY = 6;
 
 /**
  * What is wrong with a create request's `env`, in the API's words; null when herdr can set it (or there
@@ -73,14 +76,18 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
   { sessions, agents, broadcastAll, queueFirstMessage, askFirstMessage }: Pick<ServerContext["services"]["core"], "sessions" | "agents" | "broadcastAll" | "queueFirstMessage" | "askFirstMessage">,
   workspaceMoved: () => MoveReceipt,
   /** false: the folders are another machine's, which hc checks as it starts the shell there */
-  localFolders = true): Promise<Response | null> {
+  localFolders = true,
+  scope: FileSafetyScope = {}): Promise<Response | null> {
   if (pathname === "/api/workspace/directories" && request.method === "POST") {
     setRequestRoute(pathname);
     let payload: unknown;
     try { payload = await request.json(); } catch { return badRequest("invalid_json", "request body must be JSON"); }
     if (!isJsonObject(payload) || typeof payload["path"] !== "string" || typeof payload["name"] !== "string") return badRequest("invalid_body", "path and name must be strings");
     let made;
-    try { made = createDirectory(payload["path"], payload["name"]); } catch (error) { return errorResponse(error); }
+    try { made = createDirectory(payload["path"], payload["name"], scopeToPolicy(scope)); } catch (error) {
+      if (error instanceof FileSafetyError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status, { "cache-control": "no-store" });
+      return errorResponse(error);
+    }
     if ("path" in made) return jsonResponse({ path: made.path } satisfies DirectoryCreated, 201);
     if (made.error === "folder_exists") return conflictResponse("folder_exists", "a file or folder with that name is already there");
     if (made.error === "permission_denied") return jsonResponse({ error: { code: "permission_denied", message: "this user cannot make a folder there" } }, 403);
@@ -100,7 +107,13 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
       const path = (url.searchParams.get("path") ?? "").trim();
       if (base === undefined && path !== "" && path !== "~" && !path.startsWith("~/") && !isAbsolute(path)) return badRequest("invalid_cwd", "the pane a relative path belongs to is gone");
     }
-    const listing = listDirectories(url.searchParams.get("path") ?? "", url.searchParams.get("hidden") === "1", url.searchParams.get("files") === "1", base);
+    let listing;
+    try {
+      listing = listDirectories(url.searchParams.get("path") ?? "", url.searchParams.get("hidden") === "1", url.searchParams.get("files") === "1", base, scopeToPolicy(scope));
+    } catch (error) {
+      if (error instanceof FileSafetyError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status, { "cache-control": "no-store" });
+      return errorResponse(error);
+    }
     return listing === null ? badRequest("invalid_cwd", "path must be a directory this user can read") : jsonResponse(listing);
   }
 
@@ -260,8 +273,8 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
   }
 
   // The sidebar's branch labels: every repository and unmarked git workspace of this PC in one request
-  // instead of one each (#2661). herdr is still asked once per workspace, one after another: four at once
-  // left about one read in four waiting ~100 ms longer, where one at a time took ~22 ms for eight.
+  // instead of one each (#2661). Workspaces run with bounded concurrency and reuse any listing already
+  // returned for another workspace of the same repository.
   if (pathname === "/api/worktree/inventory") {
     setRequestRoute(pathname);
     if (request.method !== "GET") return badRequest("method_not_allowed", "use GET");
@@ -269,22 +282,43 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
     if (asked.length === 0 || asked.includes("")) return badRequest("missing_workspace_id", "workspace_id is required");
     const workspaceIds = [...new Set(asked)];
     if (workspaceIds.length > MAX_INVENTORY_WORKSPACES) return badRequest("too_many_workspaces", `at most ${MAX_INVENTORY_WORKSPACES} workspaces per read`);
-    const entries: WorktreeInventoryEntry[] = [];
+    const entries = new Array<WorktreeInventoryEntry>(workspaceIds.length);
+    const byWorkspace = new Map<string, Extract<WorktreeInventoryEntry, { listing: unknown }>["listing"]>();
     const deadline = Date.now() + INVENTORY_BUDGET_MS;
-    for (const workspaceId of workspaceIds) {
-      if (request.signal.aborted || Date.now() >= deadline) {
-        entries.push({ workspace_id: workspaceId, error: { status: 502, code: "timeout", message: "not read: the inventory ran out of time" } });
-        continue;
+    let nextIndex = 0;
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const index = nextIndex++;
+        if (index >= workspaceIds.length) return;
+        const workspaceId = workspaceIds[index]!;
+        const known = byWorkspace.get(workspaceId);
+        if (known !== undefined) {
+          entries[index] = { workspace_id: workspaceId, listing: known };
+          continue;
+        }
+        if (request.signal.aborted || Date.now() >= deadline) {
+          entries[index] = { workspace_id: workspaceId, error: { status: 502, code: "timeout", message: "not read: the inventory ran out of time" } };
+          continue;
+        }
+        try {
+          const listing = await worktreeList(workspaceId);
+          const payload = { source: listing.source, worktrees: listing.worktrees };
+          entries[index] = { workspace_id: workspaceId, listing: payload };
+          for (const worktree of listing.worktrees) {
+            if (!worktree.open_workspace_id || byWorkspace.has(worktree.open_workspace_id)) continue;
+            byWorkspace.set(worktree.open_workspace_id, {
+              source: { ...listing.source, source_checkout_path: worktree.path },
+              worktrees: listing.worktrees,
+            });
+          }
+        } catch (error) {
+          const refused = errorResponse(error);
+          const body = (await refused.json()) as { error: { code: string; message: string } };
+          entries[index] = { workspace_id: workspaceId, error: { status: refused.status, code: body.error.code, message: body.error.message } };
+        }
       }
-      try {
-        const listing = await worktreeList(workspaceId);
-        entries.push({ workspace_id: workspaceId, listing: { source: listing.source, worktrees: listing.worktrees } });
-      } catch (error) {
-        const refused = errorResponse(error);
-        const body = (await refused.json()) as { error: { code: string; message: string } };
-        entries.push({ workspace_id: workspaceId, error: { status: refused.status, code: body.error.code, message: body.error.message } });
-      }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(INVENTORY_CONCURRENCY, workspaceIds.length) }, () => worker()));
     return jsonResponse({ entries }, 200, wordedHeaders());
   }
 
@@ -489,8 +523,8 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
         // no pane event follows a rename, so the clients are told here
         broadcastAll({ type: "session-changed" });
       } else {
-        // herdr emits pane.closed for the tab's panes, and the collector tells the clients
         await sessions.close({ tabId: payload.tab_id });
+        broadcastAll({ type: "session-changed" });
       }
       return jsonResponse({ ok: true });
     } catch (error) {

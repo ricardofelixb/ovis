@@ -285,8 +285,7 @@ async function readPaneConversation(paneId: string, machineId: string, page: Con
   if (polled) lastNewestRead.set(url, read);
   if (plain !== undefined) lastNewestRead.set(plain, read);
   const known = polled ? currentAnswer(url, pane) : undefined;
-  const requestUrl = page.history_id === undefined ? url : `${url}&history_id=${encodeURIComponent(page.history_id)}`;
-  const { response, body, whole } = await withChatReadDeadline((signal) => readForkConversation(requestUrl, url, known, page.fresh, signal, machineId, paneId), chatReadDeadlineMs(machineId), page.signal).catch((cause: unknown) => {
+  const { response, body, whole } = await withChatReadDeadline((signal) => readForkConversation(url, page.history_id, known, signal, machineId, paneId), chatReadDeadlineMs(machineId), page.signal).catch((cause: unknown) => {
     if (polled && lastNewestRead.get(url) === read) lastNewestRead.delete(url);
     if (plain !== undefined && lastNewestRead.get(plain) === read) lastNewestRead.delete(plain);
     if (cause instanceof ApiError && cause.status === 409 && sessionNow(pane) === session) {
@@ -301,11 +300,11 @@ async function readPaneConversation(paneId: string, machineId: string, page: Con
   if (page.signal?.aborted) throw page.signal.reason ?? new DOMException("The read was cancelled.", "AbortError");
   if (codex !== currentCodexTarget(paneId, machineId)) throw new DOMException("The Codex conversation changed.", "AbortError");
   if (sessionNow(pane) !== session) return polled && !retried ? readPaneConversation(paneId, machineId, { prompts: page.prompts, fresh: true, signal: page.signal }, true) : body;
-  if (polled && !ownsUrl) return body;
+  if (polled && !ownsUrl) return response.status === 304 && page.fresh ? { ...body } : body;
   if (response.status === 304 && known) {
     conversationAnswers.delete(url);
     conversationAnswers.set(url, known);
-    return body;
+    return page.fresh ? { ...known.body } : body;
   }
   const etag = response.headers.get("etag");
   if (!polled || body.recovery === "waiting") return body;

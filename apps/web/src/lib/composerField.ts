@@ -15,5 +15,3 @@ export function draftOffset(text: string, offset: number): number {
 export function fieldOffset(text: string, offset: number): number {
   return text.slice(0, offset).replace(/\r\n/g, "\n").length;
 }
-
-export const fieldText = (draft: string): string => draft.replace(/\r\n?/g, "\n");
