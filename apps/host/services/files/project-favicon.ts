@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import type { Held } from "../../platform/held-open.ts";
 
 import type { FileInfo } from "../../../../packages/protocol/protocol.ts";
 import { findWorkspaceFavicon } from "../../fork/services/workspace-favicon.ts";
@@ -80,22 +81,23 @@ async function scanFavicon(resolvedRoot: string, repoKey: string | null, scope?:
       }
     }
   }
-  if (hintIdx >= 0) {
-    const prefix = FAVICON_CANDIDATES.slice(0, hintIdx + 1);
-    for (const candidate of prefix) {
+  // Probe root entries on one verified directory handle instead of reopening the checkout
+  // for every absent root icon. All positive results still go through the verified file open.
+  let root: Held | undefined;
+  try { root = openVerifiedUnderRoot(resolvedRoot, [], "directory", policy)?.handle; }
+  catch { /* A searchable directory might not allow reading its entries. */ }
+  try {
+    const ranges = hintIdx < 0 ? [FAVICON_CANDIDATES] : [FAVICON_CANDIDATES.slice(0, hintIdx + 1), FAVICON_CANDIDATES.slice(hintIdx + 1)];
+    for (const range of ranges) for (const candidate of range) {
+      if (root && !candidate.includes("/")) {
+        try { if (root.statEntry(candidate) === null) continue; }
+        catch { /* The verified file open can still answer. */ }
+      }
       const found = statImageFileUnderRoot(resolvedRoot, candidate, policy);
-      if (found != null) return { candidate, icon: found };
+      if (found !== null) return { candidate, icon: found };
     }
-    const suffix = FAVICON_CANDIDATES.slice(hintIdx + 1);
-    for (const candidate of suffix) {
-      const found = statImageFileUnderRoot(resolvedRoot, candidate, policy);
-      if (found != null) return { candidate, icon: found };
-    }
-  } else {
-    for (const candidate of FAVICON_CANDIDATES) {
-      const found = statImageFileUnderRoot(resolvedRoot, candidate, policy);
-      if (found != null) return { candidate, icon: found };
-    }
+  } finally {
+    root?.close();
   }
 
   // Fallback for non-ASCII roots whose on-disk form differs (macOS NFD/NFC).
