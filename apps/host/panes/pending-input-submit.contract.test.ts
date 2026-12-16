@@ -261,7 +261,7 @@ describe("connection-owned pending input", () => {
     // works, so a bridge that checks before the gap, or waits out none, pastes. Told to herdr only when the "sending"
     // frame had arrived here, the state raced the gap, which runs from the ESC: on a busy PC the gap was over first
     // and the message was pasted.
-    const claim = pendingInput.PendingInputs.prototype.claim;
+    const claim = Object.getOwnPropertyDescriptor(pendingInput.PendingInputs.prototype, "claim")!.value as pendingInput.PendingInputs<unknown, unknown>["claim"];
     const snapshot = herdrClient.sessionSnapshot;
     let typedAt = Infinity, claimed = false;
     let blocked: Promise<unknown> | undefined;
