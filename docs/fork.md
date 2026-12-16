@@ -32,6 +32,14 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 - `30f3680c8` supplies textarea line ending normalization. The duplicate function is gone; draft offset conversion and undo handling stay.
 - `c0c6d09a2` replaces unconditional fresh conversation bodies with ETag revalidation and a fresh object on a 304. The fork still requests a delta when the page changed.
 
+### Self-audit
+
+- Reviewed all 38 conflicts and the merge report's dropped-line candidates. The two whole-side flags were the upstream task-list stylesheet and deletion of the old panel helper. The manifest scan moved into the fork, and the pull request dialog shares the worktree handoff. The browser width checks still cover storage, bounds and keyboard input. The Pi pill checks target elements instead of class strings, and image labels use the same pane context as the live chat.
+- Also red on upstream: the favicon open budget and the pending input lint ratchet. `c238b8e33` checks absent root entries without reopening the checkout each time. `1e35faaa8` removes the four lint violations without changing what the spies assert or which receiver they call.
+- New on the merge: `fcb1b0fe3` removes a redundant read after opening a terminal. `039aaf823` and `df59966dd` update the Pi pill and image-label fixtures. `2898cf417` restores Places and the office rail above utility styles. `c89b324ce` uses Jump to latest before tapping the file viewer test's media link when the button covers it. The same file viewer test passed unchanged upstream.
+- Passed the five quick checks, 170 scoped test files and 16 browser scripts. Host contracts and live browser tests used isolated herdr and the PTY host. A private mount gave the test sockets and Chromium a short path without using shared scratch space. Pending input timeouts passed in isolation without changing time limits or assertions.
+- Checked the fork diff for whitespace errors, stray files and debug code. The merge keeps the settings and tests for hidden agents, Places, Office, Pi voice, read aloud and the existing panel widths.
+
 ## Upstream sync to 414c3b6e5
 
 | Conflict | Resolution |
