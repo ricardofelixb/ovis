@@ -334,6 +334,9 @@ export async function fileViewerTransitions(m: FileViewerShared, a: FileViewerRe
         }
       }), query);
       const openPage = async () => {
+        // Return from the viewer can leave the link under the chat's Jump to latest button.
+        const jump = page.getByRole("button", { name: "Jump to latest", exact: true });
+        if (await jump.isVisible()) await jump.tap();
         await mediaLink.tap();
         await mediaPage.getByRole("button", { name: "Run scripts", exact: true }).click();
         const address = await recording.getAttribute("src") ?? "";

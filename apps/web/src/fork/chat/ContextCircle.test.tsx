@@ -43,19 +43,27 @@ async function draw(saved: Record<string, unknown>, props: { role?: string } = {
   });
   page.window.localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", showUsage: true, ...saved }));
   await page.render(<SettingsProvider><Pill {...props} /></SettingsProvider>);
-  return page.container.innerHTML;
+  return page.container;
 }
 
 it("shows upstream's context ring whatever an old Context circle choice saved", async () => {
-  expect(await draw({})).toContain('class="composer-context');
-  expect(await draw({ contextCircle: false })).toContain('class="composer-context');
+  expect((await draw({})).querySelector(".composer-context")).not.toBeNull();
+  expect((await draw({ contextCircle: false })).querySelector(".composer-context")).not.toBeNull();
 });
 
 it("keeps upstream's pill on a pi pane whatever an old picker setting saved", async () => {
-  for (const markup of [await draw({}), await draw({ piModelPicker: true }), await draw({ composerExtras: true }), await draw({ piModelPicker: true }, { role: "observe" })]) {
-    expect(markup).toContain('class="composer-model is-id"');
-    expect(markup).toMatch(/class="composer-pill"[^>]*>.*class="composer-context.*class="composer-usage"/);
-    expect(markup).not.toContain("composer-pill-menu");
-    expect(markup).not.toContain("Provider model");
+  for (const [saved, role] of [[{}, "interact"], [{ piModelPicker: true }, "interact"], [{ composerExtras: true }, "interact"], [{ piModelPicker: true }, "observe"]] as const) {
+    const composer = await draw(saved, { role });
+    const pill = composer.querySelector(".composer-pill");
+    expect(composer.querySelector(".composer-model.is-id")).not.toBeNull();
+    const context = pill?.querySelector(".composer-context");
+    const usage = pill?.querySelector(".composer-usage");
+    expect(context).toBeDefined();
+    expect(context).not.toBeNull();
+    expect(usage).toBeDefined();
+    expect(usage).not.toBeNull();
+    expect(context!.compareDocumentPosition(usage!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(composer.querySelector(".composer-pill-menu")).toBeNull();
+    expect(composer.innerHTML).not.toContain("Provider model");
   }
 });

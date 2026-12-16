@@ -1,4 +1,4 @@
-import { isCmdProcess, type SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
+import { isCmdProcess, SHELL_AGENT_KINDS } from "../../../packages/hc/agent-identity.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import type { PaneProcessInfoProcess } from "../../../packages/protocol/runtime-api.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
@@ -28,6 +28,7 @@ import type { ModelControl } from "./common/model-control.ts";
 import { sessionResume } from "./common/resume.ts";
 import { isDshProcess } from "./dsh/dsh.ts";
 import { isGjcProcess } from "./gjc/gjc-runtime.ts";
+import { isGeminiProcess } from "./gemini/store.ts";
 import { isOmoProcess, omoProcessIdentity } from "./omo/omo.ts";
 import { startDshTui } from "./dsh/dsh-launch.ts";
 import { omoCommand, sendOmoCommand } from "./omo/omo-send.ts";
@@ -55,7 +56,7 @@ interface CommandDriver {
   readonly sessionBound?: true;
   route(name: string, text: string): CommandDataRoute | null;
   readonly offers?: (paneId: string, name: string) => boolean;
-  send(context: OpenCodeCommandContext & { omoSocket(): Promise<string | null> }, route: CommandDataRoute): Promise<DataSent | null>;
+  send(context: OpenCodeCommandContext & { omoSocket(): Promise<string | null>; confirm?: (() => Promise<boolean>) | undefined }, route: CommandDataRoute): Promise<DataSent | null>;
 }
 
 /** An absent operation leaves the pane on its normal terminal path. No driver owns the input lane or PTY. */
@@ -66,7 +67,7 @@ export interface AgentDriver {
   readonly text?: {
     readonly sessionBound?: true;
     accepts(text: string, sent: string): boolean;
-    send(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId?: string): Promise<TextSent | null>;
+    send(pane: HerdrPane, text: string, mayWrite: () => boolean, clientId?: string, confirm?: () => Promise<boolean>): Promise<TextSent | null>;
   };
   readonly rewriteCommand?: (text: string) => string;
   readonly backslashContinuesLine?: true;
@@ -83,7 +84,8 @@ export interface AgentDriver {
   readonly page?: (typeof pageReaders)[keyof typeof pageReaders];
 }
 
-type ShellKind = (typeof SHELL_AGENT_KINDS)[number];
+export const HOST_SHELL_KINDS = [...SHELL_AGENT_KINDS, "gemini"] as const;
+type ShellKind = (typeof HOST_SHELL_KINDS)[number];
 type DriverKind = "prime-agent" | CommandAgent | ShellKind | keyof typeof streamReaders | Exclude<keyof typeof pageReaders, "dsh">;
 type Registration = Omit<AgentDriver, "source" | "readVersion" | "launch"> & { launch?: NativeLaunch | ShellLaunch };
 type Registry = {
@@ -163,6 +165,7 @@ const drivers = {
   kiro: { prompt: ownDialogs("kiro", recordedApproval("kiro")), page: pageReaders.kiro },
   "prime-agent": { models: cliProbe("prime-agent"), stream: streamReaders.pi },
   kimi: { stream: streamReaders.kimi },
+  gemini: { launch: { shell: true, windows: true, process: isGeminiProcess }, stream: streamReaders.gemini },
   muse: { stream: streamReaders.muse },
 } satisfies Registry;
 

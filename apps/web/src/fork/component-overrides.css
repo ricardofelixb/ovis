@@ -1,5 +1,14 @@
 /* Fork component overrides. Upstream component styles remain unchanged. */
 
+/* TooltipLayer and the chat minimap share the same noninteractive card. */
+.floating-card {
+  border: var(--hairline) solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+}
+
 /* src/components/AccountApprovalPrompt.css */
 [data-fork-square-corners="true"] .account-approval-mark {
   border-radius: var(--radius-circle);

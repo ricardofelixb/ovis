@@ -57,7 +57,8 @@ export interface PendingRemoval {
   id: string; outcome: "sent" | "discarded" | "consumed" | "dismissed"; resumed?: true;
 }
 
-/** A follow-up accepted by this bridge, scoped to the connection that submitted it. */
+/** The bridge keeps a follow-up's id across reconnects. A recovered row has request_id 0
+ * because its original submit belonged to another connection. */
 export interface PendingMessage {
   id: string;
   request_id: number;
@@ -88,7 +89,7 @@ export type ClientMessage =
   /** the typing lease (feature `typing-lease`, typing-lease.ts) */
   | LeaseClientFrame
   /** keep_size: the grid is covered (the chat lens), so the attach leaves the shared pty's size as it is */
-  | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; /** Output of this stream may come zstd-compressed (packages/protocol/terminal-zstd.ts); an older server ignores it. */ compress?: "zstd"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Opaque browser UUID for device-bound Pi presentation receipts only; never input authority. */ receipt_resume_id?: string | undefined }
+  | { type: "attach"; pane_id: string; cols: number; rows: number; flow_control?: "ack"; /** Output of this stream may come zstd-compressed (packages/protocol/terminal-zstd.ts); an older server ignores it. */ compress?: "zstd"; keep_size?: boolean; /** Understands an explicit fixed:false geometry grant on a Windows mirror. Never grants authority by itself. */ windows_fit?: boolean; /** Matches pending rows and receipts to a returning browser on the same device. Grants no permission to type. */ receipt_resume_id?: string | undefined }
   | { type: "detach"; pane_id: string }
   /** Native invalidations require "conversation-watch" and an attachment; observers may subscribe.
    * Detaching clears interest, so reconnect/reattach must enable it again. REST remains authoritative.
@@ -124,11 +125,13 @@ export type ClientMessage =
    * paste marker), at most 20000 characters (32768 with `typed`) once trailing newlines are dropped and CRLF or a
    * lone CR read as LF, and `payload` is that text with each LF a CR, bare or inside exactly one ESC[200~ ESC[201~
    * pair. A queued or held message types `text` only, and `payload` is not read.
-   * `delivery:queue` requires "pending-input" and a live interact attachment: while the agent
-   * works the bridge keeps the message until its next turn, or the owner explicitly steers it.
+   * `delivery:queue` requires "pending-input" and a live interact attachment at submission.
+   * The bridge keeps the message until the agent's next turn or an explicit Send now.
+   * After disconnect, the host can deliver an accepted automatic message if it can still
+   * verify the sender's access and the original agent. Explicit detach or observe holds it.
    * `delivery:hold` (feature "pending-hold") is the same, except the message is kept as held, also
    * when it arrives after the turn ended: it never goes on its own, only when the owner steers it.
-   * Omission keeps the legacy immediate submission. Queued messages never resume after lease loss.
+   * Omission keeps the legacy immediate submission.
    * An immediate chat submit is accepted as a queued row (`pending` in its result) instead of typed while the
    * pane's queue waits for its omp to take input: it goes behind what waits there. Once the terminal was typed
    * into during that start, it (and a queue request) is accepted as a held row instead, as what waited there is.
@@ -161,11 +164,14 @@ export type ClientMessage =
    * same command_key must carry the same target.
    * `pending_target` (feature "pending-target") binds a queued or held agent-only message and its saved resend to the
    * conversation selected when the user pressed Send. The queue checks it before acceptance and delivery.
+   * `queue_agent` requests native delivery of an agent-only follow-up. The host verifies the named
+   * foreground agent and chooses its queue keys. Claude and session-bound Codex also require `pending_target`.
+   * Older hosts ignore the hint and keep the message in the ordinary Ovis queue.
    * `command_key`: UUID of a draft send, kept across manual retries until edited or acknowledged.
    * The WebSocket upgrade's optional `receipt_resume_id` identifies the browser even before attach.
    * A recent acceptance for this pane, device and browser answers `replayed`; an uncertain result
    * repeats its refusal. Neither writes again. A replayed pending item is a copy, not a lease. */
-  | { type: "submit"; id: number; pane_id: string; text: string; payload: string; typed?: boolean; delivery?: "immediate" | "queue" | "hold"; clear_draft?: string; send_anyway?: true; resend_id?: string; resend_generation?: number; agent_only?: true; command_key?: string; expected_target?: string; pending_target?: string }
+  | { type: "submit"; id: number; pane_id: string; text: string; payload: string; typed?: boolean; delivery?: "immediate" | "queue" | "hold"; queue_agent?: string; clear_draft?: string; send_anyway?: true; resend_id?: string; resend_generation?: number; agent_only?: true; command_key?: string; expected_target?: string; pending_target?: string }
   /** `withdrawal_only`: Edit's discard may withdraw only queued/held input; uncertain text stays
    * with its owner and returns pending_uncertain, rather than being dismissed. Older servers ignore
    * this optional field and retain their existing discard behaviour, without this protection.
@@ -216,7 +222,8 @@ export type ClientMessage =
 export type ClientConnectionEventKind = "connect" | "open" | "connect_timeout" | "close" | "socket_error"
   | "pagehide" | "pageshow" | "hidden" | "visible" | "online" | "probe" | "probe_retry"
   | "probe_overdue" | "probe_drop" | "pong" | "submit_sent" | "submit_result" | "submit_timeout"
-  | "submit_disconnect" | "input_held" | "probe_input_blocked" | "closing_wait";
+  | "submit_disconnect" | "input_held" | "probe_input_blocked" | "closing_wait"
+  | "resume_held" | "resume_released";
 export interface ClientConnectionEvent {
   seq: number;
   at: number;

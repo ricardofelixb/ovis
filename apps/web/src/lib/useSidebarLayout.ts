@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { filesBrowserPanel } from "../fork/panels/filesBrowserPanel.ts";
 import type { AppLink } from "./deepLink.ts";
 import { watchDrawerSwipe } from "./edgeSwipe.ts";
-import { FILE_PANEL_DOCK_QUERY, storedFilePanelWidth } from "./filePanelWidth.ts";
-import { storedSidebarWidth } from "./sidebarWidth.ts";
+import { FILE_PANEL_DOCK_QUERY, filePanel, sidebar, storedWidth } from "./panelWidth.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 
 export const SECOND_TAP_MS = 400;
@@ -31,10 +31,10 @@ export function useSidebarLayout({ initialLink }: SidebarLayoutParams) {
   const secondTapOfOpening = useCallback((at: number): boolean => secondTapOf(drawerOpenedAt.current, at), []);
   useEffect(() => { if (!drawerOpen) drawerOpenedAt.current = null; }, [drawerOpen]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => initialLink?.sidebar === "hidden");
-  const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
+  const [sidebarWidth, setSidebarWidth] = useState(() => storedWidth(sidebar));
   const filePanelAvailable = useMediaQuery(FILE_PANEL_DOCK_QUERY);
-  const [filePanelWidth, setFilePanelWidth] = useState(storedFilePanelWidth);
-  const [filesBrowserWidth, setFilesBrowserWidth] = useState(() => storedFilePanelWidth("browser"));
+  const [filePanelWidth, setFilePanelWidth] = useState(() => storedWidth(filePanel));
+  const [filesBrowserWidth, setFilesBrowserWidth] = useState(() => storedWidth(filesBrowserPanel));
   const [sidebarFilterRequest, setSidebarFilterRequest] = useState(0);
   const openSidebarFilter = useCallback(() => {
     if (window.matchMedia("(max-width: 768px)").matches) setDrawerOpen(true);

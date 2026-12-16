@@ -1,8 +1,12 @@
-import { readFile, realpath, stat } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { Held } from "../../platform/held-open.ts";
 
 import type { FileInfo } from "../../../../packages/protocol/protocol.ts";
-import { findFile, resolveFilePath } from "./file-view.ts";
+import { findWorkspaceFavicon } from "../../fork/services/workspace-favicon.ts";
+import { fileInfoFromHeld, findFile, resolveFilePath, scopeToPolicy, type FileSafetyScope } from "./file-view.ts";
+import { type FileSafetyPolicy, openVerifiedUnderRoot } from "./fs-safety.ts";
+import { gitCommonDirFor, lruPut } from "./git-fast.ts";
 
 /**
  * Where a project keeps its icon, best first. A site's favicon leads; then the icons frameworks
@@ -21,8 +25,96 @@ export const FAVICON_CANDIDATES = [
   "src/assets/logo.svg", "src/assets/logo.png", ".github/logo.svg", ".github/logo.png",
 ] as const;
 
-// a workspace glob that ends in ** could name every folder of a big repo
-const MAX_WORKSPACES = 200;
+export const FAVICON_CACHE_TTL_MS = 60_000;
+const ROOT_CACHE_MAX = 128;
+const REPO_CACHE_MAX = 64;
+let cacheTtlMs = FAVICON_CACHE_TTL_MS;
+
+const rootCache = new Map<string, { icon: FileInfo | null; expiresAt: number }>();
+const repoCache = new Map<string, { candidate: string | null; expiresAt: number }>();
+const inFlight = new Map<string, Promise<FileInfo | null>>();
+
+export function clearProjectFaviconCache(): void {
+  rootCache.clear();
+  repoCache.clear();
+}
+
+export function setProjectFaviconCacheTtl(ms = FAVICON_CACHE_TTL_MS): void {
+  cacheTtlMs = ms;
+}
+
+function statImageFileUnderRoot(resolvedRoot: string, candidate: string, policy?: FileSafetyPolicy): FileInfo | null {
+  let opened;
+  try {
+    opened = openVerifiedUnderRoot(resolvedRoot, candidate.split("/"), "file", policy);
+  } catch {
+    return null;
+  }
+  if (opened === null) return null;
+  try {
+    const info = fileInfoFromHeld(opened.handle, opened.stat, join(resolvedRoot, candidate));
+    return info.kind === "image" ? info : null;
+  } finally {
+    opened.handle.close();
+  }
+}
+
+function hasNonAscii(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    if (value.charCodeAt(i) > 0x7f) return true;
+  }
+  return false;
+}
+
+async function scanFavicon(resolvedRoot: string, repoKey: string | null, scope?: FileSafetyScope): Promise<{ candidate: string | null; icon: FileInfo | null }> {
+  const policy = scopeToPolicy(scope);
+  // Use a sibling checkout's positive candidate as a priority-preserving hint: check [0..hintIdx]
+  // first so any higher-priority override in this checkout still wins, while skipping lower-
+  // priority candidates when the hint hits. Never skip scanning based on a sibling's negative result.
+  let hintIdx = -1;
+  if (repoKey !== null && cacheTtlMs > 0) {
+    const shared = repoCache.get(repoKey);
+    if (shared !== undefined && Date.now() < shared.expiresAt) {
+      lruPut(repoCache, repoKey, shared, REPO_CACHE_MAX);
+      if (shared.candidate !== null) {
+        hintIdx = FAVICON_CANDIDATES.indexOf(shared.candidate as (typeof FAVICON_CANDIDATES)[number]);
+      }
+    }
+  }
+  // Probe root entries on one verified directory handle instead of reopening the checkout
+  // for every absent root icon. All positive results still go through the verified file open.
+  let root: Held | undefined;
+  try { root = openVerifiedUnderRoot(resolvedRoot, [], "directory", policy)?.handle; }
+  catch { /* A searchable directory might not allow reading its entries. */ }
+  try {
+    const ranges = hintIdx < 0 ? [FAVICON_CANDIDATES] : [FAVICON_CANDIDATES.slice(0, hintIdx + 1), FAVICON_CANDIDATES.slice(hintIdx + 1)];
+    for (const range of ranges) for (const candidate of range) {
+      if (root && !candidate.includes("/")) {
+        try { if (root.statEntry(candidate) === null) continue; }
+        catch { /* The verified file open can still answer. */ }
+      }
+      const found = statImageFileUnderRoot(resolvedRoot, candidate, policy);
+      if (found !== null) return { candidate, icon: found };
+    }
+  } finally {
+    root?.close();
+  }
+
+  // Fallback for non-ASCII roots whose on-disk form differs (macOS NFD/NFC).
+  if (hasNonAscii(resolvedRoot)) {
+    const rootExists = await stat(resolvedRoot).then((s) => s.isDirectory(), () => false);
+    if (!rootExists) {
+      const fallback = await Promise.all(FAVICON_CANDIDATES.map(async (candidate) => {
+        const found = await findFile(join(resolvedRoot, candidate), null, () => Promise.resolve(null), undefined, scope);
+        return found !== null && "info" in found && found.info.kind === "image" ? { candidate, icon: found.info } : null;
+      }));
+      for (const hit of fallback) if (hit !== null) return hit;
+    }
+  }
+
+  return await findWorkspaceFavicon(resolvedRoot, policy, FAVICON_CANDIDATES, (candidate) => statImageFileUnderRoot(resolvedRoot, candidate, policy))
+    ?? { candidate: null, icon: null };
+}
 
 /**
  * The best candidate in `root` that is an image, or null. Each place is read as GET /api/fs/stat
@@ -30,68 +122,32 @@ const MAX_WORKSPACES = 200;
  * pane folder to be relative to, keeps no icon. A monorepo keeps its icons in its workspaces, so
  * when the root holds none, each workspace it declares is asked in turn.
  */
-export async function findProjectFavicon(root: string): Promise<FileInfo | null> {
-  const own = await faviconIn(root);
-  if (own !== null) return own;
-  const folder = resolveFilePath(root, null);
-  if (folder === null) return null;
-  for (const workspace of await workspaceFolders(folder)) {
-    const found = await faviconIn(workspace);
-    if (found !== null) return found;
-  }
-  return null;
-}
-
-async function faviconIn(folder: string): Promise<FileInfo | null> {
-  for (const candidate of FAVICON_CANDIDATES) {
-    const found = await findFile(join(folder, candidate), null, () => Promise.resolve(null));
-    if (found !== null && "info" in found && found.info.kind === "image") return found.info;
-  }
-  return null;
-}
-
-/**
- * The workspace folders `root` declares, in the order it declares them: package.json's
- * "workspaces" (a list, or one under "packages"), then pnpm-workspace.yaml's "packages". A file
- * that is missing or does not parse declares none, and a folder outside `root`, through `..` or a
- * link, is never one.
- */
-async function workspaceFolders(root: string): Promise<string[]> {
-  const patterns = [
-    ...await declared(join(root, "package.json"), JSON.parse, (manifest) => field(field(manifest, "workspaces"), "packages") ?? field(manifest, "workspaces")),
-    ...await declared(join(root, "pnpm-workspace.yaml"), Bun.YAML.parse, (manifest) => field(manifest, "packages")),
-  ].map((pattern) => pattern.trim().replace(/^(?:\.\/)+/, "").replace(/\/+$/, ""));
-  const top = await realpath(root).catch(() => null);
-  if (top === null) return [];
-  const excluded = patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => new Bun.Glob(pattern.slice(1).replace(/^(?:\.\/)+/, "")));
-  const folders: string[] = [];
-  const seen = new Set<string>();
-  for (const pattern of patterns) {
-    if (pattern === "" || pattern.startsWith("!") || pattern.startsWith("/") || pattern.split("/").includes("..")) continue;
-    let matches: string[];
-    try { matches = (await Array.fromAsync(new Bun.Glob(pattern).scan({ cwd: top, onlyFiles: false }))).sort(); } catch { continue; }
-    for (const match of matches) {
-      if (match.split(sep).includes("node_modules") || excluded.some((glob) => glob.match(match))) continue;
-      const real = await realpath(join(top, match)).catch(() => null);
-      if (real === null || seen.has(real) || !real.startsWith(top + sep) || !(await stat(real).catch(() => null))?.isDirectory()) continue;
-      seen.add(real);
-      folders.push(join(root, match));
-      if (folders.length === MAX_WORKSPACES) return folders;
+export async function findProjectFavicon(root: string, scope?: FileSafetyScope): Promise<FileInfo | null> {
+  const resolvedRoot = resolveFilePath(root, null);
+  if (resolvedRoot === null) return null;
+  const now = Date.now();
+  if (cacheTtlMs > 0) {
+    const cached = rootCache.get(resolvedRoot);
+    if (cached !== undefined && now < cached.expiresAt) {
+      lruPut(rootCache, resolvedRoot, cached, ROOT_CACHE_MAX);
+      return cached.icon;
     }
+    if (cached !== undefined) rootCache.delete(resolvedRoot);
   }
-  return folders;
-}
+  const existing = inFlight.get(resolvedRoot);
+  if (existing !== undefined) return existing;
 
-/** The strings `pick` finds in the file at `path`, or none when it is missing or does not parse. */
-async function declared(path: string, parse: (text: string) => unknown, pick: (parsed: unknown) => unknown): Promise<string[]> {
-  try {
-    const list = pick(parse(await readFile(path, "utf8")));
-    return Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
+  const repoKey = gitCommonDirFor(resolvedRoot);
+  const promise = scanFavicon(resolvedRoot, repoKey, scope).then(({ candidate, icon }) => {
+    if (cacheTtlMs > 0) {
+      const expiresAt = Date.now() + cacheTtlMs;
+      lruPut(rootCache, resolvedRoot, { icon, expiresAt }, ROOT_CACHE_MAX);
+      if (repoKey !== null) lruPut(repoCache, repoKey, { candidate, expiresAt }, REPO_CACHE_MAX);
+    }
+    return icon;
+  }).finally(() => {
+    if (inFlight.get(resolvedRoot) === promise) inFlight.delete(resolvedRoot);
+  });
+  inFlight.set(resolvedRoot, promise);
+  return promise;
 }

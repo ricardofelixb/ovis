@@ -1,15 +1,15 @@
 import type { ConversationResponse, PullRequestListing } from "../../../../packages/protocol/protocol.ts";
 import type { PiVoiceStatus } from "../../../../packages/protocol/pi-voice.ts";
 import { machinePath } from "../../../../packages/protocol/machines.ts";
-import { apiFetch, host } from "../lib/host.ts";
-
-const { errorFrom, getJson, sendJson } = host.http;
+import { host } from "../lib/host.ts";
 import { observeWaitingClock, waitingKey } from "../lib/sentWaiting.ts";
 
-/** A held newest page asks only for changed turns; a fresh read omits the 304 validator. */
-export async function readForkConversation(requestUrl: string, url: string, known: { etag: string; body: ConversationResponse } | undefined, fresh: boolean | undefined, signal: AbortSignal, machineId: string, paneId: string) {
-  const held = known === undefined ? requestUrl : `${requestUrl}&delta=${encodeURIComponent(known.etag)}`;
-  const response = await apiFetch(held, { cache: "no-store", signal, ...(known && !fresh ? { headers: { "if-none-match": known.etag } } : {}) });
+const { errorFrom, getJson, sendJson } = host.http;
+
+/** A held newest page asks only for changed turns if it no longer matches the validator. */
+export async function readForkConversation(url: string, historyId: string | undefined, known: { etag: string; body: ConversationResponse } | undefined, signal: AbortSignal, machineId: string, paneId: string) {
+  const held = known === undefined ? url : `${url}&delta=${encodeURIComponent(known.etag)}`;
+  const response = await host.panes.readPage(held, { signal, historyId, etag: known?.etag });
   const received = performance.now(), receivedWall = Date.now();
   if (response.status === 304 && known) {
     observeWaitingClock(waitingKey(machineId, paneId), response.headers.get("x-server-time"), received, receivedWall, true);

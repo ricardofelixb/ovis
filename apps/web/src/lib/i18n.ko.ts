@@ -57,6 +57,7 @@ const BASE: Record<string, string> = {
   "View only": "보기 전용",
   "Not pasted: the file's path holds a line break, which the terminal would take as Enter.": "붙여넣지 않았습니다: 파일 경로에 줄바꿈이 있어 터미널이 Enter로 받아들입니다.",
   "Attach files": "파일 첨부",
+  "Send": "보내기",
   "Sign out": "로그아웃",
 
   "Account": "계정",
@@ -166,6 +167,8 @@ const BASE: Record<string, string> = {
   "Next tab": "다음 탭",
   "Previous workspace": "이전 워크스페이스",
   "Next workspace": "다음 워크스페이스",
+  "Previous agent": "이전 에이전트",
+  "Next agent": "다음 에이전트",
 
   "Working": "작업 중",
   "Background": "백그라운드",
@@ -190,6 +193,7 @@ const BASE: Record<string, string> = {
   "Live terminal: coming to Windows PCs once herdr can attach there": "실시간 터미널: herdr가 Windows에서 attach를 지원하면 열립니다",
   "soon": "준비 중",
   "Terminal": "터미널",
+  "Open Terminal": "터미널 열기",
   "herdr {version} · protocol {protocol}": "herdr {version} · 프로토콜 {protocol}",
   "herdr-core {version} · protocol {protocol}": "herdr-core {version} · 프로토콜 {protocol}",
   "live": "연결됨",

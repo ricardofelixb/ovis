@@ -16,13 +16,20 @@ import "./Composer.css";
 
 import type { AgentStatus, ClientRole, ConversationMetadata, PlanSummary, SlashCommand } from "../../../../packages/protocol/protocol.ts";
 import { AttachmentTiles, type ComposerNote } from "./ComposerAttachments.tsx";
+import {
+  COMPOSER_MEASURE_CLS,
+  COMPOSER_SURFACE_BASE_CLS,
+  COMPOSER_SURFACE_DRAGGING_CLS,
+  COMPOSER_SURFACE_IDLE_CLS,
+  COMPOSER_TEXT_CLS,
+} from "./composerClasses.ts";
 import { ComposerLeftControls, ComposerQuickRows, ComposerSendStop } from "./ComposerControls.tsx";
 import { ComposerMenus } from "./ComposerMenu.tsx";
 import { ComposerNoteLine } from "./ComposerNoteLine.tsx";
 import { ComposerStatusRow, useComposerUsage } from "./ComposerStatus.tsx";
 import { useComposerFit } from "./useComposerFit.ts";
 import { useComposerAttachments } from "./useComposerAttachments.ts";
-import { draftOffset, fieldOffset, fieldText, undone } from "../lib/composerField.ts";
+import { draftOffset, fieldOffset, undone } from "../lib/composerField.ts";
 import { piVoiceLabel, startPiVoice, usePiVoiceAvailable } from "../lib/piVoiceSession.ts";
 import { useAcceptSwipe, useCommitWait, useComposerPaste, usePasteAndSend } from "./composerTaps.ts";
 import { skillSyntax } from "../../../../packages/protocol/skill-syntax.ts";
@@ -50,6 +57,7 @@ import {
   type DraftRefusal,
   draftSendNote,
   editBetween,
+  fieldText,
   MAX_COMPOSER_CHARS,
   namesHiddenCommand,
   type PlacedMention,
@@ -455,10 +463,15 @@ export function Composer({
   /** `history`: the browser's undo or redo that made the edit */
   const syncTextarea = (element: HTMLTextAreaElement, history?: BoxEdit["history"]): void => {
     const { value, selectionStart, selectionEnd } = element;
-    // a textarea reports CRLF and CR as LF: a draft that holds them (a pasted clipboard) is not edited by that
-    if (viewOnly || value === fieldText(boxed(composerDrafts.read(draftKey).text))) return;
+    if (viewOnly) return;
+    const draftField = fieldText(boxed(composerDrafts.read(draftKey).text));
     // the composer still shows while the masked field is not drawn: what was typed or committed there goes nowhere
-    if (secretUp?.()) { element.value = fieldText(boxed(composerDrafts.read(draftKey).text)); return; }
+    if (secretUp?.()) { if (value !== draftField) element.value = draftField; return; }
+    // a long text a phone keyboard put in at once goes in as a file, as a paste does (useComposerPaste): also one the
+    // box clipped back to the very text its selection held, which leaves the value as it was
+    if (takeKeyboardInsert(element)) return;
+    // a textarea reports CRLF and CR as LF: a draft that holds them (a pasted clipboard) is not edited by that
+    if (value === draftField) return;
     barePick.current = null;
     syncPlaces(textRef.current);
     // The first actual input adopts the field's line endings. Translate the tracked ranges
@@ -811,10 +824,17 @@ export function Composer({
     [acceptSuggestion, agentStatus, carried.length, choices, connected, holdShortcutEnabled, menuDismissed, menuOpen, mobile, offered, onAbort, selectCompletion, selectedIndex, send, sendBeside, setTextAndCaret, enterSends, trigger, waitingAnswer],
   );
 
-  const { pasteAttachmentAsText, onPaste } = useComposerPaste({
+  const { pasteAttachmentAsText, onPaste, onBeforeInput, takeKeyboardInsert } = useComposerPaste({
     textRef, textareaRef, composingRef, compositionStart, places, placed, pastedTexts, pasteCutNote, syncPlaces, removeAttachment,
     uploadImages, placeHere, readSelection, drafted, setTextAndCaret, setNote, attachLongPaste: settings.composerAttachLongPaste, viewOnly, secretUp,
   });
+  // React's onBeforeInput is not the native event: its inputType tells a keyboard's insertion from a paste or a composition
+  useEffect(() => {
+    const box = textareaRef.current;
+    if (!box) return;
+    box.addEventListener("beforeinput", onBeforeInput);
+    return () => box.removeEventListener("beforeinput", onBeforeInput);
+  }, [onBeforeInput]);
 
   const onDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
@@ -882,7 +902,7 @@ export function Composer({
 
       <div
         ref={surfaceRef}
-        className={`composer-surface${dragging ? " is-dragging" : ""}`}
+        className={`${COMPOSER_SURFACE_BASE_CLS} ${dragging ? COMPOSER_SURFACE_DRAGGING_CLS : COMPOSER_SURFACE_IDLE_CLS}`}
         data-compact={statusCompact ? "" : undefined}
         onDragEnter={(event) => {
           event.preventDefault();
@@ -926,7 +946,7 @@ export function Composer({
             // in a frame, after the caret of dictation held through the composition has landed
             setTimeout(() => requestAnimationFrame(() => { if (mounted.current) placeWaitingMentions(); }), 0);
           }}
-          className="composer-text"
+          className={COMPOSER_TEXT_CLS}
           rows={1}
           maxLength={MAX_COMPOSER_CHARS}
           enterKeyHint={enterSends ? "send" : "enter"}
@@ -960,7 +980,7 @@ export function Composer({
         />
         <textarea
           ref={measurementRef}
-          className="composer-measure"
+          className={COMPOSER_MEASURE_CLS}
           rows={1}
           value={text}
           placeholder={placeholder}
