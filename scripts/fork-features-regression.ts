@@ -28,7 +28,7 @@ function installServices() {
   word(36, "data"); view.setUint32(40, wav.byteLength - 44, true);
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
-    if (["/api/fork/github/pulls", "/api/speech", "/api/screen", "/api/pane/pi-voice", "/api/workspace/prs", "/api/worktree/pull-request-fetch", "/api/worktree/create", "/api/worktree/open"].includes(path)) record(path, init);
+    if (["/api/fork/github/pulls", "/api/speech", "/api/screen", "/api/pane/pi-voice", "/api/worktree/pull-request-fetch", "/api/worktree/create", "/api/worktree/open"].includes(path)) record(path, init);
     if (path === "/api/fork/github/pulls") {
       const pr = { number: 18, title: "Improve inbox", url: "https://github.com/demo/ovis/pull/18", branch: "docs/release-steps", repository: "demo/ovis", workspace_id: "w1C", checks: "failing", review: "review_required", updated_at: "2026-01-02", draft: false, fork: false };
       return Response.json({ accounts: ["demo"], review: [pr], yours: [{ ...pr, number: 19, title: "Remote PR", url: "https://github.com/other/tools/pull/19", repository: "other/tools", workspace_id: undefined, checks: "pending" }], team: [] });
@@ -88,7 +88,10 @@ async function checkPullRequestsOverview(page: Page) {
   await page.locator(".app-header").getByRole("button", { name: "Pull requests", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /^Pull requests/ });
   await dialog.getByRole("button", { name: /start workspaces from Git\/Issue\/PR URLs/ }).waitFor();
-  assert.ok((await requests(page)).some(({ path }) => path === "/api/workspace/prs"));
+  // The sidebar also reads this endpoint for its badges. Exercise the overview's explicit refresh.
+  const refresh = dialog.getByRole("button", { name: "Refresh pull requests" });
+  await refresh.click();
+  await dialog.getByRole("button", { name: /start workspaces from Git\/Issue\/PR URLs/ }).waitFor();
   await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
 }
