@@ -95,21 +95,18 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
   });
   const confirmError = () => document.querySelector(".confirm-dialog [role=alert]")?.textContent;
 
-  it.each([false, true])("offers a TUI PC's rows their rename, worktree and delete items (pull requests: %s)", async (pullRequests) => {
-    page.window.localStorage.setItem("ovis:settings", JSON.stringify({ pullRequests }));
-    const optional = pullRequests ? ["pull-requests"] : [];
+  it("offers a TUI PC's rows their rename, worktree and delete items", async () => {
     await draw(roster([workspace("root", worktree(false)), workspace("child", worktree(true))]), TUI);
-    expect(await menuOf("root")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", "new-worktree", "open-worktree", ...optional, "fold"]);
-    expect(await menuOf("child")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", ...optional, "delete-worktree"]);
+    expect(await menuOf("root")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", "new-worktree", "open-worktree", "fold"]);
+    expect(await menuOf("child")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", "delete-worktree"]);
   });
 
-  it.each([false, true])("offers no close or delete for a locked pinned agent (#2432, pull requests: %s)", async (pullRequests) => {
-    page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentLocks: true, lockedAgents: ["local:child:p"], pullRequests }));
-    const optional = pullRequests ? ["pull-requests"] : [];
+  it("offers no close or delete for a workspace, or its repository's group, holding a locked pinned agent (#2432)", async () => {
+    page.window.localStorage.setItem("ovis:settings", JSON.stringify({ agentLocks: true, lockedAgents: ["local:child:p"] }));
     setSidebarPins(["local:child:p"]);
     await draw(roster([workspace("root", worktree(false)), workspace("child", worktree(true)), workspace("other")]), TUI);
-    expect(await menuOf("root")).toEqual(["pin-workspace", "rename-workspace", "session-history", "new-worktree", "open-worktree", ...optional, "fold"]);
-    expect(await menuOf("child")).toEqual(["pin-workspace", "rename-workspace", "session-history", ...optional]);
+    expect(await menuOf("root")).toEqual(["pin-workspace", "rename-workspace", "session-history", "new-worktree", "open-worktree", "fold"]);
+    expect(await menuOf("child")).toEqual(["pin-workspace", "rename-workspace", "session-history"]);
     expect(await menuOf("other")).toContain("close");
   });
 
@@ -183,12 +180,10 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     expect(await menuOf("child")).toEqual(["pin-workspace", "session-history", "close"]);
   });
 
-  it.each([false, true])("offers a core PC's rows their rename and worktree items where Ovis keeps its layout (pull requests: %s)", async (pullRequests) => {
-    page.window.localStorage.setItem("ovis:settings", JSON.stringify({ pullRequests }));
-    const optional = pullRequests ? ["pull-requests"] : [];
+  it("offers a core PC's rows their rename and worktree items where Ovis keeps its layout", async () => {
     await draw(roster([workspace("root", worktree(false)), workspace("child", worktree(true))]), OVIS_CORE);
-    expect(await menuOf("root")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", "new-worktree", "open-worktree", ...optional, "fold"]);
-    expect(await menuOf("child")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", ...optional, "delete-worktree"]);
+    expect(await menuOf("root")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", "new-worktree", "open-worktree", "fold"]);
+    expect(await menuOf("child")).toEqual(["pin-workspace", "rename-workspace", "session-history", "close", "delete-worktree"]);
   });
 
   it("offers no rename for a core's Other terminals, which has no name to change (#2806)", async () => {

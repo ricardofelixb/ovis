@@ -9,7 +9,7 @@ import { LOCAL_MACHINE, machinePath } from "../../../../packages/protocol/machin
 import type { ConversationResponse, InteractivePrompt, DeviceKind, PaneDirection, PaneReadResult, SlashCommand, SplitPaneDirection } from "../../../../packages/protocol/protocol.ts";
 import type { TelemetryChange, TelemetryStatus } from "../../../../packages/protocol/telemetry.ts";
 import { MAX_ATTACHMENT_BYTES } from "../../../../packages/protocol/attachments.ts";
-export { listPullRequests, fetchPullRequestBranch, fetchPiVoiceStatus } from "../fork/api.ts";
+export { fetchPullRequestBranch, fetchPiVoiceStatus } from "../fork/api.ts";
 import { uploadableImage } from "./composerImageMime.ts";
 import { t } from "./i18n.ts";
 import { chatReadDeadlineMs, withChatReadDeadline } from "./chatReadDeadline.ts";

@@ -18,7 +18,7 @@ export const mutatingMethod = (method: string): boolean => !["GET", "HEAD", "OPT
 // The PC proxy checks these again when borrowing the other PC's credential.
 const PRIVATE_READS = new Set([
   "sessions/history", "agent/commands", "pane/commands", "pane/files", "pane/docs",
-  "plugin/action", "worktree/list", "worktree/inventory", "worktree/pull-requests",
+  "plugin/action", "worktree/list", "worktree/inventory",
 ]);
 
 export const proxyReadNeedsDrive = (path: string): boolean => path === "account/status" || PRIVATE_READS.has(path);

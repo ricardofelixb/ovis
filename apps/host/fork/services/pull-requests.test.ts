@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { WorktreeEntry } from "../../../../packages/protocol/protocol.ts";
-import { checksOf, countMerged, fetchPullRequestBranch, forgetPullRequestAccounts, ghAccounts, githubRepository, listPullRequests, parsePullRequests, PullRequestError, setPullRequestOptions } from "./pull-requests.ts";
+import { checksOf, countMerged, fetchPullRequestBranch, forgetPullRequestAccounts, ghAccounts, githubRepository, parsePullRequests, PullRequestError, setPullRequestOptions } from "./pull-requests.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "herdr-pull-requests-")));
 const gh = join(scratch, "gh");
@@ -87,23 +87,22 @@ describe("github remotes and gh output", () => {
   });
 });
 
-describe("listPullRequests", () => {
+describe("countMerged", () => {
   it("tries the account named like the owner first and remembers the one that can see the repository", async () => {
     standInGit("git@github.com:acme/app.git");
     standInGh(["ana", "acme"], ["acme"]);
-    const listing = await listPullRequests("/r", worktrees);
-    expect(listing).toMatchObject({ repository: "acme/app", account: "acme" });
-    expect(listing.pull_requests).toHaveLength(1);
+    expect(await countMerged("/r", "2026-11-30")).toEqual({ repository: "acme/app", merged: 1 });
     expect((await Bun.file(log).text()).trim().split("\n")).toEqual(["token-for-acme"]);
-    await listPullRequests("/r", worktrees);
+    await countMerged("/r", "2026-11-30");
     expect((await Bun.file(log).text()).trim().split("\n")).toEqual(["token-for-acme", "token-for-acme"]);
   });
 
   it("falls to the next account when the first cannot see the repository", async () => {
     standInGit("https://github.com/acme/app.git");
     standInGh(["acme", "ana"], ["ana"]);
-    expect((await listPullRequests("/r", worktrees)).account).toBe("ana");
-    expect((await Bun.file(log).text()).trim().split("\n")).toEqual(["token-for-acme", "token-for-ana"]);
+    expect(await countMerged("/r", "2026-11-30")).toEqual({ repository: "acme/app", merged: 1 });
+    await countMerged("/r", "2026-11-30");
+    expect((await Bun.file(log).text()).trim().split("\n")).toEqual(["token-for-acme", "token-for-ana", "token-for-ana"]);
   });
 
   it("counts the pull requests merged since a time, with the account that can see the repository", async () => {
@@ -115,14 +114,14 @@ describe("listPullRequests", () => {
   it("says so when no account can see it, when none is signed in, when gh is missing and when the remote is not GitHub", async () => {
     standInGit("https://github.com/acme/app.git");
     standInGh(["ana"], []);
-    await expect(listPullRequests("/r", worktrees)).rejects.toMatchObject({ code: "repository_unreachable" });
+    await expect(countMerged("/r", "2026-11-30")).rejects.toMatchObject({ code: "repository_unreachable" });
     standInGh([], []);
-    await expect(listPullRequests("/r", worktrees)).rejects.toMatchObject({ code: "gh_signed_out" });
+    await expect(countMerged("/r", "2026-11-30")).rejects.toMatchObject({ code: "gh_signed_out" });
     setPullRequestOptions({ gh: join(scratch, "absent"), git, deadlineMs: 5000 });
-    await expect(listPullRequests("/r", worktrees)).rejects.toMatchObject({ code: "gh_missing" });
+    await expect(countMerged("/r", "2026-11-30")).rejects.toMatchObject({ code: "gh_missing" });
     setPullRequestOptions({ gh, git, deadlineMs: 5000 });
     standInGit("https://gitlab.com/acme/app.git");
-    await expect(listPullRequests("/r", worktrees)).rejects.toMatchObject({ code: "not_github" });
+    await expect(countMerged("/r", "2026-11-30")).rejects.toMatchObject({ code: "not_github" });
   });
 });
 

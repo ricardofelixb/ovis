@@ -3,7 +3,6 @@ type Parts = Record<string, Record<string, string>>;
 // These labels still occur in upstream components; other fork labels belong to the base dictionary.
 const OWNERS: Record<string, string> = {
   "Start live voice": "composer",
-  "Pull requests…": "sidebar",
 };
 // Extracted components also use these upstream labels, so they are no longer private to one part.
 const SHARED = ["No microphone found", "Draft", "No agents running", "Comment", "{count} comments", "This change can't be shown.", "Checks", "Merged", "Outdated", "Pull request", "Rebase and merge", "Squash and merge", "Open", "More for {title}"];

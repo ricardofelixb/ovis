@@ -39,7 +39,7 @@ export type ServerOptions = {
   /** where VAPID keys and push subscriptions persist; tests pass a temp dir */
   stateDir?: string | undefined;
   /**
-   * serve() checked and holds `stateDir` (claimStateFolder, or herdr-core's hold): createServer checks it no second time.
+   * serve() claimed `stateDir`. Where it passes the hold, createServer checks the folder against it again.
    * Unset (a bridge, a test), createServer checks the folder itself before it writes there.
    */
   stateFolderClaimed?: boolean | undefined;
@@ -57,6 +57,8 @@ export type ServerOptions = {
   /** the tailscale CLI the own window's Tailscale controls run; unset, the one this PC has (tailscaleBinary). Tests pass a fake. */
   tailscaleBinary?: string | null;
   codexHome?: string;
+  /** Only the local host opts into editing this home. A transcript store alone is read-only. */
+  codexStatuslineHome?: () => string;
   grokHome?: string;
   /** Muse Code's data directory; defaults to XDG_DATA_HOME/muse or ~/.local/share/muse. Tests use an isolated store. */
   museData?: string;

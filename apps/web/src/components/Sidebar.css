@@ -100,7 +100,7 @@
 .worktree-children .workspace-group:not(:last-child) .workspace-agent::before {
   position: absolute;
   content: "";
-  background: var(--border-strong);
+  background: var(--border-hairline-active);
   pointer-events: none;
 }
 .worktree-children .workspace-group > .workspace-header::before {
@@ -137,6 +137,9 @@
 }
 
 /* Workspace row selection & hover fills (also asserted in Sidebar.appLayout.test.tsx) */
+.workspace-header {
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
 @media (hover: hover) {
   .workspace-header:hover { background: var(--side-hover); }
 }
@@ -179,6 +182,7 @@
   border-radius: var(--radius-sm);
   color: var(--text-dim);
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 .sidebar-row-action svg { width: var(--space-4); height: var(--space-4); }
 .sidebar-row-action:focus-visible { outline-offset: calc(var(--ring-offset) * -1); color: var(--text-strong); }
@@ -234,6 +238,7 @@
   border-radius: var(--radius-md);
   font-size: var(--fs-md);
   font-weight: var(--fw-regular);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .sidebar-footer-action svg {
   flex: 0 0 auto;
@@ -315,6 +320,7 @@
   color: var(--text-strong);
   font-weight: var(--fw-selected);
   background: color-mix(in srgb, var(--text) 9%, transparent);
+  box-shadow: var(--surface-highlight);
 }
 .sidebar-lists-option:focus-visible { outline-offset: calc(var(--ring-offset) * -1); }
 .sidebar-lists-count {

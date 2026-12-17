@@ -28,7 +28,7 @@ function installServices() {
   word(36, "data"); view.setUint32(40, wav.byteLength - 44, true);
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
-    if (["/api/fork/github/pulls", "/api/speech", "/api/screen", "/api/pane/pi-voice", "/api/worktree/pull-requests", "/api/worktree/pull-request-fetch", "/api/worktree/create", "/api/worktree/open"].includes(path)) record(path, init);
+    if (["/api/fork/github/pulls", "/api/speech", "/api/screen", "/api/pane/pi-voice", "/api/worktree/pull-request-fetch", "/api/worktree/create", "/api/worktree/open"].includes(path)) record(path, init);
     if (path === "/api/fork/github/pulls") {
       const pr = { number: 18, title: "Improve inbox", url: "https://github.com/demo/ovis/pull/18", branch: "docs/release-steps", repository: "demo/ovis", workspace_id: "w1C", checks: "failing", review: "review_required", updated_at: "2026-01-02", draft: false, fork: false };
       return Response.json({ accounts: ["demo"], review: [pr], yours: [{ ...pr, number: 19, title: "Remote PR", url: "https://github.com/other/tools/pull/19", repository: "other/tools", workspace_id: undefined, checks: "pending" }], team: [] });
@@ -84,27 +84,16 @@ async function checkComputer(page: Page) {
   await page.locator(".chat-turn-agent").first().waitFor();
 }
 
-async function checkPullRequests(page: Page) {
-  await openMenu(page);
-  await page.locator(".row-sheet").getByRole("button", { name: "Pull requests…", exact: true }).click();
-  let dialog = page.getByRole("dialog", { name: /^Pull requests ·/ });
-  await dialog.getByRole("searchbox", { name: "Search pull requests…", exact: true }).fill("Document the release steps");
-  await dialog.getByRole("button", { name: "Checkout", exact: true }).click();
+async function checkPullRequestsOverview(page: Page) {
+  await page.locator(".app-header").getByRole("button", { name: "Pull requests", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: /^Pull requests/ });
+  await dialog.getByRole("button", { name: /start workspaces from Git\/Issue\/PR URLs/ }).waitFor();
+  // The sidebar also reads this endpoint for its badges. Exercise the overview's explicit refresh.
+  const refresh = dialog.getByRole("button", { name: "Refresh pull requests" });
+  await refresh.click();
+  await dialog.getByRole("button", { name: /start workspaces from Git\/Issue\/PR URLs/ }).waitFor();
+  await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
-  const calls = await requests(page);
-  const fetched = calls.find(({ path }) => path === "/api/worktree/pull-request-fetch");
-  const created = calls.find(({ path }) => path === "/api/worktree/create");
-  assert.deepEqual(fetched?.body, { workspace_id: "w1C", branch: "docs/release-steps" });
-  assert.deepEqual(created?.body, { workspace_id: "w1C", branch: "docs/release-steps", base: "origin/docs/release-steps" });
-  await openMenu(page);
-  await page.locator(".row-sheet").getByRole("button", { name: "Pull requests…", exact: true }).click();
-  dialog = page.getByRole("dialog", { name: /^Pull requests ·/ });
-  await dialog.getByRole("searchbox", { name: "Search pull requests…", exact: true }).fill("Document the release steps");
-  await dialog.getByRole("button", { name: "Go to workspace", exact: true }).click();
-  await dialog.waitFor({ state: "detached" });
-  const after = await requests(page);
-  assert.equal(after.filter(({ path }) => path === "/api/worktree/create").length, 1, "an existing checkout is not created twice");
-  assert.equal(after.filter(({ path }) => path === "/api/worktree/open").length, 1);
 }
 
 async function checkGithub(page: Page, url: string, enabled: boolean) {
@@ -112,6 +101,7 @@ async function checkGithub(page: Page, url: string, enabled: boolean) {
   await page.goto(`${url}?pane=${encodeURIComponent(panes.cli)}&view=chat`);
   const drawer = page.locator("#workspace-drawer");
   await drawer.locator(".machine-group").first().waitFor();
+  await checkPullRequestsOverview(page);
   const github = drawer.getByRole("button", { name: "Pull requests", exact: true });
   assert.equal(await github.count(), enabled ? 1 : 0);
   if (!enabled) return;
@@ -149,6 +139,15 @@ async function checkGithub(page: Page, url: string, enabled: boolean) {
   const calls = await requests(page);
   assert.deepEqual(calls.find(({ path }) => path === "/api/worktree/pull-request-fetch")?.body, { workspace_id: "w1C", branch: "docs/release-steps" });
   assert.deepEqual(calls.find(({ path }) => path === "/api/worktree/create")?.body, { workspace_id: "w1C", branch: "docs/release-steps", base: "origin/docs/release-steps" });
+  await openDrawer(page);
+  await github.click();
+  await view.locator(".fork-github-summary").filter({ hasText: "Improve inbox" }).click();
+  await detail.getByRole("button", { name: "Checkout", exact: true }).click();
+  await detail.waitFor({ state: "detached" });
+  const after = await requests(page);
+  assert.equal(after.filter(({ path }) => path === "/api/worktree/pull-request-fetch").length, 1, "an existing checkout is not fetched again");
+  assert.equal(after.filter(({ path }) => path === "/api/worktree/create").length, 1, "an existing checkout is not created twice");
+  assert.equal(after.filter(({ path }) => path === "/api/worktree/open").length, 1);
 }
 
 const voiceFrames: PhoneToPiFrame[] = [];
@@ -192,14 +191,12 @@ await withDemoBrowser({
         assert.equal(await page.locator(".chat-speak").count(), 0);
         await openMenu(page);
         assert.equal(await page.locator(".machine-screen").count(), 0);
-        assert.equal(await page.locator(".row-sheet").getByRole("button", { name: "Pull requests…", exact: true }).count(), 0);
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         assert.deepEqual(await requests(page), [], "disabled features make no service requests");
       } else {
         await checkReadAloud(page);
         await checkComputer(page);
-        await checkPullRequests(page);
       }
       await page.goto(`${url}?pane=${encodeURIComponent(panes.cli)}&view=chat`);
       await page.locator(".conn-live").waitFor({ state: "attached" });

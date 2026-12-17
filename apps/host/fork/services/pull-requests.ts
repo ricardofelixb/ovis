@@ -7,13 +7,11 @@
  * Which account reads a repository is found, not configured: the one named like the repository's owner is
  * tried first, then the others, and the first that can see the repository is remembered for it.
  */
-import type { PullRequestChecks, PullRequestEntry, PullRequestListing, WorktreeEntry } from "../../../../packages/protocol/protocol.ts";
+import type { PullRequestChecks, PullRequestEntry, WorktreeEntry } from "../../../../packages/protocol/protocol.ts";
 
-const PULL_REQUEST_LIMIT = 50;
 const GH_DEADLINE_MS = 20_000;
 const FETCH_DEADLINE_MS = 60_000;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
-const PR_FIELDS = "number,title,url,headRefName,author,isDraft,isCrossRepository,updatedAt,statusCheckRollup,reviewDecision";
 
 /** A refusal the page shows as it is: `code` says which, `message` says what to do. */
 export class PullRequestError extends Error {
@@ -190,17 +188,6 @@ async function readRepository(repository: string, args: readonly string[], failu
     refusal = said;
   }
   throw new PullRequestError("repository_unreachable", refusal ? `No signed-in GitHub account can see ${repository}` : `The GitHub CLI has no usable token for ${repository}`);
-}
-
-/**
- * The open pull requests of the repository at `repoRoot`, with the checkouts of their branches among
- * `worktrees`, read with the first signed-in account that can see the repository.
- */
-export async function listPullRequests(repoRoot: string, worktrees: readonly WorktreeEntry[]): Promise<PullRequestListing> {
-  const repository = await originRepository(repoRoot);
-  const { account, stdout } = await readRepository(repository,
-    ["pr", "list", "--repo", repository, "--state", "open", "--limit", String(PULL_REQUEST_LIMIT), "--json", PR_FIELDS], "gh could not list the pull requests");
-  return { repository, account, pull_requests: parsePullRequests(stdout, worktrees) };
 }
 
 /** How many of the repository at `repoRoot`'s pull requests were merged at or after `since` (a time GitHub's search reads). */
