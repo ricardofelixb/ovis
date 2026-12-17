@@ -873,7 +873,7 @@ export function App() {
           {wideScreen && <ForkWorkspaceRail onSettings={actions.openSettings} />}
           {drawerHead && <button type="button" className="visually-hidden drawer-close focus-visible:static focus-visible:flex focus-visible:items-center focus-visible:w-auto focus-visible:h-[var(--control-h)] focus-visible:mt-[var(--space-2)] focus-visible:mx-[var(--space-3)] focus-visible:mb-0 focus-visible:px-[var(--space-3)] focus-visible:overflow-visible focus-visible:[clip:auto] focus-visible:bg-elevated focus-visible:border focus-visible:[border-width:var(--hairline)] focus-visible:border-border focus-visible:rounded-md focus-visible:text-text-strong" aria-controls="workspace-drawer" aria-expanded="true" onClick={() => setDrawerOpen(false)}>{t("Close workspace list")}</button>}
           <div className="fork-workspace-list">
-          <ForkPlaceSection wide={wideScreen} drawerOpen={drawerOpen} watching={auth?.role === "watch"} onOpened={(opened) => onRosterOpen("local", opened.pane_id)}>
+          <ForkPlaceSection wide={wideScreen} drawerOpen={drawerOpen} watching={auth?.role === "watch"} onOpenItem={closeDrawer} onOpened={(opened) => onRosterOpen("local", opened.pane_id)}>
           {listError && <div className="error-state m-[var(--space-2)] p-[var(--space-3)] border [border-width:var(--hairline)] border-status-blocked rounded-md bg-danger-tint" role="alert"><p>{listError}</p><button className="btn" onClick={() => void load()}>{t("Retry")}</button></div>}
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
@@ -937,7 +937,7 @@ export function App() {
           </div>
         ) : guideShown ? null :
         <AppPaneSlots
-          computerView={computerView} placePane={<ForkPlacePane wide={wideScreen} watching={auth?.role === "watch"} onOpenList={() => setSidebarCollapsed(false)} onOpened={(opened) => selectTarget("local", opened.pane_id)} />}
+          computerView={computerView} placePane={<ForkPlacePane wide={wideScreen} watching={auth?.role === "watch"} onOpenList={() => { if (wideScreen) setSidebarCollapsed(false); else setDrawerOpen(true); }} onOpened={(opened) => selectTarget("local", opened.pane_id)} />}
           apple={apple} settings={settings} resolvedEntry={resolvedEntry} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
           selectedMachine={selectedMachine} snapshot={snapshot} viewOnly={viewOnly} selectedPaneId={selectedPaneId} terminalPeek={terminalPeek}
           setTerminalPeek={setTerminalPeek} endPeek={endPeek} autoSelected={autoSelected} takesKeyboard={takesKeyboard} wideScreen={wideScreen} viewPicks={viewPicks} split={split}

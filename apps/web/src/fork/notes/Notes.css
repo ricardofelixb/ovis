@@ -49,7 +49,7 @@
   max-width: var(--chat-w);
   min-height: 100%;
   margin-inline: auto;
-  padding: var(--space-3) var(--space-4) var(--space-6);
+  padding: var(--space-3) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
 }
 
 .fork-note-text {

@@ -7,8 +7,23 @@
   min-height: 0;
 }
 
+/* The place's pane over the chat area: beside the wide list, or fullscreen on narrow screens. */
+.pane-split:has(> .fork-github-pane) {
+  isolation: isolate;
+}
+
+.fork-github-pane {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--z-popover) + 1);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
 /* The place supplies its own navigation. Leave a collapsed sidebar's reopen button in reach. */
-.app:has(.fork-workspace-list > .fork-github-slot) > .app-header {
+.app:has(:is(.fork-workspace-list > .fork-github-slot, .fork-github-pane)) > .app-header {
   > .header-tabs,
   > .header-side > :is(.new-workspace-button, .drawer-toggle, .sidebar-toggle[aria-pressed="true"]) { display: none; }
 }
@@ -19,6 +34,20 @@
     --header-h: 0px;
 
     > .app-header { border: 0; }
+    > .app-header > * { display: none; }
+  }
+}
+
+@media (max-width: 768px) {
+  .app:has(.fork-github-pane) { --header-over: 0px; }
+  .fork-github-pane { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+}
+
+@media (max-width: 768px) and (not (display-mode: window-controls-overlay)) {
+  :root:not([data-mac-title-bar], [data-window-controls]) .app:has(.fork-github-pane) {
+    --header-h: 0px;
+
+    > .app-header { border: 0; background: var(--bg); }
     > .app-header > * { display: none; }
   }
 }

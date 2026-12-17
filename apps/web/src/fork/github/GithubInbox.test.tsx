@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { act } from "react";
+import { act, useState } from "react";
 import type { WorktreeListing } from "../../../../../packages/protocol/protocol.ts";
 import { createGithubFilesReader } from "../../../../host/fork/routes/github.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } from "./GithubInbox.tsx";
+import { ForkPlacePane, ForkPlaceSection } from "../navigation/Places.tsx";
 import { ForkPlaceButtons, ForkWorkspaceRail } from "../navigation/Rail.tsx";
 import { setPlace } from "../navigation/place.ts";
+import { closeNote } from "../notes/NotesInbox.tsx";
 
 let page: Page;
 const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -34,6 +36,7 @@ beforeEach(() => {
 afterEach(async () => {
   await page.close();
   closeGithubPull();
+  closeNote();
   for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }
 });
 // A pull request's page reads its detail; these tests are about the list and Checkout, so it stays unread.
@@ -76,17 +79,70 @@ async function openPull(onOpened = (_opened: unknown) => {}, watching = false) {
 }
 async function closeAll() { await unmount(); await act(async () => closeGithubPull()); }
 
-test("restores and records list scroll after returning from a phone PR", async () => {
+test("opens phone PR fullscreen outside the drawer and restores list scroll on Back", async () => {
   const scrollTo = (top: number) => { const host = page.one(".inbox-scroll"); host.scrollTop = top; host.dispatchEvent(new page.window.Event("scroll") as unknown as Event); };
-  await page.render(<SettingsProvider><GithubInbox wide={false} watching={false} onOpened={() => {}} /></SettingsProvider>);
+  function PhoneHost() {
+    const [drawerOpen, setDrawerOpen] = useState(true);
+    return <SettingsProvider>
+      <div className="drawer" data-open={drawerOpen ? "true" : "false"}>
+        <ForkPlaceSection wide={false} drawerOpen={drawerOpen} watching={false} onOpenItem={() => setDrawerOpen(false)} onOpened={() => {}}>
+          <div className="workspaces" />
+        </ForkPlaceSection>
+      </div>
+      <div className="main">
+        <ForkPlacePane wide={false} watching={false} onOpenList={() => setDrawerOpen(true)} onOpened={() => {}} />
+      </div>
+    </SettingsProvider>;
+  }
+  setPlace("github");
+  await page.render(<PhoneHost />);
   scrollTo(250);
   await click("Fix this");
+  expect(page.one(".drawer").getAttribute("data-open")).toBe("false");
+  expect(page.container.querySelector(".drawer .fork-github-pull")).toBeNull();
+  expect(page.container.querySelector(".main .fork-github-pane .fork-github-pull")).not.toBeNull();
   await click("Back");
+  expect(page.one(".drawer").getAttribute("data-open")).toBe("true");
+  expect(page.container.querySelector(".main .fork-github-pane")).toBeNull();
   expect(page.one(".inbox-scroll").scrollTop).toBe(250);
   scrollTo(320);
   await click("Fix this");
+  expect(page.one(".drawer").getAttribute("data-open")).toBe("false");
   await click("Back");
+  expect(page.one(".drawer").getAttribute("data-open")).toBe("true");
   expect(page.one(".inbox-scroll").scrollTop).toBe(320);
+});
+
+test("opens phone note fullscreen outside the drawer and returns to the notes list on Back", async () => {
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ pullRequests: true, notes: true }));
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
+    if (url === "/api/fork/notes") return Response.json({ notes: [{ path: "todo.md", title: "Todo", folder: "", updated_at: "2026-01-01T00:00:00Z", text: "buy milk" }] });
+    if (url.startsWith("/api/fork/notes/file?")) return Response.json({ path: "todo.md", updated_at: "2026-01-01T00:00:00Z", text: "buy milk" });
+    return Response.json(payload);
+  } });
+  function PhoneHost() {
+    const [drawerOpen, setDrawerOpen] = useState(true);
+    return <SettingsProvider>
+      <div className="drawer" data-open={drawerOpen ? "true" : "false"}>
+        <ForkPlaceSection wide={false} drawerOpen={drawerOpen} watching={false} onOpenItem={() => setDrawerOpen(false)} onOpened={() => {}}>
+          <div className="workspaces" />
+        </ForkPlaceSection>
+      </div>
+      <div className="main">
+        <ForkPlacePane wide={false} watching={false} onOpenList={() => setDrawerOpen(true)} onOpened={() => {}} />
+      </div>
+    </SettingsProvider>;
+  }
+  setPlace("notes");
+  await page.render(<PhoneHost />);
+  await click("Todo");
+  expect(page.one(".drawer").getAttribute("data-open")).toBe("false");
+  expect(page.container.querySelector(".drawer .fork-note")).toBeNull();
+  expect(page.container.querySelector(".main .fork-notes-pane .fork-note")).not.toBeNull();
+  await click("Back");
+  expect(page.one(".drawer").getAttribute("data-open")).toBe("true");
+  expect(page.container.querySelector(".main .fork-notes-pane")).toBeNull();
+  expect(page.container.querySelector(".drawer .fork-notes")).not.toBeNull();
 });
 
 test("reloads open file patches when a cached PR receives a new head", async () => {

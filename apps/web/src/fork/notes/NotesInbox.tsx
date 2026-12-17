@@ -5,10 +5,11 @@ import { noteTitle, type Note, type NoteFile } from "../../../../../packages/pro
 import { ConfirmDialog } from "../../components/ConfirmDialog.tsx";
 import { ApiError } from "@ovis/sdk/host";
 import { useT } from "../../lib/i18n.ts";
+import { useSettings } from "../../lib/settings.ts";
 import { ago } from "../github/github.ts";
 import { useKeptScroll } from "../github/github.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
-import { closePlace, onPlaceLeft } from "../navigation/place.ts";
+import { closePlace, onPlaceLeft, usePlace } from "../navigation/place.ts";
 import { deleteNote, listNotes, newNote, readNote, renameNote, saveNote, searchedNotes } from "./notes.ts";
 import "./Notes.css";
 
@@ -38,8 +39,9 @@ function kept(file: NoteFile, was = file.path): void {
   emit();
 }
 
-function openNote(path: string): void { open = path; emit(); }
-function closeNote(): void { open = null; emit(); }
+export function openNote(path: string): void { open = path; emit(); }
+export function closeNote(): void { open = null; emit(); }
+export const useHasOpenNote = (): boolean => useOpen() !== null;
 onPlaceLeft((from) => { if (from === "notes" && open !== null) { open = null; emit(); } });
 
 interface ViewProps { wide: boolean; watching: boolean }
@@ -51,11 +53,10 @@ const inAgents = (note: Note): boolean => note.folder === AGENTS_FOLDER || note.
 const loadAgentsOpen = (): boolean => { try { return window.localStorage.getItem(AGENTS_OPEN_KEY) === "1"; } catch { return false; } };
 
 /** The Notes list, newest first, with search and New. */
-export function NotesInbox({ wide, watching, back }: ViewProps & { back?: ReactNode }) {
+export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { back?: ReactNode; onOpenItem?: ((this: void) => void) | undefined }) {
   const t = useT();
   const list = useNotes();
   const current = useOpen();
-  usePhoneSheetBack(closeNote, !wide && current !== null);
   const [error, setError] = useState(false);
   const [query, setQueryState] = useState(searched);
   const setQuery = (next: string): void => { searched = next; setQueryState(next); };
@@ -67,7 +68,7 @@ export function NotesInbox({ wide, watching, back }: ViewProps & { back?: ReactN
   });
   const search = useRef<HTMLInputElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
-  const scroll = useKeptScroll<HTMLDivElement>("notes", list !== null && (wide || current === null));
+  const scroll = useKeptScroll<HTMLDivElement>("notes", list !== null);
   useEffect(() => {
     // coming back shows the last list at once and reads it again behind it: an agent may have written one
     let cancelled = false;
@@ -79,10 +80,9 @@ export function NotesInbox({ wide, watching, back }: ViewProps & { back?: ReactN
       const file = await newNote();
       kept(file);
       openNote(file.path);
+      onOpenItem?.();
     } catch { setError(true); }
   };
-
-  if (!wide && current !== null) return <NotePage key={current} path={current} wide={false} watching={watching} />;
 
   const searchLabel = t("Search notes");
   const searchOpen = !wide || searchAsked || query !== "";
@@ -106,7 +106,7 @@ export function NotesInbox({ wide, watching, back }: ViewProps & { back?: ReactN
   // a search shows what it found, folded or not
   const agentsShown = agentsOpen || query.trim() !== "";
   const row = (note: Note, folder: string) => <li key={note.path} className={`fork-github-row${current === note.path ? " is-current" : ""}`}>
-    <button type="button" className="fork-github-summary" aria-current={current === note.path ? "true" : undefined} title={note.path} onClick={() => openNote(note.path)}>
+    <button type="button" className="fork-github-summary" aria-current={current === note.path ? "true" : undefined} title={note.path} onClick={() => { openNote(note.path); onOpenItem?.(); }}>
       <span className="fork-github-row-title" dir="auto">{note.title}</span>
       <span className="fork-github-row-sub">{folder !== "" && <>{folder} · </>}{ago(note.updated_at)}</span>
     </button>
@@ -143,20 +143,30 @@ export function NotesInbox({ wide, watching, back }: ViewProps & { back?: ReactN
   </section>;
 }
 
-/** The wide pane while Notes is the place: the open note, or a word on how to open one. */
-export function NotesPane({ watching }: { watching: boolean }) {
+/** The note pane: fullscreen on narrow screens when a note is open, or beside the wide list. */
+export function NotesPane({ wide, watching, onOpenList }: { wide: boolean; watching: boolean; onOpenList?: ((this: void) => void) | undefined }) {
+  const { settings } = useSettings();
+  const place = usePlace();
   const t = useT();
   const current = useOpen();
+  const shown = settings.notes && place === "notes";
+  const detailOnPhone = !wide && shown && current !== null;
+  const closeOnPhone = useCallback(() => {
+    closeNote();
+    onOpenList?.();
+  }, [onOpenList]);
+  usePhoneSheetBack(closeOnPhone, detailOnPhone);
+  if (!shown || (!wide && current === null)) return null;
   return <div className="fork-github-pane fork-notes-pane">
     {current === null ? <p className="inbox-unchosen" role="status">{t("Choose a note, or make a new one with +.")}</p>
-      : <NotePage key={current} path={current} wide watching={watching} />}
+      : <NotePage key={current} path={current} wide={wide} watching={watching} onClose={wide ? undefined : closeOnPhone} />}
   </div>;
 }
 
 /** Saved this long after the last key, and at once when the note is left or the page hidden. */
 const SAVE_AFTER_MS = 800;
 
-function NotePage({ path, wide, watching }: { path: string; wide: boolean; watching: boolean }) {
+function NotePage({ path, wide, watching, onClose }: { path: string; wide: boolean; watching: boolean; onClose?: ((this: void) => void) | undefined }) {
   const t = useT();
   const [file, setFile] = useState<NoteFile | null>(() => files.get(path) ?? null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -219,7 +229,7 @@ function NotePage({ path, wide, watching }: { path: string; wide: boolean; watch
 
   return <article className="fork-note" aria-label={title}>
     <header className="fork-note-top">
-      {!wide && <button type="button" className="icon-button inbox-round" aria-label={t("Back|fork inbox")} title={t("Back|fork inbox")} onClick={() => { void flush(); closeNote(); }}><ArrowLeft aria-hidden="true" /></button>}
+      {!wide && <button type="button" className="icon-button inbox-round" aria-label={t("Back|fork inbox")} title={t("Back|fork inbox")} onClick={() => { void flush(); (onClose ?? closeNote)(); }}><ArrowLeft aria-hidden="true" /></button>}
       <input ref={titleField} className="fork-note-title" value={title} aria-label={t("Note name")} readOnly={watching} dir="auto"
         onChange={(event) => setTitle(event.target.value)} onBlur={() => void rename()}
         onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { setTitle(noteTitle(where.current)); event.currentTarget.blur(); } }} />
@@ -241,7 +251,7 @@ function NotePage({ path, wide, watching }: { path: string; wide: boolean; watch
         files.delete(was);
         if (notes !== null) notes = notes.filter((note) => note.path !== was);
         setDeleting(false);
-        if (!wide) closeNote(); else { open = null; emit(); }
+        if (!wide) (onClose ?? closeNote)(); else { open = null; emit(); }
       }} />}
   </article>;
 }

@@ -1,14 +1,3 @@
-/* The GitHub section's pane: over the wide chat area, a page or the placeholder. */
-.fork-github-pane {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--bg);
-}
-
 .fork-github-pull {
   display: flex;
   flex: 1;
