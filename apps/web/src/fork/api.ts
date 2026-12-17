@@ -1,4 +1,4 @@
-import type { ConversationResponse, PullRequestListing } from "../../../../packages/protocol/protocol.ts";
+import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";
 import type { PiVoiceStatus } from "../../../../packages/protocol/pi-voice.ts";
 import { machinePath } from "../../../../packages/protocol/machines.ts";
 import { host } from "../lib/host.ts";
@@ -20,11 +20,6 @@ export async function readForkConversation(url: string, historyId: string | unde
   observeWaitingClock(waitingKey(machineId, paneId), response.headers.get("x-server-time") ?? answer.server_time, received, receivedWall);
   if (delta === undefined || known === undefined) return { response, body: answer, whole: true };
   return { response, body: { ...answer, turns: [...known.body.turns.slice(delta.drop, delta.drop + delta.keep), ...answer.turns] }, whole: false };
-}
-
-/** The repo's open pull requests, read with its gh account and never cached. */
-export function listPullRequests(workspaceId: string, machineId = "local"): Promise<PullRequestListing> {
-  return getJson<PullRequestListing>(`${machinePath(machineId, "worktree/pull-requests")}?workspace_id=${encodeURIComponent(workspaceId)}`, { cache: "no-store" });
 }
 
 /** Fetch the branch from origin and return the ref a worktree starts from. */

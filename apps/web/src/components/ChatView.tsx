@@ -37,6 +37,7 @@ import { knownStatus, paneStatus } from "../lib/status.ts";
 import { settleWaitingSends, waitingKey } from "../lib/sentWaiting.ts";
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
 import { ConversationRefresh } from "../lib/conversationRefresh.ts";
+import { failedReadWaits, ReadPendingRun } from "../lib/readPending.ts";
 import { usePageVisible } from "../lib/visibility.ts";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 import { FileNameLookupContext, useFileNameLookup } from "../lib/fileNameLookup.ts";
@@ -84,9 +85,6 @@ import { READER_ALLOWANCE_PX, useScrollFollow } from "./useScrollFollow.ts";
 import { useChatRestore } from "./useChatRestore.ts";
 import { useReplyAnnouncement } from "./useReplyAnnouncement.ts";
 import { useSendTimings } from "./useSendTimings.ts";
-
-/** Slow reads in a row the chat waits through quietly before it alarms: about 50 s at the local 15 s deadline. */
-const SLOW_READS_BEFORE_ALARM = 3;
 
 function ChatActivityLine({ className, reserved, label, elapsed = false, startedAt = null }: { className: string; reserved: boolean; label: string; elapsed?: boolean; startedAt?: string | null }) {
   const visibleRef = useVisibleAnimation(!reserved);
@@ -198,6 +196,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   }, [canAnnounce]);
   const lastAnswer = useRef<ConversationResponse | null>(null);
   const [conversationRefresh] = useState(() => new ConversationRefresh());
+  const [readPending] = useState(() => new ReadPendingRun());
   const onMetadataRef = useRef(onMetadata);
   onMetadataRef.current = onMetadata;
   const [state, setState] = useState<ChatState>(EMPTY_STATE);
@@ -235,6 +234,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const [error, setError] = useState<UserFailure | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [failures, setFailures] = useState(0);
+  const [readPendingWaits, setReadPendingWaits] = useState(true);
   const [stale, setStale] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
   const [away, setAway] = useState(false);
@@ -434,8 +434,8 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     onConversationWatch, onTerminalOutput, outcomesNow, pagePrompts, pagingAway, paneId, pollKey, presentationKey,
     presentationRef, refreshKey, renderedState, restoring, screenRead, seenConnected, seenInvalidation, seenSession,
     seenStatus, setAway, setError, setErrorStatus, setFailures, setHistoryId, setHistoryMove, setLiveStream, setLoaded,
-    setNewMessages, setOlder, setOlderState, setPollKey, setPrompt, setPromptPollKey, setReadPresentation,
-    setReplyRead, setStale, setState, showAnswer, showAnswerDetails, slotsHistory, stale, state, stickToBottom,
+    setNewMessages, setOlder, setOlderState, setPollKey, setPrompt, setPromptPollKey, setReadPendingWaits, setReadPresentation,
+    readPending, setReplyRead, setStale, setState, showAnswer, showAnswerDetails, slotsHistory, stale, state, stickToBottom,
     validatedPresentation, visible, wasConnected, workStatus, workStatusRef
   });
 
@@ -506,7 +506,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   const showActivity = connected && loaded && !ended && !blocked && prompt === null && !(greeted && blank);
   const showBackgroundWait = showActivity && settledBackgroundWait && backgroundWaitLine;
   const fallbackWaitVisible = state.source !== "conversation" && showBackgroundWait;
-  useScrollFollow({
+  const followNewRows = useScrollFollow({
     ChatTimeline, active, agentStatus, connected, ended, fallbackWaitVisible, followed, lastScrollTop, liveStreamActive,
     manualLayout, markScrollInput, measureEndRef, navigated, onScrollRef, pagingAway, pointerDragAt, prompt, restoring,
     scrollEndUnheard, scrollEventHeight, scrollGesture, scrollUpInputAt, scrollbarInputAt, scrollbarPress, scroller, selecting, state,
@@ -871,7 +871,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   </>, [state.source, abandoned, olderCursor, olderState, stale, loadOlder, older.length, t]);
   // the chat's one wait is a live region in the footer from the view's first render, clipped while
   // empty (never display: none); its words land a frame after it (lib/useAnnouncedText.ts).
-  const waiting = error !== null && error.kind === "slow" && failures < SLOW_READS_BEFORE_ALARM;
+  const waiting = error !== null && failedReadWaits(error.kind, failures, readPendingWaits);
   const lastWaitingCount = useRef(sentWaiting.length);
   const footerHead = !showActivity || activity === "idle" || (activity !== "thinking" && workBlockLive)
     ? "none" : workBlockLive ? "thinking" : answerOnlyLive ? "line" : "pending";
@@ -899,7 +899,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
     waitKey
   });
   const waitWords = useAnnouncedText(!loaded && error === null ? t("Loading conversation…") : waiting ? t("Waiting for the PC…") : null);
-  const retryRead = useCallback(() => { setFailures(0); conversationRefresh.refresh(); }, [conversationRefresh]);
+  const retryRead = useCallback(() => {
+    readPending.end(); setReadPendingWaits(true); setFailures(0); conversationRefresh.refresh();
+  }, [readPending, conversationRefresh]);
   const footer = useMemo(() => <>
       <p className={waitWords === null ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
       {waitingShown && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}
@@ -923,7 +925,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           : <PendingWorkHead className={activityClass} reserved={activityReserved} title={activity === "thinking" ? t("Thinking…") : t("Working…")} />)}
       {showBackgroundWait && <ChatActivityLine className={activityClass} reserved={activityReserved} label={t("Waiting for background tasks…")} />}
       {loaded && empty && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentAvatar agent={agent ?? "agent"} size={32} paneId={paneId} status={knownStatus(agentStatus)} /><p>{t("No conversation yet — say something below")}</p></div>}
-      {agentSessionLastSeen && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
+      {(agentSessionLastSeen || (state.openCodeSession !== undefined && state.openCodeSession !== agentSession)) && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
         {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
         {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
       </p>}
@@ -931,7 +933,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   </>, [waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
     activityReserved, answerOnlyLive, lastShownTurn?.ts, showBackgroundWait, empty, prompt, greeted, blank, paneId, agentStatus,
-    ended, agentSessionLastSeen, t]);
+    ended, agentSessionLastSeen, agentSession, state.openCodeSession, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}
     positions={rowPositions}
@@ -975,7 +977,9 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       : transcript
       : <div className="chat-view" ref={scroller} onScroll={() => onScroll()} role="log" aria-live="off" aria-label={logLabel}>
       <div className="chat-transcript" data-conversation-source={state.conversationSource}>
-        <ChatFallback paneId={paneId} agent={agent} visible={visible} messages={state.messages} scrollback={state.scrollback} outcomes={outcomes} restored={restored} actions={outcomeActions} skills={skillMatcher}
+        <ChatFallback key={agent === "codex" ? JSON.stringify([machineId, paneId, agentSession]) : undefined}
+          paneId={paneId} agent={agent} visible={visible && (agent !== "codex" || connected && !ended && !covered)} onMessages={followNewRows}
+          messages={state.messages} scrollback={state.scrollback} outcomes={outcomes} restored={restored} actions={outcomeActions} skills={skillMatcher}
           unavailable={state.hint !== undefined ? undefined : state.unavailable} onOpenTerminal={openTerminal} onViewCodex={viewCodex} />
         {footer}
       </div>

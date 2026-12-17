@@ -22,6 +22,7 @@
 
 import { sameSocket } from "../../packages/hc/test-session.ts";
 import { parseBirth, readProcessBirth, recordedBirthMatch } from "../host/platform/process-owner.ts";
+import { stateFolderRefusal } from "../host/platform/state-folder.ts";
 import { defaultStateDir } from "../host/platform/update-state.ts";
 import { fleetPreview } from "../host/platform/preview.ts";
 import { COMPILED, entryCommand, ROOT as SERVER_ROOT } from "../host/platform/entries.ts";
@@ -37,11 +38,11 @@ import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 // No application package (node_modules) is loaded with this file: `stop` and `status` must work in a checkout whose
 // install was cut off, so a server that runs from it can be stopped.
-import { canServe, FALLBACK_PORTS, freePort, savedPort, settledPort } from "./plugin-port.ts";
+import { canServe, commandServer, FALLBACK_PORTS, freePort, savedPort, settledPort } from "./plugin-port.ts";
 import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
 import { dispatchBareCommand, isBareTui, runTui } from "./plugin-tui.ts";
 import { parseCommand, shortAccount, unknownCommand, type CliContext } from "./plugin-cli.ts";
-import { defaultHookSocket, desktopCommandRecord, ENV_FILES, fileSettings, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile, renameLegacySettings } from "./plugin-settings.ts";
+import { defaultHookSocket, desktopCommandRecord, ENV_FILES, fileSettings, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile, readPluginSettings, renameLegacySettings } from "./plugin-settings.ts";
 import { adoptLegacyEnv, logRenamed } from "../host/platform/legacy-env.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../host/routes/static.ts";
 import { herdrStateDir } from "./plugin-state.ts";
@@ -66,8 +67,14 @@ if (early.kind === "help" && (words[0] === "tui" || words[1] === "tui" || words[
   process.exit(0);
 }
 if (early.kind === "run" && early.command === "tui") process.exit(await runTui(early.args));
-if (early.kind === "run" && early.command === "sdk") process.exit(await (await import("./sdk-cmd.ts")).runSdkCommand(early.args));
-if (early.kind === "run" && early.command === "mcp") process.exit(await (await import("./mcp-server.ts")).runMcpCommand(early.args));
+if (early.kind === "run" && (early.command === "sdk" || early.command === "mcp")) {
+  // the Ovis this command belongs to, as `ovis status` finds it (in a desktop app's terminal, that app), unless OVIS_URL or --url names another
+  // the settings read over the environment as started, as `ovis status` reads them: a file's old name gives way only to a new name set before this run adopted the shell's old ones
+  const ownHost = () => commandServer(process.env, () => readPluginSettings(startedWith, homedir()), homedir());
+  process.exit(early.command === "sdk"
+    ? await (await import("./sdk-cmd.ts")).runSdkCommand(early.args, { ownHost })
+    : await (await import("./mcp-server.ts")).runMcpCommand(early.args, { ownHost }));
+}
 if (import.meta.main) await dispatchBareCommand(words);
 
 let desktopPort: number | null = null;
@@ -490,9 +497,10 @@ async function startInTurn(): Promise<number> {
   const running = provedServer();
   if (running !== null) return failStart(`Ovis (pid ${running}) is still running but does not answer ${origin}/api/health. Stop it before starting it again.`);
   if (!portSet) {
+    const refused = stateFolderRefusal(APP_STATE_DIR, env);
+    if (refused !== null) return failStart(refused);
     if (port === DEFAULT_PORT) rmSync(PORT_FILE, { force: true });
     else {
-      mkdirSync(APP_STATE_DIR, { recursive: true, mode: 0o700 });
       writeFileSync(`${PORT_FILE}.tmp`, `${port}\n`, { mode: 0o600 });
       renameSync(`${PORT_FILE}.tmp`, PORT_FILE);
     }

@@ -1,6 +1,6 @@
 import { tally, usageCounters } from "../lib/usageCounters.ts";
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent } from "react";
-import { Bot, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, GitPullRequest, History, Pencil, Pin, PinOff, Plus, Terminal, Trash2, X } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, GitBranch, History, Pencil, Pin, PinOff, Plus, Terminal, Trash2, X } from "lucide-react";
 
 import "./Sidebar.css";
 
@@ -17,7 +17,6 @@ import { WorkspaceFavicon } from "./WorkspaceFavicon.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { agentTabMenuItems, agentTabMoveItems } from "./agentTabMenu.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
-import { PullRequestsDialog } from "./PullRequestsDialog.tsx";
 import { WorktreeDialog, type WorktreeDialogMode } from "./WorktreeDialog.tsx";
 import { focusWorkspaceListToggle } from "../lib/focus.ts";
 import { folderName, isHomeTitle, unsaidLine } from "../lib/paneName.ts";
@@ -56,6 +55,8 @@ import { invalidateWorktreeListing, prefetchAgentKinds, prefetchWorktreeListing 
 import { EMPTY_AGENTS, EMPTY_PANES, EMPTY_TABS, indexAgentsByWorkspace, indexPaneCountByTab, indexPanesByWorkspace, indexTabsByWorkspace } from "../lib/sidebarIndex.ts";
 import { cancelHoverPrefetch, immediatePanePrefetch, scheduleHoverPrefetch, warmPaneSwitch } from "../lib/hoverPrefetch.ts";
 import { cn } from "./ui/cn.ts";
+import { indexPrsByWorkspace, useMachinePullRequests, useSidebarPullRequestsContext } from "../lib/useSidebarPullRequests.ts";
+import { WorkspacePrBadge } from "./WorkspacePrBadge.tsx";
 
 const FILTER_NOTE_CLASS = "sidebar-filter-note flex-none py-0 px-[var(--space-1)] [border:var(--hairline)_solid_var(--border-strong)] rounded-sm text-text-dim text-md font-[var(--fw-medium)] leading-[calc(var(--fs-md)+var(--space-1))] whitespace-nowrap";
 const PANE_META_CLASS = "sidebar-pane-meta absolute inset-y-0 right-0 inline-flex items-center justify-center flex-none w-[var(--space-6)] [&>.sidebar-status]:basis-full [&>.sidebar-status]:w-full";
@@ -135,6 +136,13 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   const { repositoryWorkspaces, notCheckout } = useRepositoryWorkspaces({ machineId, snapshot, online, watching, offered: worktreesOffered, listWorktrees, readWorktreeInventory });
   const { branches, rememberOpened } = useWorktreeBranches(snapshot, online, true, repositoryWorkspaces, watching, notCheckout);
   const { filter, reportBranches } = useSidebarFilter();
+  const prContext = useSidebarPullRequestsContext();
+  const workspacePrSignature = useMemo(
+    () => (snapshot?.workspaces ?? []).map((workspace) => `${workspace.workspace_id}:${workspace.worktree?.checkout_path ?? ""}`).join("|"),
+    [snapshot],
+  );
+  const machinePrData = useMachinePullRequests(machineId, online && prContext !== null, workspacePrSignature);
+  const prByWorkspace = useMemo(() => indexPrsByWorkspace(machinePrData), [machinePrData]);
   const filtered = machineFilter(filter, machineId);
   useEffect(() => {
     reportBranches(machineId, new Map([...branches].flatMap(([id, known]) => known.branch ? [[id, known.branch] as const] : [])));
@@ -169,9 +177,9 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   };
   if (confirm?.closes && !stillAgreed(confirm.closes)) setConfirm(null);
   const [worktreeDialog, setWorktreeDialog] = useState<{ mode: WorktreeDialogMode; workspace: WorkspaceInfo } | null>(null);
-  const [pullRequestsFor, setPullRequestsFor] = useState<WorkspaceInfo | null>(null);
+
   // worktrees are not offered to a watching device: one open when this device turns into one closes
-  useEffect(() => { if (watching) { setWorktreeDialog(null); setPullRequestsFor(null); } }, [watching]);
+  useEffect(() => { if (watching) setWorktreeDialog(null); }, [watching]);
   const [editingWorkspaceId, setEditingWorkspaceId] = useState<string | null>(null);
   const [workspaceLabel, setWorkspaceLabel] = useState("");
   const reorder = useReorderCoordinator();
@@ -474,7 +482,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     focusWorkspaceListToggle();
   };
 
-  // a checkout the worktree or pull requests dialog opened becomes the selected pane, its group unfolded
+  // a checkout the worktree dialog opened becomes the selected pane, its group unfolded
   const showOpenedWorktree = (opened: WorktreeOpened, from: WorkspaceInfo): void => {
     const repoKey = from.worktree?.repo_key;
     rememberOpened(opened, repoKey);
@@ -482,7 +490,6 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     // opened under a filter, the group opens for the filter's time only: the saved fold stays as it was
     if (repoKey) toggleWorktrees(repoKey, true);
     setWorktreeDialog(null);
-    setPullRequestsFor(null);
     if (opened.agent_started === true) actions.agentStarted(machineId, opened.pane_id);
     actions.selectPane(opened.pane_id);
   };
@@ -503,10 +510,6 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const worktreeItems: RowMenuItem[] = (workspace.worktree || repositoryWorkspaces.has(workspace.workspace_id)) && !linked && !watching && worktreesOffered ? [
       { id: "new-worktree", label: t("New worktree"), icon: GitBranch, run: () => setWorktreeDialog({ mode: "create", workspace }) },
       { id: "open-worktree", label: t("Open worktree…"), icon: FolderOpen, run: () => setWorktreeDialog({ mode: "open", workspace }) },
-    ] : [];
-    // a pull request's checkout is made from any checkout of the repository: a linked worktree lists them too
-    const pullRequestItems: RowMenuItem[] = settings.pullRequests && (workspace.worktree || repositoryWorkspaces.has(workspace.workspace_id)) && !watching && worktreesOffered ? [
-      { id: "pull-requests", label: t("Pull requests…"), icon: GitPullRequest, run: () => setPullRequestsFor(workspace) },
     ] : [];
     const closes = [workspace.workspace_id, ...sameRepo.map((candidate) => candidate.workspace_id)];
     const scope = (group: boolean): CloseScope | undefined => closeScope(snapshot, workspace.workspace_id, group) ?? undefined;
@@ -562,7 +565,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
       ...(!renameOffered || !renamesWorkspace(workspace.workspace_id) ? [] : [{ id: "rename-workspace", label: t("Rename workspace"), icon: Pencil, run: () => beginWorkspaceRename(workspace) }]),
       ...(historyOffered && !watching ? [{ id: "session-history", label: t("Earlier sessions…"), icon: History, run: () => actions.openSessionHistory({ machineId, workspaceId: workspace.workspace_id, agent: (panes.length > 0 ? currentPane(workspace, panes) : null)?.agent ?? null }) }] : []),
       ...(holdsLock(closes) ? [] : [{ ...closeItem, label: t(sameRepo.length > 0 ? "Close group" : "Close workspace"), divider: false }]),
-      ...worktreeItems, ...pullRequestItems, ...deleteItems,
+      ...worktreeItems, ...deleteItems,
       ...(repoFold ? [{ id: "fold", label: t(folded ? "Expand" : "Collapse"), icon: folded ? ChevronRight : ChevronDown, run: () => toggleWorktrees(repoKey, folded) }] : []),
       ...(!repoFold && ownWorkers.length > 0 ? [{ id: "fold", label: t(agentsAway ? "Expand" : "Collapse"), icon: agentsAway ? ChevronRight : ChevronDown, run: () => toggleAgents(workspace.workspace_id, agentsAway) }] : []),
     ];
@@ -851,6 +854,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const tabDrop = online && !watching && tabDropWorkspaceId === workspace.workspace_id;
     const draggingRow = dragWorkspaceId === workspace.workspace_id;
     const liftedRow = touchDrag?.source === workspace.workspace_id;
+    const workspacePrs = prByWorkspace.get(workspace.workspace_id) ?? [];
     return <li
       className={cn(
         "workspace workspace-group pane-item relative flex flex-col rounded-md transition-opacity duration-[var(--dur-fast)] ease-out motion-reduce:transition-none",
@@ -984,6 +988,22 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           </span>
         </div>;
         }}</RosterPanes>
+        {workspacePrs.length > 0 && !editingWorkspace && prContext && (
+          <WorkspacePrBadge
+            prs={workspacePrs}
+            twoLine={twoLine}
+            menuOpen={menuOpen}
+            onOpenPanel={(prNumber) => prContext.onOpenWorkspacePr({
+              machineId,
+              paneId: initialPane.pane_id,
+              workspaceTitle: rowTitle,
+              branch: workspacePrs[0]?.head_ref,
+              checkoutPath: workspace.worktree?.checkout_path ?? initialPane.cwd ?? "",
+              prs: workspacePrs,
+              initialPrNumber: prNumber,
+            })}
+          />
+        )}
         <div className={cn(
           "workspace-actions items-center flex-none",
           editingWorkspace ? "hidden" : "flex",
@@ -1081,7 +1101,6 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
         header={<span className="row-menu-target"><span className="row-menu-target-name" title={agentMenu.title}>{agentMenu.title}</span>{agentMenu.place && <span className="row-menu-target-place" title={agentMenu.place}>{agentMenu.place}</span>}</span>} />}
       {confirm && <ConfirmDialog title={confirm.title} body={confirm.body} confirmLabel={confirm.action ?? t("Close")} onConfirm={confirm.run} escalation={confirm.escalation} onClose={() => setConfirm(null)} />}
       {worktreeDialog && <WorktreeDialog mode={worktreeDialog.mode} workspace={worktreeDialog.workspace} onClose={() => setWorktreeDialog(null)} onOpenPane={(paneId) => { setWorktreeDialog(null); actions.selectPane(paneId); }} onOpened={(opened) => showOpenedWorktree(opened, worktreeDialog.workspace)} />}
-      {pullRequestsFor && <PullRequestsDialog workspace={pullRequestsFor} onClose={() => setPullRequestsFor(null)} onOpened={(opened) => showOpenedWorktree(opened, pullRequestsFor)} />}
     </div>
   );
 });

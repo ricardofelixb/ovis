@@ -116,6 +116,7 @@ export interface PaneTerminalProps {
   agentSession?: string | null;
   codexTarget?: string | null;
   claudeTarget?: string | null;
+  openCodeTarget?: string | null;
   /** the session is only the one last seen on the pane's screen (packages/protocol/opencode-session.ts) */
   agentSessionLastSeen?: boolean;
   backgroundTasks?: number;
@@ -192,6 +193,7 @@ export function PaneTerminal({
   agentSession = null,
   codexTarget = null,
   claudeTarget = null,
+  openCodeTarget = null,
   agentSessionLastSeen = false,
   backgroundTasks = 0,
   plan = null,
@@ -319,7 +321,9 @@ export function PaneTerminal({
   const outputTarget = JSON.stringify([paneId, terminalId]);
   const outputTargetRef = useRef(outputTarget); outputTargetRef.current = outputTarget;
   const [parsedTarget, setParsedTarget] = useState<string>();
-  const [ended, setEnded] = useState(false);
+  const [ended, setEndedState] = useState(false);
+  const endedRef = useRef(false);
+  const setEnded = useCallback((next: boolean) => { endedRef.current = next; setEndedState(next); }, []);
   const [inputError, setInputError] = useState<string | null>(null);
   const [inputReady, setInputReady] = useState(false);
   const [outputError, setOutputError] = useState<string | null>(null);
@@ -398,7 +402,6 @@ export function PaneTerminal({
   const keyboardHoldsRef = useRef<(force: boolean) => boolean>(() => false);
   const fittedRef = useRef<() => void>(() => {});
   const pendingSubmissionsRef = useRef(new Set<{ pane: string; socket: HerdrSocket; epoch: number }>());
-  const endedRef = useRef(false);
   const modifyOtherKeysRef = useRef(0);
   const [observing, setObserving] = useState(role === "observe");
   const viewOnly = observing || role === "observe" || deviceWatching || isDemoWatch();
@@ -618,7 +621,6 @@ export function PaneTerminal({
   }, []);
 
   paneRef.current = paneId;
-  endedRef.current = ended;
   onConnectionChangeRef.current = onConnectionChange;
   onServerMessageRef.current = (message) => {
     onServerMessage?.(message);
@@ -818,7 +820,7 @@ export function PaneTerminal({
   const noteSent = useCallback((pane: string, text: string) => {
     if (autoTabNamesRef.current) learnFromSend(machineIdRef.current, pane, agentRef.current, text);
   }, []);
-  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, codexTarget, claudeTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
+  const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, codexTarget, claudeTarget, openCodeTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
 
   // Capture the owner's pane for the entire upload batch, even across a pane switch.
   const uploadImage = useCallback(async (file: Blob) => {

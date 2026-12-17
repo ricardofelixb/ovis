@@ -52,14 +52,32 @@ agree, or a working pane must show a question saved in a unique running turn.
 This also works for a late connection or a launch that never reports. An explicit
 clear invalidates the previous report. It cannot select a different thread.
 
+On Linux and macOS, Ovis [adds the thread ID](sdk-sessions.md#identify-a-local-codex-conversation)
+once to the built-in Codex status line on a local launch or resume. Passing the item
+with `-c` would change Codex's choice of daemon. Chat can match a complete `thread-id`
+or a recent Ovis marker in the live footer.
+The marker is a short hash of a thread ID and a three-second time window. The reader
+checks the current and previous windows against loaded threads in the foreground
+process's store. This requires no mapping file.
+
+With a status ID or marker, Chat checks names and folders in batches of 32 across
+all loaded threads. A conflicting name in any batch rules out the match. When
+Chat has only the visible text to compare, it still stops above 32 loaded threads
+because an omitted conversation could show the same exchange. A display match
+never sets the selection token used for actions.
+
 During `/side` the recovery report can still name the parent. Chat checks which
 editor has focus, matches the columns independently and verifies the side thread's
 link to its parent. The side page starts after the inherited history.
 
-If evidence is missing or ambiguous, a user who can control the pane can request
-a loaded thread by its exact ID. This opens a separate read-only view. Both reads
-check the process, store and file again before returning messages. Neither read
-changes the target of a message, approval or command.
+When the host cannot identify a Codex conversation, Chat reads the pane's recent
+terminal output. It displays recognizable questions and replies as plain text while
+the host keeps looking for the saved conversation. These messages carry no thread
+ID and cannot select a target for a send, approval or command.
+
+A user who can control the pane can also request a loaded thread by its exact ID.
+This opens a separate read-only view. The host checks the process, store and file
+again before returning saved messages.
 
 Existing [agent adapters](../apps/host/agents/agent-driver.ts) can add hooks to a
 supported launch. Claude Code uses a temporary settings file, Copilot loads a plugin,
