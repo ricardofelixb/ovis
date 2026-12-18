@@ -92,7 +92,7 @@ You need herdr 0.9.0+, running, and Bun 1.4+, and for attached terminals the Rus
 
 </details>
 
-**2. Open it** at **http://127.0.0.1:7317**. The installed app belongs to that exact address: `localhost:7317` is another address to the browser. Every workspace of your herdr session is a row in the sidebar, as in herdr's own; its tabs are a strip over the pane area, and the active tab shows all its split panes together. Start an agent with **New workspace**, or add a tab with **New tab** (the strip's `+`, a tab's right-click menu, or the command palette). Right-click a tab, a pane or an agent's row for its actions (rename, move, split, zoom, swap, **Bring pane here…**, close); on a phone, the selected tab's **⋯** has them. Drag a tab to reorder it, and drag the line between two panes to resize them. Each pane keeps its own Chat/Terminal view and unsent draft. Turn on Settings → Appearance → **List switch atop the sidebar** for a switch between **All**, **Workspaces** and **Agents**.
+**2. Open it** at **http://127.0.0.1:7317**. The installed app belongs to that exact address: `localhost:7317` is another address to the browser. Every workspace of your herdr session is a row in the sidebar, as in herdr's own; its tabs are a strip over the pane area, and the active tab shows all its split panes together. Start an agent with **New workspace**, or add a tab with **New tab** (the strip's `+`, a tab's right-click menu, or the command palette). Right-click a tab, a pane or an agent's row for its actions (rename, move, split, zoom, swap, **Bring pane here…**, close); on a phone, the selected tab's **⋯** has them. Drag a tab to reorder it, and drag the line between two panes to resize them. A tab's menu also has **Pin tab**, which keeps the tab first in the strip as its icon and status alone on every device of this server, and **Close other tabs** and **Close tabs to the right**, which ask first, close only the tabs that were there when the menu opened, and leave pinned tabs and tabs holding a locked agent open. Closing a pinned tab asks first too. Each pane keeps its own Chat/Terminal view and unsent draft. Turn on Settings → Appearance → **List switch atop the sidebar** for a switch between **All**, **Workspaces** and **Agents**.
 
 To see two panes side by side, drag a workspace row, an **Agents** row, a tab or a pane's title onto the left or right half of the pane area. Within one tab, drop a pane's title on another pane's title to swap them, or on another pane's body or edge to move it beside, above or below that pane, up to four at once.
 
@@ -135,6 +135,7 @@ ovis logout    # take this PC out of its account: Revoke all (code-paired device
 ovis pair      # a pairing code (--relay: the relay's code, renewed until Ctrl+C)
 ovis approve   # approve or decline the devices that wait to pair, or type the six digits a new phone shows
 ovis status    # whether the app runs, where, its account and its version (--json: one object for a script or an agent)
+ovis audit     # the remote action log: where it is, its size, its last write error (--tail <n>: its last lines)
 ovis --help    # every command; ovis <command> --help for one
 ```
 
@@ -930,7 +931,7 @@ The `HERDR_WEB_*` names these settings had before Ovis took its name (`HERDR_WEB
 | `OVIS_OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root for voice input |
 | `OVIS_AUTO_UPDATE` | `0` | `1` installs new releases without asking |
 | `OVIS_UPDATE_CHANNEL` | unset (`stable`, or `beta` in a beta build of the desktop app) | `beta` also offers the [beta builds](#beta-builds) made from main; `stable` turns them off whatever the state dir's `update-channel` file says |
-| `OVIS_CODEX_APP_SERVER` | unset (off) | Set to `1` on the Ovis host to use a private app server for supported new Codex launches on local herdr-core on Linux and macOS. This lets Chat send turns and answer approvals directly. Codex's own remote control (`/rc`) is unavailable in these panes. |
+| `OVIS_CODEX_APP_SERVER` | unset (off) | Set to `1` on the Ovis host to use a private app server for supported new Codex launches on local herdr-core on Linux and macOS. This lets Chat send turns and answer approvals directly, and finish `$skill`, `/review`, `/rename`, `/goal`, `/status`, `/usage`, `/mcp` and `/skills` without the terminal ([how](agent-commands.md#codex-on-its-own-app-server)). Codex's own remote control (`/rc`) is unavailable in these panes. |
 | `OVIS_CODEX_THREAD_ID` | unset (on) | Set to `0` before the first local Codex launch to skip [automatic thread ID setup](sdk-sessions.md#identify-a-local-codex-conversation). It leaves an ID already on the status line in place. |
 | `OVIS_CODEX_SHELL` | unset (off) | Set to `1` to enable the [Codex integration in new Bash and zsh terminals](sdk-sessions.md#follow-codex-in-an-interactive-shell). This also uses a private server for supported commands. |
 | `OVIS_TELEMETRY` | unset (on) | `0` sends no [anonymous usage counts](#anonymous-usage-counts), whatever the switch in Settings says. `DO_NOT_TRACK=1` does the same |

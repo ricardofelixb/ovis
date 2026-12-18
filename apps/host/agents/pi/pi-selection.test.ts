@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, expectTypeOf, it } from "bun:test";
 import { EventEmitter } from "node:events";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +7,8 @@ import { PI_ASK_BRIDGE_DIRECTORY, PI_ASK_EVENTS } from "../../../../packages/pro
 import { createPiAskBridge } from "../../integrations/pi-ask.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
 import { capturePiDeliveryAnchorAttempt, matchPiDeliveries } from "./pi-delivery.ts";
-import { piTranscriptPath } from "./pi.ts";
+import type { agentGet } from "../../herdr/client.ts";
+import { piTranscriptPath, piVoiceSocketCandidates, type PiTranscriptOptions } from "./pi.ts";
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
@@ -35,15 +36,26 @@ function fixture() {
   const processes = [{ pid: 42, argv: ["pi"] }];
   const agent = { agent: "pi", agent_status: "idle", pane_id: "p", terminal_id: "t", tab_id: "tab",
     workspace_id: "w", focused: true, revision: 1 } as const;
-  const resolve = (after?: () => void, reported?: string, requireBranch = false) => piTranscriptPath("p", undefined, {
-    agent: { ...agent, agent_session: reported ? { agent: "pi", source: "herdr:pi", kind: "path", value: reported } : null },
-    processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], confirmExtensionSession: true, requireBranch,
-    processesAfter: async () => { after?.(); return processes; },
-  });
+  const resolve = (after?: () => void, reported?: string, requireBranch = false) => {
+    // herdr's record for the pane, read again unchanged before the extension's last word
+    const record = { ...agent, agent_session: reported ? { agent: "pi", source: "herdr:pi", kind: "path", value: reported } : null };
+    return piTranscriptPath("p", undefined, {
+      agent: record, agentAfter: async () => record,
+      processes, environOf: () => [`PI_CODING_AGENT_DIR=${profile}`], confirmExtensionSession: true, requireBranch,
+      processesAfter: async () => { after?.(); return processes; },
+    });
+  };
   const start = (branch: readonly unknown[], file = path) => bridge.start({ hasUI: true,
     sessionManager: { getSessionFile: () => file, getBranch: () => branch } });
   return { path, start, resolve, socketPath, bus };
 }
+
+it("requires the full terminal record for transcript checks but only the Pi label for voice", () => {
+  type Agent = Awaited<ReturnType<typeof agentGet>>;
+  type Voice = NonNullable<Parameters<typeof piVoiceSocketCandidates>[1]>;
+  expectTypeOf<PiTranscriptOptions["agent"]>().toEqualTypeOf<Agent | null | undefined>();
+  expectTypeOf<Voice["agent"]>().toEqualTypeOf<Pick<Agent, "agent"> | null | undefined>();
+});
 
 unix("an empty live branch cannot select the abandoned file tail", async () => {
   const f = fixture();

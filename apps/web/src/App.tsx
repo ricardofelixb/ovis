@@ -103,7 +103,7 @@ import { RemotePairingPrompt } from "./components/RemotePairingPrompt.tsx";
 import { useOwnWindowPrompts } from "./lib/useOwnWindowPrompts.ts";
 import { TelemetryNotice } from "./components/TelemetryControls.tsx";
 import { folderQueryFor } from "./lib/paletteFolders.ts";
-import { WebPanel } from "./components/WebPanel.tsx";
+import { BrowserPanelSlot } from "./components/BrowserPanelSlot.tsx";
 import { WebPanelContext } from "./lib/webPanel.ts";
 import { directHostOf, useDirectNotice } from "./lib/directNotice.ts";
 import { relayNoticeOf, useRelayNotice } from "./lib/relayNotice.ts";
@@ -126,6 +126,8 @@ import { connectionWord, useHeaderConnection } from "./lib/headerConnection.ts";
 import { useRestoreHeld } from "./lib/pageRestore.ts";
 import { StatusBar } from "./components/StatusBar.tsx";
 import { NoticeSlot } from "./components/NoticeSlot.tsx";
+import { StoppedSessionsNotice } from "./components/StoppedSessionsNotice.tsx";
+import { StoppedSessionsContext, useStoppedSessions } from "./lib/stoppedSessions.ts";
 import { PcLoadStatus } from "./components/MachineStats.tsx";
 import { SessionSummaryContext, type SessionSummary, nextWaitingTarget, sessionCountsAcross, setIconBadge, tabPosition, useDrawerDialog, useWaitingRosters } from "./lib/headerSessions.ts";
 import { carryMovedPane, movedView } from "./lib/paneMove.ts";
@@ -138,7 +140,7 @@ import { useNotificationSwitch } from "./lib/useNotifications.ts";
 import { alertsBell } from "./lib/alertsBell.ts";
 import { type SplitTarget } from "./lib/split.ts";
 import { paneMoveNotice, useLayoutNotice, useLayoutRefused, useMoveRefused } from "./lib/useLayoutNotice.ts";
-import { PanePressContext } from "./lib/paneSubmitContext.ts";
+import { PaneOpenContext, PanePressContext } from "./lib/paneSubmitContext.ts";
 import { CrashProbe, RegionCrash } from "./components/AppCrash.tsx";
 import { RenderBoundary } from "./components/RenderBoundary.tsx";
 import { usePaneLens, usePaneLensState, usePaneViewPicks } from "./lib/usePaneLens.ts";
@@ -293,6 +295,7 @@ export function App() {
   const { newSessionMachineId, setNewSessionMachineId } = useNewSessionMachine();
   // a PC this one only watches there (Machine.view_only) is drawn as a watching device draws every PC
   const viewOnly = useCallback((machineId: string): boolean => auth?.role === "watch" || machines.find((machine) => machine.id === machineId)?.view_only === true, [auth?.role, machines]);
+  const stoppedSessions = useStoppedSessions(machines, (machineId) => !viewOnly(machineId));
   const { health, localFreshness, shownHealth, readLocalHealth } = useLocalHealth();
   useTellAppWhichPc(health === null ? undefined : health.web_ui?.server_id ?? "", machines.find((machine) => machine.id === LOCAL_MACHINE)?.name);
   const exposure = health?.lan_exposure ?? health?.direct_exposure;
@@ -332,13 +335,14 @@ export function App() {
   const addPcTo = addPcExit({ nativeApp: inNativeApp(), relayShell: shellMode() === "relay", pathname: window.location.pathname });
   const paneActionsRef = useRef<PaneActions | null>(null);
   const paneLocked = usePaneLocked(selectedMachineId);
-  const { filesOpen, setFilesOpen, filesDocked, filesCovered, revealFiles, viewing, openFile, closeFile, leaveFile, restoreFile, fileFromPop, forgetLeftFiles, diffViewing, openDiff, closeDiff, releaseDiff, presentation, fileDocked, webPage, closeWebPage, openWebPage, openDiffFile, reportFileKind, toggleFilePresentation, viewFile, canReopenPanel, reopenClosedPanel } = useFilePanels({ settings, filePanelAvailable, selectedPaneId, selectedMachineId });
+  const findPane = useCallback((machineId: string, paneId: string) => machinesRef.current.find((machine) => machine.id === machineId)?.snapshot?.panes.find((pane) => pane.pane_id === paneId), [machinesRef]);
+  const { filesOpen, setFilesOpen, filesDocked, filesCovered, revealFiles, viewing, openFile, openPaneFile, closeFile, leaveFile, restoreFile, fileFromPop, forgetLeftFiles, diffViewing, openDiff, closeDiff, releaseDiff, presentation, fileDocked, webPage, closeWebPage, openWebPage, showWebPage, placeBrowserPanel, openDiffFile, reportFileKind, toggleFilePresentation, viewFile, canReopenPanel, reopenClosedPanel } = useFilePanels({ settings, filePanelAvailable, selectedPaneId, selectedMachineId, findPane });
   // a diff's line notes go to its own pane: none while this window only watches that pane
   const diffPaneObserving = usePaneObserving(diffViewing?.paneId ? paneStorageId(diffViewing.machineId, diffViewing.paneId) : null);
   const { settingsOpen, setSettingsOpen, settingsLinkPage, setSettingsLinkPage, settingsLinkSection, setSettingsLinkSection, settingsPage, settingsSection, setSettingsSection, closeSettings, closeSettingsForLanding, onSettingsPage } = useSettingsDialog(initialLink);
   const { newSessionOpen, setNewSessionOpen, newPrefill, setNewPrefill, newFields, setNewFields, pendingCreate, newSessionPending, newTab, setNewTab, sessionHistory, setSessionHistory, worktreeFor, setWorktreeFor } = useNewSessionState({ initialLink, watching: auth?.role === "watch" });
   const { connected, setConnected, connectedBefore, setConnectedBefore, paneLost, outputStopped, setOutputStopped, reportedBy, setReportedBy } = useConnectionChip();
-  const { notifications, setNotifications, pushOn, setPushOn, pushOnRef, screenMachineId, setScreenMachineId, machineName, openPaneLink, forgetComputerLogins, computerView, phoneVoice } = useForkApp({ machines, allMachines, openWebPage });
+  const { notifications, setNotifications, pushOn, setPushOn, pushOnRef, screenMachineId, setScreenMachineId, machineName, forgetComputerLogins, computerView, phoneVoice } = useForkApp({ machines, allMachines });
   const { receive: receivePreferences, saveError: settingsSaveError, paused: settingsSavePaused, retrying: settingsSaveRetrying, retry: retrySettingsSave, resubscribed: preferencesResubscribed, disconnected: preferencesDisconnected, closed: preferencesClosed, known: sharedSettingsKnown } = usePreferencesSync(locked === false);
   useTabLabelLearning(machines, settings.autoTabNames, auth?.role === "watch");
   // a file is edited only from a browser that drives this PC, as the server checks too (apps/host/services/files/file-edit.ts)
@@ -577,6 +581,11 @@ export function App() {
     setAddPcPreset, setMachineDialog, auth, canSignOut, lock, bell, enableNotifications, revealFiles, canReopenPanel, reopenClosedPanel, openWebPage, selectedSearchable,
     requestSearch, split, soloSlot, guideShown, paneLocked
   });
+  // an agent a restart stopped that starts fresh: its last conversation is resumed through Earlier sessions, for its pane
+  const stoppedApi = useMemo(() => ({ ...stoppedSessions, openHistory: (machineId: string, paneId: string, agent: string) => {
+    const pane = machines.find((machine) => machine.id === machineId)?.snapshot?.panes.find((candidate) => candidate.pane_id === paneId);
+    if (pane) actions.openSessionHistory({ machineId, workspaceId: pane.workspace_id, agent, scope: "pane", paneId });
+  } }), [stoppedSessions, machines, actions]);
 
   useShortcuts(actions, locked === false);
   const herdrPrefixWaiting = useHerdrPrefixKeys(actions, locked === false, setLayoutNotice);
@@ -854,6 +863,7 @@ export function App() {
         onOpenPullRequests={selectedMachine?.state === "connected" ? () => setPrOverviewOpen(true) : undefined} />
 
       <PanePressContext.Provider value={pressPane}>
+      <PaneOpenContext.Provider value={onRosterOpen}>
       <div className="app-body flex flex-auto min-h-0">
         {wideScreen && sidebarCollapsed && (
           <SidebarRail
@@ -891,11 +901,13 @@ export function App() {
 
         <div className={cn("scrim hidden [@media(max-width:768px)]:block [@media(max-width:768px)]:fixed [@media(max-width:768px)]:inset-x-0 [@media(max-width:768px)]:bottom-0 [@media(max-width:768px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:top-[calc(var(--fold-cover-bar-h)+env(safe-area-inset-top,0px))] [@media(max-width:768px)]:z-[var(--z-scrim)] [@media(max-width:768px)]:bg-scrim [@media(max-width:768px)]:touch-none [@media(max-width:768px)]:will-change-[opacity] [@media(max-width:768px)]:motion-safe:[transition:opacity_var(--dur-base)_var(--ease-out)]", drawerOpen ? "is-open [@media(max-width:768px)]:opacity-100 [@media(max-width:768px)]:pointer-events-auto" : "[@media(max-width:768px)]:opacity-0 [@media(max-width:768px)]:pointer-events-none")} aria-hidden="true" onClick={() => setDrawerOpen(false)} />
 
+        <StoppedSessionsContext.Provider value={stoppedApi}>
         <OpenFileContext.Provider value={selectedPaneId !== null ? viewFile : null}>
-        <WebPanelContext.Provider value={openPaneLink}>
+        <WebPanelContext.Provider value={openWebPage}>
         <div ref={paneColumnRef} className={cn("pane-column flex flex-auto flex-col min-w-0 min-h-0", chatShown && screenMachineId === null && "is-chat", hasTabMenu && "has-tab-menu")} inert={drawerModal || undefined}>
         {/* Actionable PC and pairing requests always render directly, never folded into NoticeSlot. */}
         <MachineActionBanner machines={machines} onSetup={(machine, update = false) => { setDrawerOpen(false); setUpdateRemote(update); setMachineDialog(machine); }} />
+        <StoppedSessionsNotice api={stoppedApi} pcName={(machineId) => machines.find((machine) => machine.id === machineId)?.name ?? machineId} />
         {prompts.length > 0 && <RelayPairingPrompt pairings={prompts} onDecided={rereadOwnJoins} />}
         <RemotePairingPrompt pairings={remotePairings} pcName={machines.find((machine) => machine.id === "local")?.name} />
         {/* the hosted app's sign-in again comes back to this page, which goes on with the add */}
@@ -943,7 +955,7 @@ export function App() {
           setTerminalPeek={setTerminalPeek} endPeek={endPeek} autoSelected={autoSelected} takesKeyboard={takesKeyboard} wideScreen={wideScreen} viewPicks={viewPicks} split={split}
           lastKeyAtRef={lastKeyAtRef} paneDragging={paneDragging} paneAreaRef={paneAreaRef} tabDrag={tabDrag} paneControls={paneControls} findRequest={findRequest}
           searchRequest={searchRequest} requestSearch={requestSearch} searchable={searchable} renameRequest={renameRequest} clearRenameRequest={clearRenameRequest}
-          closeTabRequest={closeTabRequest} clearCloseTabRequest={clearCloseTabRequest} paneActionsRef={paneActionsRef} openFile={openFile} setConnected={setConnected}
+          closeTabRequest={closeTabRequest} clearCloseTabRequest={clearCloseTabRequest} paneActionsRef={paneActionsRef} openFile={openPaneFile} docPanels={filePanelAvailable} fileEditable={fileEditable} setConnected={setConnected}
           setConnectedBefore={setConnectedBefore} paneLost={paneLost} setOutputStopped={setOutputStopped} setReportedBy={setReportedBy}
           handleServerMessage={handleServerMessage} picks={picks} selectPane={selectPane} selectedPane={selectedPane} selectedWorkspace={selectedWorkspace}
           targetHerdr={targetHerdr} selectedTitle={selectedTitle} tabPanelLabel={tabPanelLabel} terminalAttach={terminalAttach} lenses={lenses} view={view}
@@ -983,13 +995,16 @@ export function App() {
         </div>
         </WebPanelContext.Provider>
         </OpenFileContext.Provider>
+        </StoppedSessionsContext.Provider>
         {viewing !== null && fileDocked && <MachineContext.Provider value={viewing.machineId}><LazySurface mode="docked" onClose={closeFile} resetKey={fileViewerKey(viewing)}>
           <FileViewer key={fileViewerKey(viewing)} docked panelStart={<FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />} path={viewing.path} paneId={viewing.paneId} onClose={closeFile} onOpen={(path) => openFile({ ...viewing, path, presentation })} onKind={reportFileKind} onTogglePresentation={toggleFilePresentation} keyboardActive={!settingsOpen} editable={fileEditable} />
         </LazySurface></MachineContext.Provider>}
         {filesOpen && filesDocked && filesDialog(true)}
-        {webPage !== null && !(viewing !== null && fileDocked) &&
-          <WebPanel key={webPage} url={webPage} docked={filePanelAvailable} covered={webDialogCover} onClose={() => closeWebPage()} panelStart={filePanelAvailable ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined} />}
+        <BrowserPanelSlot page={webPage} hidden={viewing !== null && fileDocked} docked={filePanelAvailable} covered={webDialogCover} watching={auth?.role === "watch"} live={connected}
+          machines={machines} machineId={selectedMachineId} pane={selectedPane} open={showWebPage} close={closeWebPage} place={placeBrowserPanel}
+          panelStart={filePanelAvailable ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined} />
       </div>
+      </PaneOpenContext.Provider>
       </PanePressContext.Provider>
 
       <AppDialogs assistantMachines={allMachines}

@@ -292,10 +292,11 @@ Comfortable values are `:root`; the Compact column is the complete `[data-densit
 | `--bar-control-h` | `28px` | — | Header pills, lens switch and tab overflow control |
 | `--tab-h` | `calc(var(--control-h) - 5px)` | — | Desktop header tab height |
 | `--tab-min-w` | `120px` | — | Minimum tab width in the header strip |
-| `--tab-max-w` | `220px` | — | Maximum tab width in the header strip |
+| `--tab-max-w` | `220px` | — | Maximum tab width in the header strip and in a pane's document panel |
+| `--tab-pinned-w` | `44px` | — | A pinned tab's width in every tab row: its icon and status alone, as wide as `--touch-target` so a finger reaches it |
 | `--tab-more-w` | `52px` | — | Tab overflow button width |
 | `--status-bar-h` | `28px` | — | Desktop status bar height |
-| `--pane-bar-h` | `28px` | — | Split pane header bar height |
+| `--pane-bar-h` | `28px` | — | Split pane header bar height, and the tab row of a pane's document panel |
 | `--split-hit-w` | `8px` | — | Split divider hit band |
 | `--segmented-inset` | `6px` | — | What the segmented track takes from `--control-h` above and below an option (its `2px` padding and the hairline, both sides): an option is `--control-h` less this, and on a coarse pointer so is the pill inside its `--touch-target` hit box |
 | `--touch-target` | `44px` | — | Coarse-pointer minimum: every control a finger can reach is at least this in both dimensions |
@@ -400,6 +401,7 @@ Component behaviour lives in `apps/web/src/components/` and its tests.
 These checks hold rules that read as design:
 - The selected sidebar row is its `--bg-hover` fill alone, with no stroke: `scripts/sidebar-selection-contrast-demo-regression.ts`.
 - The model's name in the composer is never cut: `scripts/composer-fit-demo-regression.ts`.
+- The row over a page an agent drives breaks between its parts in a narrow panel and squeezes none: its sentence is never cut, and its button stays whole inside the panel: `scripts/browser-control-status-layout-regression.ts`.
 - The connection map in Settings → PCs & devices is always drawn, and it and the account row above it take their place before the read: `apps/web/src/components/SettingsDevicesPage.map.test.tsx`.
 - A PC's state reads the same on every surface: `apps/web/src/components/pcVocabulary.parity.test.tsx`.
 

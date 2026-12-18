@@ -1,6 +1,24 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `59e5c17dbb8f9a97fbb04e876bad27b104207e4a`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a98ae462b0f68b419701dfa0cc4e835d17117552`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to a98ae462b
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Keep the fork status hook and upstream's request timing. |
+| `apps/host/index.ts`, `apps/host/routes/dispatch.ts`, `apps/host/routes/request-admission.ts` | Keep fork services, authenticated routes and the pane-view socket alongside upstream browser snapshots and admission. |
+| `apps/host/routes/machine-api.ts`, `apps/host/routes/machine-routes.ts`, `apps/host/services/machines/machine-events.ts`, `apps/host/services/machines/machine-events.contract.test.ts` | Carry hidden-page throttling, Omarchy and read requests alongside browser-panel events and capability negotiation. |
+| `apps/host/services/machines/machine-routing.ts` | Keep Pi voice and pull request checkout in the remote PC proxy allowlist with upstream's new routes. |
+| `apps/web/src/components/AgentSidebar.tsx`, `apps/web/src/components/ChatView.tsx`, `apps/web/src/components/CommandPalette.tsx` | Keep helper groups, chat footer and timestamp handling, and fork agent faces with upstream activity and browser actions. |
+| `apps/web/src/components/TabStrip.tsx`, `apps/web/src/lib/useTabReorder.ts` | Use upstream pins, close confirmation and drag handling. Explicitly pinned jobs stay visible, and their descendants still fold. Moving in a folded row crosses the visible neighbor without moving a hidden job. |
+| `apps/web/src/lib/i18n.ja.ts`, `apps/web/src/lib/i18n.ko.ts`, `apps/web/src/lib/i18n.zh.ts`, `apps/web/src/lib/settings.legacy-fixture.ts`, `apps/web/src/lib/settings.ts` | Keep the fork settings and dictionaries with upstream browser placement and tab pins. |
+| `apps/web/src/lib/useMachineRoster.ts` | Combine browser-panel roster updates with fork device events. |
+| `apps/web/src/lib/webPanel.ts`, `apps/web/src/lib/webPanel.test.ts` | Use upstream's panel placement and localhost handling without the fork's SSH link rewrite. |
+
+### Upstream replacement
+
+`091d81f81`, `3a3255521` and `8b14abd3f` put localhost pages in browser panels and carry the remote PC context. They replace the fork's SSH-host link rewrite from `dc2a5e9f1`. The fork's Computer view and pull request link handling are separate and stay.
 
 ## Upstream sync to 59e5c17db
 
@@ -899,7 +917,7 @@ Translations added by fork features are collected in `src/fork/i18n/featureI18n.
 
 A small import-and-call is possible for a self-contained component, not for every addition to an existing state machine. These remaining diffs are recorded rather than hidden behind new abstractions:
 
-1. `src/fork/useForkApp.tsx` now owns retained Computer state/rendering, phone voice, native alert initialization, link routing and the desktop-script title contract. `src/App.tsx` calls it once and retains mount points, explicit `screenMachineId === null` guards and selection/menu callbacks. Existing `src/fork/HeaderLens.tsx` owns the header lens controls; upstream owns phone/header tab placement through `useTabSheet`. Sidebar, pane and terminal selection/focus integrations remain with their upstream owners. No Coding/Work browser split existed at this checkpoint; only the server-side runner filter remains.
+1. `src/fork/useForkApp.tsx` now owns retained Computer state/rendering, phone voice, native alert initialization and the desktop-script title contract. `src/App.tsx` calls it once and retains mount points, explicit `screenMachineId === null` guards and selection/menu callbacks. Existing `src/fork/HeaderLens.tsx` owns the header lens controls; upstream owns phone/header tab placement through `useTabSheet`. Sidebar, pane and terminal selection/focus integrations remain with their upstream owners. No Coding/Work browser split existed at this checkpoint; only the server-side runner filter remains.
 2. `src/components/Composer.tsx` draws upstream's model pill and switch for every agent, plain Pi included; its fork hooks are the context circle switch and Pi voice. The ring, plan marker and usage meter use upstream markup. Pi voice still receives the pane's working directory for the call label. A shared App view extension point could reduce the remaining hooks.
 3. `src/components/ChatView.tsx` and `src/components/ChatTimeline.tsx` retain live-row identity, read reconciliation, footer/scroll anchoring and transcript-layout fixes. Compact runs, speech and reveal helpers are extracted. Moving the remaining timeline changes would require replacing the upstream reader/virtualizer, not a behavior-preserving module move. The upstream stopped-send effect and selection are restored verbatim, including their source-level test.
 4. Machine connection/retry/update code, source-bundle handling, herdr-core adapters, Pi transcript/receipt parsing, native notifications and terminal lifecycle fixes retain their existing upstream integration and tests. These are portable correctness changes, not fork visual defaults. They need separate upstream correctness PRs; no new transport, cache, session ownership or RPC mechanism was invented here.
