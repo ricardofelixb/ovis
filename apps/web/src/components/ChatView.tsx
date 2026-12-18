@@ -36,6 +36,7 @@ import { dropPendingListScroll, listEndPadded } from "../lib/followScroll.ts";
 import { knownStatus, paneStatus } from "../lib/status.ts";
 import { settleWaitingSends, waitingKey } from "../lib/sentWaiting.ts";
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
+import { DelegationCards } from "./DelegationCards.tsx";
 import { ConversationRefresh } from "../lib/conversationRefresh.ts";
 import { failedReadWaits, ReadPendingRun } from "../lib/readPending.ts";
 import { usePageVisible } from "../lib/visibility.ts";
@@ -904,6 +905,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
   }, [readPending, conversationRefresh]);
   const footer = useMemo(() => <>
       <p className={waitWords === null ? "visually-hidden" : "chat-inline-state"} role="status">{waitWords}</p>
+      <DelegationCards paneId={paneId} interactive={interactive && !watching} />
       {waitingShown && <SentWaitingList sends={sentWaiting} paneKey={waitKey} agent={agent}
         resting={workStatus === "idle" || workStatus === "done"} onOpenTerminal={openTerminal} />}
       {error !== null && !waiting && (errorStatus === 401
@@ -930,10 +932,10 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
       </p>}
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
-  </>, [waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
+  </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
-    activityReserved, answerOnlyLive, lastShownTurn?.ts, showBackgroundWait, empty, prompt, greeted, blank, paneId, agentStatus,
-    ended, agentSessionLastSeen, agentSession, state.openCodeSession, t]);
+    activityReserved, answerOnlyLive, lastShownTurn?.ts, showBackgroundWait, empty, prompt, greeted, blank, agentStatus,
+    ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}
     positions={rowPositions}

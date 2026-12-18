@@ -1,5 +1,5 @@
 import type { HerdrPane, HerdrTab } from "../../../../../packages/protocol/protocol.ts";
-import { adjacentTabBoundary } from "../../lib/tabOrder.ts";
+import { herdrTabBoundary, movedTabOrder } from "../../lib/tabOrder.ts";
 
 type Tab = Pick<HerdrTab, "tab_id" | "workspace_id">;
 type Pane = Pick<HerdrPane, "pane_id" | "tab_id" | "workspace_id" | "parent_pane_id">;
@@ -9,14 +9,14 @@ type Pane = Pick<HerdrPane, "pane_id" | "tab_id" | "workspace_id" | "parent_pane
  * from the strip and counted on its visible parent, whose menu lists its panes (`folded`). Tabs, IDs and order stay
  * authoritative.
  */
-export function groupAgentTabs<T extends Tab, P extends Pane>(tabs: readonly T[], panes: readonly P[], enabled: boolean, renaming?: string) {
+export function groupAgentTabs<T extends Tab, P extends Pane>(tabs: readonly T[], panes: readonly P[], enabled: boolean, renaming?: string, pinned?: ReadonlySet<string>) {
   const byId = new Map(tabs.map((tab) => [tab.tab_id, tab]));
   const byPane = new Map(panes.map((pane) => [pane.pane_id, pane]));
   const parents = new Map<string, string>();
   if (enabled) for (const pane of panes) {
     const child = byId.get(pane.tab_id);
     const parent = pane.parent_pane_id ? byPane.get(pane.parent_pane_id) : undefined;
-    if (child && parent && byId.has(parent.tab_id) && parent.tab_id !== child.tab_id && child.tab_id !== renaming
+    if (child && parent && byId.has(parent.tab_id) && parent.tab_id !== child.tab_id && child.tab_id !== renaming && !pinned?.has(child.tab_id)
       && pane.workspace_id === parent.workspace_id && child.workspace_id === parent.workspace_id
       && byId.get(parent.tab_id)?.workspace_id === child.workspace_id) parents.set(child.tab_id, parent.tab_id);
   }
@@ -47,12 +47,18 @@ export function groupAgentTabs<T extends Tab, P extends Pane>(tabs: readonly T[]
   }
   // every pane of the hidden tabs, the job agents and any other pane sharing their tab, so none is out of reach
   const folded = new Map([...children].map(([parent, own]) => [parent, own.flatMap((tab) => panes.filter((pane) => pane.tab_id === tab.tab_id))]));
-  // A hidden child has no tab to move: a visible tab moves past the hidden ones to its visible neighbour.
-  const adjacentBoundary = (id: string, direction: -1 | 1): number | null => {
-    const boundary = adjacentTabBoundary(visible.map((tab) => tab.tab_id), id, direction);
-    if (boundary === null) return null;
-    const neighbour = visible[direction === 1 ? boundary - 1 : boundary]!;
-    return tabs.indexOf(neighbour) + (direction === 1 ? 1 : 0);
-  };
-  return { tabs: visible, children, folded, parentOf, adjacentBoundary };
+  return { tabs: visible, children, folded, parentOf };
+}
+
+/** In a folded row, stop beside the visible neighbour crossed instead of passing its hidden jobs. */
+export function groupedTabBoundary(order: readonly string[], drawn: readonly string[], lead: number, id: string, boundary: number): number | null {
+  const source = drawn.indexOf(id);
+  if (order.length === drawn.length || source < lead) return herdrTabBoundary(order, drawn, lead, id, boundary);
+  const moved = movedTabOrder(drawn, id, boundary);
+  if (moved === null) return null;
+  const target = moved.indexOf(id);
+  if ((source < lead) !== (target < lead)) return null;
+  const right = target > source;
+  const neighbour = drawn[target]!;
+  return order.indexOf(neighbour) + (right ? 1 : 0);
 }

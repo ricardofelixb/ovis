@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
-import { groupAgentTabs } from "./groupAgentTabs.ts";
-import { movedTabOrder } from "../../lib/tabOrder.ts";
+import { groupAgentTabs, groupedTabBoundary } from "./groupAgentTabs.ts";
+import { adjacentTabBoundary, movedTabOrder } from "../../lib/tabOrder.ts";
 
 const tab = (id: string, workspace = "w") => ({ tab_id: id, workspace_id: workspace });
 const pane = (id: string, parent?: string, workspace = "w") => ({ pane_id: id, tab_id: id, workspace_id: workspace, ...(parent === undefined ? {} : { parent_pane_id: parent }) });
@@ -30,15 +30,19 @@ it("moves a parent to its visible neighbour in one step, keeping children pinned
   const tabs = [tab("parent"), tab("child"), tab("next"), tab("next-child"), tab("last")];
   const panes = [pane("parent"), pane("child", "parent"), pane("next"), pane("next-child", "next"), pane("last")];
   const group = groupAgentTabs(tabs, panes, true);
-  const boundary = group.adjacentBoundary("parent", 1);
+  const adjacent = (drawn: string[], id: string, direction: -1 | 1): number | null => {
+    const boundary = adjacentTabBoundary(drawn, id, direction);
+    return boundary === null ? null : groupedTabBoundary(ids(tabs), drawn, 0, id, boundary);
+  };
+  const boundary = adjacent(ids(group.tabs), "parent", 1);
   expect(boundary).toBe(3);
   const moved = movedTabOrder(ids(tabs), "parent", boundary!)!;
   const reordered = moved.map((id) => tabs.find((tab) => tab.tab_id === id)!);
   expect(ids(groupAgentTabs(reordered, panes, true).tabs)).toEqual(["next", "parent", "last"]);
-  expect(group.adjacentBoundary("next", -1)).toBe(0);
-  expect(group.adjacentBoundary("parent", -1)).toBeNull();
-  expect(group.adjacentBoundary("last", 1)).toBeNull();
-  expect(groupAgentTabs(tabs, panes, false).adjacentBoundary("child", 1)).toBe(3);
+  expect(adjacent(ids(group.tabs), "next", -1)).toBe(0);
+  expect(adjacent(ids(group.tabs), "parent", -1)).toBeNull();
+  expect(adjacent(ids(group.tabs), "last", 1)).toBeNull();
+  expect(adjacent(ids(groupAgentTabs(tabs, panes, false).tabs), "child", 1)).toBe(3);
 });
 
 it("keeps orphans, same-tab children, other workspaces and cycles as normal tabs", () => {
@@ -56,4 +60,15 @@ it("folds descendants into the visible root and temporarily exposes a rename fie
   expect(ids(grouped.children.get("parent") ?? [])).toEqual(["child", "grandchild"]);
   expect(grouped.parentOf.get("grandchild")).toBe("parent");
   expect(ids(groupAgentTabs(tabs, panes, true, "child").tabs)).toEqual(["parent", "child"]);
+});
+
+it("keeps a pinned job visible and folds its descendants under it", () => {
+  const tabs = [tab("job"), tab("parent"), tab("descendant"), tab("sibling")];
+  const panes = [pane("parent"), pane("job", "parent"), pane("descendant", "job"), pane("sibling", "parent")];
+  const grouped = groupAgentTabs(tabs, panes, true, undefined, new Set(["job"]));
+  expect(ids(grouped.tabs)).toEqual(["job", "parent"]);
+  expect(grouped.parentOf.get("job")).toBeUndefined();
+  expect(grouped.parentOf.get("descendant")).toBe("job");
+  expect(grouped.parentOf.get("sibling")).toBe("parent");
+  expect(groupedTabBoundary(ids(tabs), ids(grouped.tabs), 1, "parent", 0)).toBeNull();
 });
