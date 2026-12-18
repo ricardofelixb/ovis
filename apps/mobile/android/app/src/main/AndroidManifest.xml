@@ -17,6 +17,7 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleInstancePerTask"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
 
             <!-- each window is a task of its own, so split screen and free windows can show two;
