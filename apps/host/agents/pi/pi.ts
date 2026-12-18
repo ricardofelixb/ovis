@@ -49,7 +49,7 @@ export const PI_NPM_ENTRY = /(^|[\\/])node_modules[\\/]@earendil-works[\\/]pi-co
 type PiProcess = { pid?: number; name?: string; argv?: readonly string[] | null; cwd?: string | null };
 type PiProcessInfoLike = { shell_pid?: number | null; foreground_processes?: readonly PiProcess[] };
 export type PiTranscriptOptions = {
-  agent?: Pick<Awaited<ReturnType<typeof agentGet>>, "agent" | "agent_session"> | null;
+  agent?: Awaited<ReturnType<typeof agentGet>> | null;
   processInfo?: PiProcessInfoLike | null | undefined;
   processes?: readonly PiProcess[];
   shellPid?: number | null;
@@ -791,7 +791,8 @@ function piAgentDirForProcess(environ: readonly string[], home: string, cwd: str
 }
 
 export type PiVoiceCandidate = { pid: number; path: string };
-type PiVoiceOptions = PiTranscriptOptions & {
+type PiVoiceOptions = Omit<PiTranscriptOptions, "agent"> & {
+  agent?: Pick<Awaited<ReturnType<typeof agentGet>>, "agent"> | null;
   /** the agent directory to try where a process's environment cannot be read; the server's own by default */
   agentDir?: string;
 };
