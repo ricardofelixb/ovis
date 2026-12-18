@@ -1735,6 +1735,13 @@ body {
   overscroll-behavior-y: contain;
 }
 
+/* Prevent focus-induced document scrolling while the full-viewport shell is mounted,
+   keeping plain pages like the token gate scrollable. */
+html:has(.app),
+body:has(.app) {
+  overflow: hidden;
+}
+
 html {
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
@@ -1906,6 +1913,10 @@ button {
 .app {
   --sidebar-shown-w: min(var(--sidebar-user-w, var(--sidebar-w)), 50vw);
   --file-panel-shown-w: min(max(320px, min(var(--file-panel-user-w, min(42vw, 560px)), 60vw)), calc(100vw - var(--sidebar-shown-w) - 320px));
+  position: fixed;
+  top: var(--app-offset-top, 0px);
+  right: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -1916,6 +1927,13 @@ button {
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+@media (min-width: 769px) {
+  :root[data-ime-overlay][data-keyboard] .app-body > :is(.sidebar, .sidebar-rail) {
+    height: calc(100dvh - var(--header-h) - env(safe-area-inset-top, 0px));
+    align-self: flex-start;
+  }
 }
 
 .pane-column {
@@ -2270,11 +2288,33 @@ button {
 }
 
 @media (max-width: 640px) {
-  .modal-scrim {
+  .modal-scrim:not(.image-lightbox-scrim, .mermaid-lightbox-scrim) {
+    /* styles.css is wrapped in @layer legacy; !important overrides Tailwind's bg-scrim utility
+       so the GPU-composited ::before layer is the only backdrop on phones. Lightboxes keep
+       their own opaque or blurred theme backdrop. */
+    background: transparent !important;
+    isolation: isolate;
+  }
+
+  .modal-scrim:not(.image-lightbox-scrim, .mermaid-lightbox-scrim)::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--scrim);
+    opacity: var(--scrim-opacity, 1);
+    pointer-events: none;
+    will-change: opacity;
+    transition: opacity var(--dur-scrim-settle, 0s) cubic-bezier(0.22, 1, 0.36, 1);
+    animation: scrim-in var(--dur-sheet) var(--ease-out);
+  }
+
+  .modal-scrim:is(.image-lightbox-scrim, .mermaid-lightbox-scrim) {
     animation: scrim-in var(--dur-sheet) var(--ease-out);
   }
 
   .modal-scrim > :not([data-base-ui-focus-guard]) {
+    will-change: transform;
     animation: sheet-in var(--dur-sheet) var(--ease-spring);
   }
 
@@ -2309,6 +2349,10 @@ button {
 
   .modal-scrim.is-leaving {
     pointer-events: none;
+  }
+
+  .modal-scrim.is-leaving:not(.image-lightbox-scrim, .mermaid-lightbox-scrim)::before,
+  .modal-scrim.is-leaving:is(.image-lightbox-scrim, .mermaid-lightbox-scrim) {
     animation: scrim-out var(--dur-sheet-out) var(--ease-out) forwards;
   }
 
@@ -2318,20 +2362,20 @@ button {
 }
 
 @keyframes scrim-in {
-  from { background-color: transparent; }
+  from { opacity: 0; }
 }
 
 @keyframes scrim-out {
-  to { background-color: transparent; }
+  to { opacity: 0; }
 }
 
 @keyframes sheet-in {
-  from { transform: translateY(100%); }
+  from { transform: translate3d(0, 100%, 0); }
 }
 
 /* no `from`: a sheet let go mid-drag drops from where the finger left it */
 @keyframes sheet-out {
-  to { transform: translateY(100%); }
+  to { transform: translate3d(0, 100%, 0); }
 }
 
 /* A phone's keyboard is up (lib/viewport.ts): the scrim ends where the keyboard begins, as the
@@ -2488,6 +2532,10 @@ button {
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
   }
+
+  :root[data-ime-sliding] .app.has-glass-header > .app-header {
+    opacity: 0;
+  }
 }
 
 /* A finger, not a mouse. The app's own controls are not text: a long press on a row, a tab or a
@@ -2621,6 +2669,7 @@ time {
   }
 
   .modal-scrim,
+  .modal-scrim::before,
   .modal-scrim > * {
     animation: none;
   }
@@ -2634,6 +2683,10 @@ time {
 button, a, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"] {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+}
+
+.chat-view {
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* lib/foldRail.ts: on the open foldable iPhone the header moves into the safe-area band the system status

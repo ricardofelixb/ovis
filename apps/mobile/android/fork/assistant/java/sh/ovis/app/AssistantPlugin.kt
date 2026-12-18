@@ -72,8 +72,8 @@ class AssistantPlugin : Plugin() {
     /** The approved PC visible in this window, not an address provided by the page. */
     private fun pc(): String? {
         val url = bridge.webView.url ?: return null
-        val pc = PCStore.appScope(url) ?: (activity as? MainActivity)?.origin() ?: return null
-        if (PCStore.showsHostedShell(pc) && !PCStore.scoped(pc)) return null
+        val pc = PCStore.appScope(url, BuildConfig.APP_ORIGIN) ?: (activity as? MainActivity)?.origin() ?: return null
+        if (PCStore.showsHostedShell(pc, BuildConfig.APP_ORIGIN) && !PCStore.scoped(pc)) return null
         return pc.takeIf { PCStore.saved(context).contains(it) && PCStore.belongs(url, it) && PCStore.appPage(url, it) }
     }
 
