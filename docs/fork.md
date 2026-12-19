@@ -19,6 +19,12 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 
 Upstream's roster change in `e632b0d89` replaces the old upstream de-duplication, not the fork's hidden-agent filter. No fork feature is superseded by this sync. The regenerated lockfile still includes the fork's Notes dependencies.
 
+### Sync verification and self-audit
+
+- All five quick checks, 114 scoped test files and ten browser scripts passed. `cde360ef5` fixes the merge-only typecheck failure by supplying the new usage source in the context ring fixture. `8e1140649` fixes the rail browser script's ambiguous locator, which also failed before this sync and does not exist on upstream. Both layout paths and their assertions remain covered.
+- Private scratch paths kept Unix sockets short. The machine and relay contracts used isolated herdr and the PTY host, and the browser runs had an isolated network. The presentation receipt test passed with CI's own test timeout after exceeding bare Bun's five seconds. The runner test passed alone without the short wrapper deadline. The browser account terminal passed with a private interface, and the sign-in guidance test passed with a disposable evidence directory.
+- Checked all 16 resolutions against both parents and checked the fork's downstream calls and settings. The merge report's dropped lines are the relocated word-fade hook, the extended usage fixture and the updated upstream revision in this inventory. No whole-file resolution, debug logging or scratch file was added. The whitespace check against upstream is clean; against the fork parent it shows three existing upstream EOF blank lines.
+
 ## Upstream sync to a98ae462b
 
 | Conflict | Resolution |
