@@ -102,10 +102,11 @@ await withDemoBrowser({
     await open(session, { width: 1280, height: 900 }, "dark", `?pane=${encodeURIComponent(panes.api)}`, async (page) => {
       const chrome = page.locator(".app-header").locator(".new-workspace-button, .sidebar-toggle, .header-tabs");
       const header = page.locator(".app-header");
+      const places = page.locator(navigation === "rail" ? ".sidebar > .fork-rail" : "#workspace-drawer .sidebar-footer-row");
       for (const name of ["Notes", "Pull requests"]) {
         assert.equal(await chrome.locator("visible=true").count(), 3);
         const headerHeight = (await header.boundingBox())!.height;
-        await page.getByRole("button", { name, exact: true }).click();
+        await places.getByRole("button", { name, exact: true }).click();
         const place = page.getByRole("region", { name, exact: true });
         await place.waitFor();
         assert.equal(await chrome.locator("visible=true").count(), 0, `${navigation}: ${name} hides workspace chrome`);
