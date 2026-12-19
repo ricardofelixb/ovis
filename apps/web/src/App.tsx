@@ -452,6 +452,10 @@ export function App() {
 
   const { selectedMachineRef, selectTarget, selectTargetRef, picks, takesKeyboard } = useSelectTarget({ selectedMachineId, setConnected, setConnectedBefore, setSelectedMachineId, setSelectedPaneId, setAutoSelected, setDrawerOpen, setOutputStopped, setNotificationViewTarget, setTerminalPeek, pendingLink, pendingFile, setLinkLanded, selectionHint, selectionSince, rosterSeq, snapshot, selectedMachine, selectedPaneId, setHeaderNote, linkTick, movingPanes, onPick: () => { closePlace(); setScreenMachineId(null); setupGuide.stepAside(); } });
 
+  const watching = auth?.role === "watch";
+  const placePane = useMemo(() => <ForkPlacePane wide={wideScreen} watching={watching} onOpenList={() => { if (wideScreen) setSidebarCollapsed(false); else setDrawerOpen(true); }} onOpened={(opened) => selectTarget("local", opened.pane_id)} />,
+    [wideScreen, watching, setSidebarCollapsed, setDrawerOpen, selectTarget]);
+
   const { selectPane } = useSelectPane({ pendingLink, pendingFile, setLinkLanded, selectionHint, selectedPaneId, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, setDrawerOpen, setHeaderNote, onPick: (id, leaves) => {
     if (fapOpenRef.current) closeFapSurface();
     if (leaves) startPaneTiming(paneStorageId(selectedMachineId, id));
@@ -673,7 +677,7 @@ export function App() {
     ...(settings.moreViewToggle && selectedPane && screenMachineId === null ? [{ id: "view", label: t("Terminal"), checked: (terminalPeek !== null ? "terminal" : view) === "terminal", switch: true, title: terminalPeek !== null || view === "terminal" ? t("Switch to chat (⌘⇧J)") : terminalAttach ? t("Switch to terminal (⌘⇧J)") : t("Live terminal: coming to Windows PCs once herdr can attach there"), icon: SquareTerminal, run: () => actions.toggleView("header") }] : []),
     ...(foldFind && more ? [{ id: "find-group", label: t("Find…"), icon: TextSearch, run: () => openMoreGroup("find", more.anchor) }] : findInTerminal),
     ...(selectedPane && !wideScreen ? [{ id: "files", label: t("Browse files"), icon: FolderOpen, run: moreFilesRun(actions.counted, () => setFilesOpen(true)) }] : []),
-    ...(!wideScreen && selectedMachine?.state === "connected" ? [{ id: "pull-requests", label: t("Pull requests"), icon: GitPullRequest, run: () => setPrOverviewOpen(true) }] : []),
+    ...(!wideScreen && settings.showPullRequests && selectedMachine?.state === "connected" ? [{ id: "pull-requests", label: t("Pull requests"), icon: GitPullRequest, run: () => setPrOverviewOpen(true) }] : []),
     { id: "copy-link", label: t("Copy link"), icon: Link, run: () => void copyText(window.location.href).then((ok) => { if (ok) setHeaderNote("copied"); }) },
     { id: "alerts", label: t("Alerts"), hint: bell.state, checked: bell.on, title: bell.title, icon: Bell, run: () => void bell.run() },
     ...paneMoreItems.filter((item) => !(foldFind && item.id === "search-conversation") && (!foldPane || item.id.startsWith("pane:")))
@@ -781,6 +785,12 @@ export function App() {
       setWorkspacePrDialog(null);
     }
   }, [workspacePrDialog, machines]);
+  // Show pull requests turned off, here or on another device, closes them for good: turning it on again opens neither
+  useEffect(() => {
+    if (settings.showPullRequests) return;
+    setPrOverviewOpen(false);
+    setWorkspacePrDialog(null);
+  }, [settings.showPullRequests]);
   const openNewOn = useCallback((id: string): void => { setNewSessionMachineId(id); setNewTab(null); setNewSessionOpen(true); setDrawerOpen(false); }, []);
   const openNewGitUrl = useCallback((gitUrl: string): void => {
     setNewSessionMachineId(selectedMachineId);
@@ -824,7 +834,7 @@ export function App() {
   };
   const filesDialog = (docked: boolean): ReactNode => selectedPane && (
     <LazyFilesHost docked={docked} covered={filesCovered} viewing={(viewing !== null && !fileDocked) || diffViewing !== null} onClose={() => setFilesOpen(false)} resetKey={`${selectedMachineId}:${selectedPane.pane_id}:${docked}`}>
-      <FilesDialog phoneBackOwned docked={docked} covered={docked && filesCovered} panelStart={docked ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined}
+      <FilesDialog phoneBackOwned pullRequestTab={settings.showPullRequests} docked={docked} covered={docked && filesCovered} panelStart={docked ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined}
         start={selectedPane.foreground_cwd ?? selectedPane.cwd ?? ""} paneId={selectedPane.pane_id} viewing={(viewing !== null && !fileDocked) || diffViewing !== null} onOpenFile={viewFile}
         onOpenDiff={(comparison, file) => openDiff({ machineId: selectedMachineId, paneId: selectedPane.pane_id, directory: selectedPane.foreground_cwd ?? selectedPane.cwd ?? null, ...comparison, path: file.path, oldPath: file.old_path })}
         onBrowseFolders={(path) => actions.openPalette(folderQueryFor(path, null))}
@@ -862,7 +872,7 @@ export function App() {
         stripInHeader={stripInHeader} statusBarShown={statusBarShown} showWaiting={showWaiting} moreBase={moreBase}
         moreCrumbGoal={moreCrumbGoal} filesBeside={filesBeside} toggleFiles={toggleFiles}
         fapAvailable={fapActivated} fapOpen={fapOpen} onToggleFap={toggleFapSurface}
-        onOpenPullRequests={selectedMachine?.state === "connected" ? () => setPrOverviewOpen(true) : undefined} />
+        onOpenPullRequests={settings.showPullRequests && selectedMachine?.state === "connected" ? () => setPrOverviewOpen(true) : undefined} />
 
       <PanePressContext.Provider value={pressPane}>
       <PaneOpenContext.Provider value={onRosterOpen}>
@@ -890,7 +900,7 @@ export function App() {
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
             <ReorderContext.Provider value={reorderCoordinator}><MachineSidebar machines={sidebarMachines} allMachines={machines} watching={auth?.role === "watch"} appLayout={appLayoutOn} drawerOpen={drawerOpen} filterRequest={sidebarFilterRequest} selectedMachineId={screenMachineId ?? selectedMachineId} selectedPaneId={screenMachineId === null ? selectedPaneId : null} screenMachineId={screenMachineId} onScreen={(id) => { closeFapIfOpen(); setScreenMachineId((open) => open === id ? null : id); closeDrawer(); }} actions={actions} onSelect={onRosterOpen} closeDrawer={closeDrawer} onUsageLogin={onSidebarUsageLogin} onSetup={onSidebarSetup} onNew={openNewOn}
-              onOpenWorkspacePr={openWorkspacePr}
+              onOpenWorkspacePr={settings.showPullRequests ? openWorkspacePr : undefined}
               carrierLost={carrierLostProp}
               footerAfterSettings={<ForkPlaceButtons footer wide={wideScreen} />}
               agentsEnd={<HiddenAgents machines={allMachines} shown={sidebarMachines} watching={auth?.role === "watch"} onSelect={onRosterOpen} />}
@@ -951,8 +961,8 @@ export function App() {
           </div>
         ) : guideShown ? null :
         <AppPaneSlots
-          computerView={computerView} placePane={<ForkPlacePane wide={wideScreen} watching={auth?.role === "watch"} onOpenList={() => { if (wideScreen) setSidebarCollapsed(false); else setDrawerOpen(true); }} onOpened={(opened) => selectTarget("local", opened.pane_id)} />}
-          apple={apple} settings={settings} resolvedEntry={resolvedEntry} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
+          computerView={computerView} placePane={placePane}
+          apple={apple} terminalFontSize={settings.terminalFontSize} terminalWheelSpeed={settings.terminalWheelSpeed} terminalFontFamily={settings.terminalFontFamily} terminalColors={resolvedEntry.terminal} auth={auth} machines={machines} selectedMachineId={selectedMachineId}
           selectedMachine={selectedMachine} snapshot={snapshot} viewOnly={viewOnly} selectedPaneId={selectedPaneId} terminalPeek={terminalPeek}
           setTerminalPeek={setTerminalPeek} endPeek={endPeek} autoSelected={autoSelected} takesKeyboard={takesKeyboard} wideScreen={wideScreen} viewPicks={viewPicks} split={split}
           lastKeyAtRef={lastKeyAtRef} paneDragging={paneDragging} paneAreaRef={paneAreaRef} tabDrag={tabDrag} paneControls={paneControls} findRequest={findRequest}
@@ -1027,9 +1037,9 @@ export function App() {
         closeUnsent={closeUnsent} recover={recover} actions={actions} sidebarMachines={sidebarMachines} closeNewSession={closeNewSession}
         closeSessionHistory={closeSessionHistory} recentResumes={recentResumes} rememberResume={rememberResume} sessionHistoryWorkspace={sessionHistoryWorkspace}
         filesDialog={filesDialog}
-        prOverviewOpen={prOverviewOpen}
+        prOverviewOpen={prOverviewOpen && settings.showPullRequests}
         onClosePrOverview={() => setPrOverviewOpen(false)}
-        workspacePrDialog={workspacePrDialog}
+        workspacePrDialog={settings.showPullRequests ? workspacePrDialog : null}
         onCloseWorkspacePr={() => setWorkspacePrDialog(null)}
         onOpenGitUrl={openNewGitUrl}
         onOpenNewWorkspace={() => openNewOn(selectedMachineId)} />

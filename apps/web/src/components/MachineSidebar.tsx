@@ -41,6 +41,7 @@ import "./SidebarSections.css";
 import { t, useT } from "../lib/i18n.ts";
 import { FoundHerdrChoices } from "./FoundHerdrChoices.tsx";
 import { shownSidebarLists, showsWorkspaceTree, useSettings } from "../lib/settings.ts";
+import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { ComputerButton } from "../fork/computer/ComputerButton.tsx";
 import { FoldedBranches } from "../fork/sidebar/FoldedBranches.tsx";
 import { fullHeightOffice } from "../fork/settings/settings.ts";
@@ -518,7 +519,7 @@ interface PcArrange {
 
 function MachineGroup({ machine, headerless = false, offlineFolded = false, canHide, onHide, tail, agentOwnItems, arrange, ...props }: Props & { machine: Machine; headerless?: boolean; offlineFolded?: boolean; canHide: boolean; onHide(): void; tail?: string | undefined; agentOwnItems(paneId: string): RowMenuItem[]; arrange: PcArrange | null }) {
   const t = useT();
-  const compact = useSettings().settings.sidebarRows === "one";
+  const compact = useSettingsSelector((settings) => settings.sidebarRows === "one");
   const drawer = useMediaQuery(DRAWER_QUERY);
   const sheet = useMediaQuery(SHEET_QUERY);
   const page = usePagePcs();

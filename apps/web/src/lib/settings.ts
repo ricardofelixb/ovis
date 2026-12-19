@@ -7,6 +7,7 @@ import type { TelemetrySettings } from "../../../../packages/protocol/telemetry.
 import { SHARED_SETTING_KEYS, type SharedSettingKey } from "../../../../packages/protocol/preferences.ts";
 import { TERMINAL_SCROLLBACK_BYTES } from "../../../../packages/protocol/terminal-flow.ts";
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ResolvedLanguageContext, SettingsStoreContext, type SettingsStore } from "./settings-context.ts";
 import { terminalColors, themeColor as themeTableColor, type DrawnTheme } from "./themes.ts";
 import { applyForkSettings, FORK_SCOPE, loadForkSettings, migrateForkSettings, PI_PETS_STORAGE_KEY, saveForkSettings, type ForkSettings } from "../fork/settings/settings.ts";
 import { currentOmarchyTheme, drawnOmarchyTheme, subscribeOmarchyTheme } from "./omarchyTheme.ts";
@@ -56,7 +57,7 @@ export function showsWorkspaceTree(settings: Pick<Settings, "sidebarListSwitch" 
  * Settings field in the projection makes a new field require an explicit collection decision. */
 type TelemetrySourceSettings = Omit<Settings, keyof ForkSettings |
   "keyBarExtras" | "keyBarItems" | "keyBarCustomItems" | "keyBarOwnKeys" | "keyBarRevision" | "keyBarCustomStyle" | "shortcutOverrides" | "herdrPrefixKeys" | "terminalFontFamily" | "chatFontFamily" | "uiFontFamily"
-  | "quickReplies" | "agentLocks" | "lockedAgents" | "pinnedTabs" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageSort" | "usageSource" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "claudeLaunchMode" | "codexLaunchMode"
+  | "quickReplies" | "showPullRequests" | "agentLocks" | "lockedAgents" | "pinnedTabs" | "opencodeParentEnds" | "ompHeldFiles" | "restoreReplacedServer" | "restoreLostScreen" | "agentNamedGroups" | "agentGroupNames" | "agentGroupOf" | "usageSort" | "usageSource" | "usageOrder" | "usageHidden" | "fileOpen" | "filesPanel" | "webLinks" | "reuseExternalLinkTab" | "claudeLaunchMode" | "codexLaunchMode"
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort"
   | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "terminalDisplayMode" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
@@ -131,7 +132,7 @@ export const SETTING_SCOPE = {
   ...FORK_SCOPE,
   theme: "shared", palette: "shared", darkTheme: "shared", lightTheme: "shared", markdownStyle: "shared", language: "shared", sidebarRows: "shared", agentOrder: "shared",
   agentMarks: "shared", agentLocks: "shared", lockedAgents: "shared", pinnedTabs: "shared", opencodeParentEnds: "shared", ompHeldFiles: "shared", restoreReplacedServer: "shared", restoreLostScreen: "shared", agentNamedGroups: "shared", agentGroupNames: "shared", agentGroupOf: "shared", autoSendQueued: "shared", autoTabNames: "shared", showThinking: "shared", quickReplies: "shared",
-  showQuickReplies: "shared", showUsage: "shared", usageCount: "shared",
+  showQuickReplies: "shared", showUsage: "shared", showPullRequests: "shared", usageCount: "shared",
   usageGlance: "shared", usageSort: "shared", usageSource: "shared", usageOrder: "shared", usageHidden: "shared", defaultView: "device", suggestionChip: "device",
   terminalInputMode: "device", keyBarExtras: "device", keyBarItems: "device", keyBarCustomItems: "device", keyBarOwnKeys: "device", keyBarRevision: "device", keyBarCustomStyle: "device", shortcutOverrides: "device", herdrPrefixKeys: "device", density: "device", phoneTabs: "device",
   terminalFontSize: "device",
@@ -694,19 +695,13 @@ export function applyToDocument(settings: Settings, entry: DrawnTheme, language:
   else root.style.setProperty("--font-chat", chatFont);
 }
 
-interface SettingsContextValue {
+interface SettingsContextValue extends SettingsStore {
   settings: Settings;
   resolvedTheme: ResolvedTheme;
   resolvedEntry: DrawnTheme;
   /** the Omarchy theme the server says this device is in, followed or not; null on a device that sent none */
   omarchyTheme: OmarchyTheme | null;
   resolvedLanguage: Language;
-  /** this tab's settings as of now, a change React has not drawn yet included: what runs outside a render (a document from the server, a save's answer) judges against this, never against the last render */
-  own: () => Settings;
-  /** `changed` is called at once after each change to this tab's settings, before React draws it; the result stops it */
-  watch: (changed: () => void) => () => void;
-  /** a function is handed what is stored now (another tab's saved change included) */
-  update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -829,8 +824,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return () => { watchers.current.delete(changed); };
   }, []);
 
+  const store = useMemo<SettingsStore>(() => ({ own, watch, update }), [own, watch, update]);
   const value = useMemo(() => ({ settings, resolvedTheme, resolvedEntry, omarchyTheme, resolvedLanguage, own, watch, update }), [settings, resolvedTheme, resolvedEntry, omarchyTheme, resolvedLanguage, own, watch, update]);
-  return createElement(SettingsRefContext.Provider, { value: held }, createElement(SettingsContext.Provider, { value }, children));
+  return createElement(
+    SettingsStoreContext.Provider,
+    { value: store },
+    createElement(
+      ResolvedLanguageContext.Provider,
+      { value: resolvedLanguage },
+      createElement(SettingsRefContext.Provider, { value: held }, createElement(SettingsContext.Provider, { value }, children)),
+    ),
+  );
 }
 
 export function useSettings(): SettingsContextValue {

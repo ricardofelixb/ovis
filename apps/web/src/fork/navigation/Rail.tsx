@@ -16,7 +16,7 @@ export function ForkPlaceButtons({ footer = false, wide = false }: { footer?: bo
   const t = useT();
   if (footer && wide && settings.navigation === "rail") return null;
   return <>
-    {settings.pullRequests && <PlaceButton footer={footer} label={t("Pull requests")} icon={GitPullRequest} current={place === "github"} onClick={() => setPlace("github")} />}
+    {settings.showPullRequests && <PlaceButton footer={footer} label={t("Pull requests")} icon={GitPullRequest} current={place === "github"} onClick={() => setPlace("github")} />}
     {settings.notes && <PlaceButton footer={footer} label={t("Notes")} icon={Notebook} current={place === "notes"} onClick={() => setPlace("notes")} />}
   </>;
 }

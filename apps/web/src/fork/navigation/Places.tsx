@@ -16,7 +16,7 @@ export function ForkPlaceSection({ children, drawerOpen, onOpenItem, ...props }:
   const hasOpenNote = useHasOpenNote();
   const hasOpen = (place === "github" && hasOpenPull) || (place === "notes" && hasOpenNote);
   const t = useT();
-  const current = (place === "github" && settings.pullRequests) || (place === "notes" && settings.notes);
+  const current = (place === "github" && settings.showPullRequests) || (place === "notes" && settings.notes);
   const shown = current && (props.wide || drawerOpen);
   usePhoneSheetBack(closePlace, shown && !props.wide, true, true);
   const wasDrawerOpen = useRef(drawerOpen);

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act, useState } from "react";
 import type { WorktreeListing } from "../../../../../packages/protocol/protocol.ts";
 import { createGithubFilesReader } from "../../../../host/fork/routes/github.ts";
+import { GitHubPage } from "../../components/SettingsGitHubPage.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } from "./GithubInbox.tsx";
@@ -29,7 +30,6 @@ beforeEach(() => {
     if (url.startsWith(DETAIL)) return detailUnread();
     calls++; expect(url).toBe("/api/fork/github/pulls"); return Response.json(payload, { status: responseCode });
   } });
-  window.localStorage.setItem("ovis:settings", JSON.stringify({ pullRequests: true }));
   refreshGithubListing();
   setPlace("workspaces");
 });
@@ -46,8 +46,8 @@ const saysName = (node: Node, name: string): boolean => [...node.childNodes].som
 const button = (name: string) => [...page.container.querySelectorAll("button")].find((node) => node.getAttribute("aria-label") === name || saysName(node, name))!;
 const click = (name: string) => act(async () => button(name).click());
 const unmount = () => page.render(null);
-async function rail(navigation: "upstream" | "rail", pullRequests: boolean, notes = false) {
-  window.localStorage.setItem("ovis:settings", JSON.stringify({ navigation, pullRequests, notes }));
+async function rail(navigation: "upstream" | "rail", showPullRequests: boolean, notes = false) {
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ navigation, showPullRequests, notes }));
   await page.render(<SettingsProvider>{navigation === "rail" ? <ForkWorkspaceRail onSettings={() => {}} /> : <ForkPlaceButtons />}</SettingsProvider>);
 }
 
@@ -114,7 +114,7 @@ test("opens phone PR fullscreen outside the drawer and restores list scroll on B
 });
 
 test("opens phone note fullscreen outside the drawer and returns to the notes list on Back", async () => {
-  window.localStorage.setItem("ovis:settings", JSON.stringify({ pullRequests: true, notes: true }));
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
   Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
     if (url === "/api/fork/notes") return Response.json({ notes: [{ path: "todo.md", title: "Todo", folder: "", updated_at: "2026-01-01T00:00:00Z", text: "buy milk" }] });
     if (url.startsWith("/api/fork/notes/file?")) return Response.json({ path: "todo.md", updated_at: "2026-01-01T00:00:00Z", text: "buy milk" });
@@ -242,6 +242,27 @@ test("Default navigation offers Pull requests and Notes without a rail", async (
   await rail("upstream", true, true);
   const labels = [...page.container.querySelectorAll("button")].map((node) => node.getAttribute("aria-label"));
   expect(labels).toEqual(["Pull requests", "Notes"]);
+});
+
+test("the shared GitHub switch closes the fork inbox and keeps Notes available", async () => {
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
+  await page.render(<SettingsProvider>
+    <GitHubPage />
+    <ForkPlaceButtons />
+    <ForkPlaceSection wide drawerOpen watching={false} onOpened={() => {}}>Workspace list</ForkPlaceSection>
+    <ForkPlacePane wide watching={false} onOpenList={() => {}} onOpened={() => {}} />
+  </SettingsProvider>);
+  await click("Pull requests");
+  await click("Fix this");
+  expect(page.container.querySelector(".fork-github-pull")).not.toBeNull();
+  await click("Show pull requests");
+  expect(button("Pull requests")).toBeUndefined();
+  expect(button("Notes")).toBeDefined();
+  expect(page.container.querySelector(".fork-github-pane")).toBeNull();
+  expect(page.container.textContent).toContain("Workspace list");
+  await click("Show pull requests");
+  expect(button("Pull requests")).toBeDefined();
+  expect(page.container.querySelector(".fork-github-pane")).toBeNull();
 });
 
 test("loads once, opens the page beside the list, and refreshes without redirecting", async () => {

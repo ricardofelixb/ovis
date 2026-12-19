@@ -27,7 +27,7 @@ describe("fork settings compatibility", () => {
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: false, moreViewToggle: false, agentsView: "default", foldSubAgents: false, hideBrand: false,
       piLiveVoice: false,
-      computerView: false, pullRequests: false, readAloud: false });
+      computerView: false, readAloud: false });
   });
 
   it("preserves implicit fork defaults without changing storage while loading", () => {
@@ -36,7 +36,7 @@ describe("fork settings compatibility", () => {
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: true, moreViewToggle: true, agentsView: "default", foldSubAgents: true, hideBrand: true,
       piLiveVoice: true,
-      computerView: true, pullRequests: true, readAloud: true });
+      computerView: true, readAloud: true });
     expect(loadSettings().keyBarItems).toContainEqual({ type: "modifier", modifier: "super" });
     expect(records.get("ovis:settings")).toBe(raw);
     expect(records.size).toBe(1);
