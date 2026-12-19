@@ -35,7 +35,7 @@ async function draw(saved: Record<string, unknown>, props: { role?: string } = {
   Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} });
   Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: page.window.ResizeObserver });
   spyOn(usage, "useUsage").mockReturnValue({
-    loading: false, refresh() {},
+    loading: false, refresh() {}, sourceStatus: { kind: "local" },
     report: { providers: [{
       id: "codex", key: "codex", account: null, plan: null, problem: null, checked_at: null,
       windows: [{ kind: "session", scope: null, used_percent: 20, resets_at: null, starts_at: null }],
