@@ -98,13 +98,16 @@ async function checkPullRequestsOverview(page: Page) {
 
 async function checkGithub(page: Page, url: string, enabled: boolean) {
   await page.setViewportSize({ width: 1200, height: 900 });
-  await page.goto(`${url}?pane=${encodeURIComponent(panes.cli)}&view=chat`);
+  await page.goto(`${url}?pane=${encodeURIComponent(panes.cli)}&view=chat${enabled ? "" : "&hidePullRequests=1"}`);
   const drawer = page.locator("#workspace-drawer");
   await drawer.locator(".machine-group").first().waitFor();
-  await checkPullRequestsOverview(page);
   const github = drawer.getByRole("button", { name: "Pull requests", exact: true });
-  assert.equal(await github.count(), enabled ? 1 : 0);
-  if (!enabled) return;
+  if (!enabled) {
+    assert.equal(await github.count(), 0, "the shared switch hides the fork inbox");
+    assert.equal(await page.locator(".app-header").getByRole("button", { name: "Pull requests", exact: true }).count(), 0, "the shared switch hides the workspace overview");
+    return;
+  }
+  await checkPullRequestsOverview(page);
   await github.click();
   await page.getByRole("region", { name: "Review requested", exact: true }).waitFor();
   if (await drawer.locator(".fork-rail").count()) assert.equal(await github.getAttribute("aria-current"), "page");
@@ -179,7 +182,10 @@ await withDemoBrowser({
   for (const legacy of [false, true]) {
     const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {
-      await context.addInitScript((legacy) => localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, ...(legacy ? { contextCircle: true } : {}) })), legacy);
+      await context.addInitScript((legacy) => {
+        const hidePullRequests = new URLSearchParams(location.search).has("hidePullRequests");
+        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, ...(legacy ? { contextCircle: true } : {}), ...(hidePullRequests ? { showPullRequests: false } : {}) }));
+      }, legacy);
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -220,7 +226,8 @@ await withDemoBrowser({
         assert.deepEqual(voiceFrames.filter((frame) => frame.type === "set-muted"), [{ type: "set-muted", muted: true }, { type: "set-muted", muted: false }]);
         assert.ok(voiceFrames.some((frame) => frame.type === "stop"));
       }
-      await checkGithub(page, url, legacy);
+      if (!legacy) await checkGithub(page, url, false);
+      await checkGithub(page, url, true);
       if (legacy) {
         await page.evaluate(() => {
           localStorage.setItem("ovis:fork-settings", JSON.stringify({ navigation: "upstream" }));
