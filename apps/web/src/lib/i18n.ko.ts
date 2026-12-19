@@ -3,6 +3,7 @@ import { withForkI18n } from "../fork/i18n/i18nParts.ts";
 import { SETTINGS_KO } from "./i18n/settings.ko.ts";
 import { SETTINGS_ACCESS_KO } from "./i18n/settings-access.ko.ts";
 import { SETTINGS_AGENTS_KO } from "./i18n/settings-agents.ko.ts";
+import { SETTINGS_GITHUB_KO } from "./i18n/settings-github.ko.ts";
 import { SETTINGS_COMPOSER_KO } from "./i18n/settings-composer.ko.ts";
 import { SETTINGS_HELP_KO } from "./i18n/settings-help.ko.ts";
 import { SETTINGS_LAYOUT_KO } from "./i18n/settings-layout.ko.ts";
@@ -776,11 +777,14 @@ const BASE: Record<string, string> = {
   "Most used": "사용량 순",
   "Draft": "초안",
   "Pull requests": "풀 리퀘스트",
+  "Fit to screen": "화면에 맞춤",
+  "Wrap to screen": "화면 폭에 맞춰 줄바꿈",
+  "Original width": "원래 폭으로 보기",
 };
 
 export const KO_PARTS: Record<string, Record<string, string>> = withForkI18n({
   base: BASE,
-  settings: { ...SETTINGS_KO, ...SETTINGS_ACCESS_KO, ...SETTINGS_COMPOSER_KO, ...SETTINGS_LAYOUT_KO, ...SETTINGS_GHOSTTY_KO, ...SETTINGS_AGENTS_KO, ...SETTINGS_HELP_KO },
+  settings: { ...SETTINGS_KO, ...SETTINGS_ACCESS_KO, ...SETTINGS_COMPOSER_KO, ...SETTINGS_LAYOUT_KO, ...SETTINGS_GHOSTTY_KO, ...SETTINGS_AGENTS_KO, ...SETTINGS_GITHUB_KO, ...SETTINGS_HELP_KO },
   terminal: TERMINAL_KO,
   composer: COMPOSER_KO,
   chat: CHAT_KO,

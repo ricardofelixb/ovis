@@ -5,6 +5,8 @@ import { openPage, type Page } from "../lib/page.fixture.ts";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
+import { usePressMenu } from "../lib/usePressMenu.ts";
+import { HostedPcLink } from "./MachineHeader.tsx";
 import { PagePcs } from "./PagePcs.tsx";
 import { MachineActionBanner, MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
@@ -304,6 +306,26 @@ it("names the PC Remove PC asks about with the tail that tells it from another P
   expect(document.querySelector('[role="alertdialog"]')!.textContent).toStartWith("Remove PC Box · 29c6?");
 });
 
+it("leaves the hosted link's context menu and modified click to the browser", async () => {
+  let opened = 0;
+  function Header() {
+    const handlers = usePressMenu(() => { opened++; });
+    return <header {...handlers}><HostedPcLink name="Desk" href="https://app.ovis.sh/" /></header>;
+  }
+  await page.render(<SettingsProvider><Header /></SettingsProvider>);
+  const target = page.one("a svg");
+  const mouse = (type: string, button: number, ctrlKey = false) =>
+    new page.window.MouseEvent(type, { bubbles: true, cancelable: true, button, ctrlKey }) as unknown as Event;
+  expect(target.dispatchEvent(mouse("mousedown", 2))).toBe(true);
+  expect(target.dispatchEvent(mouse("contextmenu", 2))).toBe(true);
+  expect(target.dispatchEvent(new page.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "F10", shiftKey: true }) as unknown as Event)).toBe(true);
+  let reached = false;
+  target.addEventListener("click", event => { reached = !event.defaultPrevented; event.preventDefault(); }, { once: true });
+  target.dispatchEvent(mouse("click", 0, true));
+  expect(reached).toBe(true);
+  expect(opened).toBe(0);
+});
+
 it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding the PC", async () => {
   await mount([local, sshPc({ id: "d", name: "Box", state: "connected", error: null })]);
   const title = page.one('section[aria-label="PC Box"]').querySelector<HTMLButtonElement>("button.machine-title")!;
@@ -312,6 +334,19 @@ it("opens a PC's menu on Ctrl+click, where no contextmenu comes, without folding
   await act(async () => { title.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, button: 0, clientX: 10, clientY: 10 }) as unknown as Event); });
   expect(document.querySelector('[data-item="new"]')).not.toBeNull();
   expect(title.getAttribute("aria-expanded")).toBe(folded);
+});
+
+it("names the host beside account PCs even before the first connection is added", async () => {
+  const machines = [{ ...local, server_id: "a".repeat(32) }];
+  await mount(machines);
+  expect(page.container.querySelector(".machine-header")).toBeNull();
+  const office = { server_id: "b".repeat(32), server_public_key: "key", relay: "wss://relay.ovis.sh", name: "Office" };
+  const source = { account: async () => "acct", list: async () => ({ account: "acct", pcs: [office] }), admit: async () => {} };
+  await page.render(<SettingsProvider><PagePcs shown watching accountSource={source} machines={machines}>{createElement(MachineSidebar, {
+    machines, selectedMachineId: "local", selectedPaneId: null, activity, actions,
+    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+  })}</PagePcs></SettingsProvider>);
+  expect([...page.container.querySelectorAll(".machine-header .machine-name")].map(el => el.textContent)).toEqual(["Desk", "Office"]);
 });
 
 it("says on the desktop's link row why an account PC that answers could not be opened, and checks it again through the window's list", async () => {

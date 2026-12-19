@@ -72,17 +72,35 @@ A PC joins the account with one press of **Add this PC to my account** on its ow
 page is signed in to the account. The PC proves its relay key to the account service, the service
 lists it, and the account's devices open it from then on. From a terminal, `ovis add` does the same.
 
-**Add to this PC** next to another PC of the account in the sidebar lets this PC open that one, and
-the sidebar's automatic add takes the same path. This PC makes a key for it, its page posts an
-admission for that key under the account's sign-in, and this PC proves its own relay identity to the
-other PC (`pair-intent-pc-vouched` with `pair-pc-proof`). The other PC lets it in with nothing to
-approve, as it lets in a device of the account, once it has an eligible driving member of the account,
-the admission is fresh, and the account still lists the other PC itself. The admission and the proof
-stand in for an approval: no device is asked. The source PC's name on that row is the one it gives
-itself. It joins as a device that only watches ([remote-pcs.md](remote-pcs.md)) and stays the
-account's: it goes when the account stops listing that PC or its link to the account is cleared (a move
-to another account carries it along, as it carries the PC's other rows), and Revoke, Revoke all and a removed key there
-keep it out as they keep out any device.
+On a PC's own web page, expand another PC in the sidebar to open it with the browser's registered
+sign-in key. The browser checks the directory key against the PC's ID. It connects to the PC over
+the relay, and that PC decides what this device may do. The page keeps at most three such sessions
+open. Folding an unused PC releases its session after two minutes. Hiding the page closes them,
+and a sign-out drops the browser's trees. A PC that the host already controls keeps its route.
+An existing shared view-only connection stays saved and the browser's own tree takes its place
+in the list while available.
+
+A device-code sign-in cannot register a device key. If the browser has no registered key, a ↗
+opens that PC in the configured Ovis web app in a new tab. The URL contains only the verified
+PC ID. The web app uses its own sign-in, and the destination PC decides its permissions.
+A saved view-only row keeps its fold button beside the link.
+
+**Add to this PC** in earlier versions saved a [view-only connection](remote-pcs.md) on the PC serving the page.
+Servers with `OVIS_SIDEBAR_AUTO_LINK_ACCOUNT_PCS=1` still use this form of automatic linking.
+For example, if you open your workstation's page in a laptop browser and add a Mac, the
+workstation can now show the Mac's sessions. The green dot means the Mac answered a check.
+The sidebar shows a failed connection's reason below the Mac's name.
+
+The workstation makes a key. Its page posts an admission for that key under the account's sign-in.
+The workstation proves its relay identity to the Mac (`pair-intent-pc-vouched` with `pair-pc-proof`).
+The Mac checks the proof, a fresh admission, its own account listing and whether an account device
+can still drive it. A device signed in through the account counts even if it never paired locally.
+This check grants no right to approve another device or issue a pairing code. The sidebar's optional
+automatic add uses the same checks.
+
+The Mac lists the workstation under the name it gives itself. The connection ends when the account
+stops listing the Mac or its account link is cleared. Moving the Mac to another account carries this
+row along with its other rows. Revoke, Revoke all and a removed key still keep the workstation out.
 
 ### Adding a PC over SSH
 

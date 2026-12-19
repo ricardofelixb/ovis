@@ -248,7 +248,7 @@ await withDemoBrowser({ tempPrefix: "ovis-pixel-office-", prefix: "/", afterTran
       if (!screen.phone) {
         await page.evaluate(() => {
           const settings = JSON.parse(localStorage.getItem("ovis:fork-settings")!);
-          localStorage.setItem("ovis:fork-settings", JSON.stringify({ ...settings, navigation: "rail", pullRequests: true, notes: true }));
+          localStorage.setItem("ovis:fork-settings", JSON.stringify({ ...settings, navigation: "rail", notes: true }));
         });
         await visit();
         await drawer.locator(".fork-office-desk").first().waitFor();

@@ -277,6 +277,12 @@ const STATIC_ROUTES: Record<string, (paneId: string) => Response> = {
   "/api/plugins/actions": () => json({ plugins: PLUGINS } satisfies PluginActionsResponse),
   "/api/voice": () => noStore({ configured: false, source: null, ...VOICE_DEFAULTS } satisfies VoiceStatus),
   "/api/voice/config": () => error("demo", "the demo saves no OpenAI key", 409),
+  "/api/commands/artifact": () => error("artifact_missing", "No worker files in the demo.", 404),
+  "/api/commands/worker": () => error("task_unavailable", "The demo does not start workers.", 409),
+  "/api/commands/jobs": () => error("exec_unsupported", "The demo does not run jobs.", 409),
+  "/api/commands/exec": () => error("exec_unsupported", "The demo does not run commands.", 409),
+  ...sameRoutes(["/api/native-tasks", "/api/native-tasks/start", "/api/native-tasks/cancel", "/api/native-tasks/report"],
+    () => error("task_unavailable", "The demo does not run native workers.", 409)),
   "/api/voice/transcribe": () => error("voice_not_configured", "transcription is unavailable in the demo", 409),
 };
 
@@ -422,6 +428,10 @@ export async function route(url: URL, method: string, init: RequestInit | undefi
     const report = usageReport();
     const removed = report.providers.filter((account) => removedUsageAccounts.has(account.key));
     return noStore({ ...report, providers: report.providers.filter((account) => !removedUsageAccounts.has(account.key)), ...(removed.length > 0 ? { removed } : {}) });
+  }
+  if (path === "/api/usage/shared") {
+    const report = usageReport();
+    return noStore({ ...report, providers: report.providers.filter((account) => !removedUsageAccounts.has(account.key)).map(({ statusline_offer: _offer, ...account }) => account) });
   }
   if (path === "/api/usage/accounts") {
     if (method !== "DELETE" && method !== "POST") return error("method_not_allowed", "Use DELETE or POST /api/usage/accounts", 405);

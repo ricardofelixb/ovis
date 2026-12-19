@@ -3,6 +3,7 @@ import { withForkI18n } from "../fork/i18n/i18nParts.ts";
 import { SETTINGS_JA } from "./i18n/settings.ja.ts";
 import { SETTINGS_ACCESS_JA } from "./i18n/settings-access.ja.ts";
 import { SETTINGS_AGENTS_JA } from "./i18n/settings-agents.ja.ts";
+import { SETTINGS_GITHUB_JA } from "./i18n/settings-github.ja.ts";
 import { SETTINGS_COMPOSER_JA } from "./i18n/settings-composer.ja.ts";
 import { SETTINGS_HELP_JA } from "./i18n/settings-help.ja.ts";
 import { SETTINGS_LAYOUT_JA } from "./i18n/settings-layout.ja.ts";
@@ -778,11 +779,14 @@ const BASE: Record<string, string> = {
   "Most used": "使用量が多い順",
   "Draft": "ドラフト",
   "Pull requests": "プルリクエスト",
+  "Fit to screen": "画面に合わせる",
+  "Wrap to screen": "画面の幅で折り返す",
+  "Original width": "元の幅で表示",
 };
 
 export const JA_PARTS: Record<string, Record<string, string>> = withForkI18n({
   base: BASE,
-  settings: { ...SETTINGS_JA, ...SETTINGS_ACCESS_JA, ...SETTINGS_COMPOSER_JA, ...SETTINGS_LAYOUT_JA, ...SETTINGS_GHOSTTY_JA, ...SETTINGS_AGENTS_JA, ...SETTINGS_HELP_JA },
+  settings: { ...SETTINGS_JA, ...SETTINGS_ACCESS_JA, ...SETTINGS_COMPOSER_JA, ...SETTINGS_LAYOUT_JA, ...SETTINGS_GHOSTTY_JA, ...SETTINGS_AGENTS_JA, ...SETTINGS_GITHUB_JA, ...SETTINGS_HELP_JA },
   terminal: TERMINAL_JA,
   composer: COMPOSER_JA,
   chat: CHAT_JA,

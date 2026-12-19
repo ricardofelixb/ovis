@@ -233,6 +233,7 @@ export function terminalMountHarness() {
   async function mountTerminal(options: {
     fixed?: boolean;
     follow?: boolean;
+    keepWidth?: boolean;
     mirrorWrap?: boolean;
     coarse?: boolean;
     narrow?: boolean;
@@ -271,6 +272,7 @@ export function terminalMountHarness() {
     const followCursorRef = ref<() => void>(noop);
     const fixedGridRef = ref(options.fixed ?? false);
     const followRef = ref(options.follow ?? false);
+    const keepWidthRef = ref(options.keepWidth ?? false);
     const mirrorWrapRef = ref(options.mirrorWrap ?? false);
     const coarseRef = ref(options.coarse ?? false);
     const socketRef = ref<TerminalMountDeps["socketRef"]["current"]>(null);
@@ -308,6 +310,7 @@ export function terminalMountHarness() {
       fixedGridRef,
       followCursorRef,
       followRef,
+      keepWidthRef,
       frameGateRef: ref(new FrameGate()),
       heldRef: ref(false),
       hostRef: ref(host),
@@ -390,7 +393,7 @@ export function terminalMountHarness() {
       scrollbackBytesRef: ref(10_000_000),
       predictiveEchoRef: ref({ mode: "off", underline: true }),
       shownRef: ref(true),
-      sizesPty: () => !options.fixed && !options.follow,
+      sizesPty: () => !options.fixed && !options.follow && !keepWidthRef.current,
       socketRef,
       stackRef: ref(null),
       stalledRef: ref(false),

@@ -1,4 +1,4 @@
-import { lazy, useEffect } from "react";
+import { lazy, useEffect, useMemo } from "react";
 import { LazySurface } from "../components/LazySurface.tsx";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { pageTitle } from "../lib/headerSessions.ts";
@@ -24,14 +24,16 @@ export function useForkApp({ machines, allMachines }: {
   useSpeakReplies(allMachines);
   useInboxWidget();
   const desktopId = screenMachineId ?? keptScreenId;
+  const desktopName = desktopId === null ? null : machineName(desktopId);
+  const desktopHidden = screenMachineId === null;
+  const computerView = useMemo(() => desktopId !== null && desktopName !== null ? (
+    <LazySurface key={desktopId} mode="page" hidden={desktopHidden} onClose={() => setScreenMachineId(null)}>
+      <ComputerView machineId={desktopId} machineName={desktopName} hidden={desktopHidden} />
+    </LazySurface>
+  ) : null, [desktopId, desktopName, desktopHidden, setScreenMachineId]);
   return {
     ...notificationState,
-    screenMachineId, setScreenMachineId, machineName, forgetComputerLogins,
-    computerView: desktopId !== null ? (
-      <LazySurface key={desktopId} mode="page" hidden={screenMachineId === null} onClose={() => setScreenMachineId(null)}>
-        <ComputerView machineId={desktopId} machineName={machineName(desktopId)} hidden={screenMachineId === null} />
-      </LazySurface>
-    ) : null,
+    screenMachineId, setScreenMachineId, machineName, forgetComputerLogins, computerView,
     phoneVoice: <PiVoiceView />,
   };
 }

@@ -16,8 +16,8 @@ async function open({ newContext, baseUrl }: DemoBrowserSession, viewport: { wid
   const context = await newContext({ viewport, isMobile: true, hasTouch: true });
   try {
     await context.addInitScript(({ theme, navigation }) => {
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, theme }));
-      localStorage.setItem("ovis:fork-settings", JSON.stringify({ navigation, pullRequests: true, notes: true }));
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, theme, showPullRequests: true }));
+      localStorage.setItem("ovis:fork-settings", JSON.stringify({ navigation, notes: true }));
     }, { theme, navigation });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -102,10 +102,11 @@ await withDemoBrowser({
     await open(session, { width: 1280, height: 900 }, "dark", `?pane=${encodeURIComponent(panes.api)}`, async (page) => {
       const chrome = page.locator(".app-header").locator(".new-workspace-button, .sidebar-toggle, .header-tabs");
       const header = page.locator(".app-header");
+      const places = page.locator(navigation === "rail" ? ".sidebar > .fork-rail" : "#workspace-drawer .sidebar-footer-row");
       for (const name of ["Notes", "Pull requests"]) {
         assert.equal(await chrome.locator("visible=true").count(), 3);
         const headerHeight = (await header.boundingBox())!.height;
-        await page.getByRole("button", { name, exact: true }).click();
+        await places.getByRole("button", { name, exact: true }).click();
         const place = page.getByRole("region", { name, exact: true });
         await place.waitFor();
         assert.equal(await chrome.locator("visible=true").count(), 0, `${navigation}: ${name} hides workspace chrome`);

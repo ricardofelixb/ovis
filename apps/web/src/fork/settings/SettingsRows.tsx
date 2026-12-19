@@ -5,7 +5,7 @@ import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, BellOff, Building2, GitPullRequest, ListTree, Monitor, Notebook, PanelLeft, PanelTopClose, Smile, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, BellOff, Building2, ListTree, Monitor, Notebook, PanelLeft, PanelTopClose, Smile, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
 import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { AGENTS_VIEWS, NAVIGATIONS, REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
@@ -36,7 +36,6 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
         <Segmented label={t("Navigation|fork")} value={settings.navigation} onChange={(navigation) => update({ navigation })}
           options={NAVIGATIONS.map((navigation) => ({ value: navigation, label: t(navigation === "upstream" ? "Default|fork" : "Rail|fork") }))} />
       </SettingsRow>
-      {toggle("pullRequests", t("Pull requests"), GitPullRequest, t("Your pull requests and the ones waiting for your review, from every GitHub account gh is signed in to on this PC."))}
       {toggle("notes", t("Notes"), Notebook, t("Markdown notes in ~/Notes on this PC, for you and your agents."))}
     </SettingsGroup>}
     {shows("fork-chat") && <SettingsGroup title={t("Chat")} section="fork-chat">

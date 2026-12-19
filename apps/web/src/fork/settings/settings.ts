@@ -29,7 +29,6 @@ export interface ForkSettings {
   piLiveVoice: boolean;
   replyAnimation: ReplyAnimation;
   computerView: boolean;
-  pullRequests: boolean;
   navigation: Navigation;
   readAloud: boolean;
   /** The agents (sidebarPinKey) that read their new replies aloud on this device (voice/speakReplies.tsx). */
@@ -51,7 +50,7 @@ export const FORK_DEFAULTS: ForkSettings = {
   squareCorners: false, moreViewToggle: false,
   foldSubAgents: false, hideBrand: false,
   piLiveVoice: false, replyAnimation: "paragraph",
-  computerView: false, pullRequests: false, navigation: "upstream", readAloud: false, speakingAgents: [],
+  computerView: false, navigation: "upstream", readAloud: false, speakingAgents: [],
   speakEveryone: false, mutedAgents: [],
   muteSubAgents: true, notes: false, agentsView: "default", officeThisWorkspace: false, officeFullHeight: false, piPetsFollowModel: false,
 };
@@ -101,7 +100,7 @@ export function migrateForkSettings(raw: unknown): unknown {
   // Once a new setting is explicit it always wins, including false and a reset to upstream defaults.
   return { ...keyBarDefaults, squareCorners: true, moreViewToggle: true,
     foldSubAgents: true, hideBrand: true,
-    piLiveVoice: true, computerView: true, pullRequests: true, navigation: "rail", readAloud: true, notes: true, ...withNavigation(record) };
+    piLiveVoice: true, computerView: true, navigation: "rail", readAloud: true, notes: true, ...withNavigation(record) };
 }
 
 /** Kept apart from the main record: an older upstream tab must not erase fork choices on save. */

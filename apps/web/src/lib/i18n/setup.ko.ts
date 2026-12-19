@@ -80,7 +80,9 @@ export const SETUP_KO: Record<string, string> = {
   "Agent skills": "에이전트 스킬",
   "Installed {version} · this Ovis {app}": "설치됨 {version} · 이 Ovis {app}",
   "Your copy is customized, so Ovis leaves it as it is: {path}": "직접 고친 사본이라 Ovis가 그대로 둡니다: {path}",
-  "Ovis keeps these skills in ~/.agents/skills and Claude Code's skills folder, current with this version, so an agent in its terminals can use Ovis. A copy you edited or linked stays as it is.": "Ovis는 이 스킬을 ~/.agents/skills와 Claude Code의 스킬 폴더에 이 버전에 맞게 넣어 두어, 터미널의 에이전트가 Ovis를 쓸 수 있게 합니다. 직접 고치거나 링크한 사본은 그대로 둡니다.",
+  "Ovis updates these skills in ~/.agents/skills and in the skills folders of Claude Code and Antigravity when present. Copies you edited or linked stay as they are.": "Ovis는 ~/.agents/skills와 Claude Code, Antigravity가 사용하는 스킬 폴더에 이 스킬을 업데이트합니다. 직접 수정하거나 링크한 사본은 그대로 둡니다.",
   "Removed: Ovis installs none until you install them again.": "제거됨: 다시 설치할 때까지 Ovis가 설치하지 않습니다.",
   "Update to {version}": "{version} 버전으로 업데이트",
+  "Read usage from": "사용량 출처 PC",
+  "Show another connected PC's plan limits here so every PC displays the same usage. Falls back to this PC while offline.": "연결된 다른 PC의 요금제 한도를 여기에 표시해 어느 PC에서나 같은 사용량을 봅니다. 오프라인이면 이 PC의 사용량으로 돌아갑니다.",
 };
