@@ -14,7 +14,7 @@ import { receiveSeen } from "./seenFinishes.ts";
 import { withPairedNotice } from "./pairedNotices.ts";
 import { takeAuthTokenFromUrl } from "./authLink.ts";
 import { machineWithPaneStatus } from "./snapshot.ts";
-import { currentOtherPcs, otherPcServer, pageRoster, useOtherPcRows, withOtherPcs } from "./relay/otherPcs.ts";
+import { currentOtherPcs, otherPcServer, pageRoster, useOtherPcFailures, useOtherPcRows, withOtherPcs } from "./relay/otherPcs.ts";
 import { setAgentRowTokens } from "./agentRowTokens.ts";
 import { stateWatch } from "./agentStateWatch.ts";
 import { RosterLedger, type RosterAnswer } from "./rosterLedger.ts";
@@ -62,20 +62,27 @@ export function useRosterState(desktopDrive = false) {
   useEffect(() => () => machineSessions.closeAll(), [machineSessions]);
   const [store] = useState(() => new RosterStore(currentOtherPcs()?.rows()));
   const pagePc = useOtherPcRows(store);
+  const failures = useOtherPcFailures(currentOtherPcs());
   useSyncExternalStore(store.subscribe, store.structure, store.structure);
   const { roster, others, setMachines } = store;
   const optimisticVersion = useSyncExternalStore(optimisticRoster.subscribe, optimisticRoster.version, optimisticRoster.version);
   const { own, desktopAccountVisible } = useDesktopRoster(roster, desktopDrive);
   const allMachines = useMemo<Machine[]>(() => {
-    // a PC the page's PC only lets this device watch is listed once, as the tree this device opens itself
-    const base = others.length === 0
-      ? withOtherPcs(own, others, pagePc)
-      : (() => {
-        const trees = new Set(others.map((pc) => pc.server_id));
-        return withOtherPcs(own.filter((pc) => !(pc.view_only === true && trees.has(pc.relay?.server_id ?? pc.server_id ?? ""))), others, pagePc);
-      })();
+    // Keep a saved watch link's position when this device can open the same PC itself.
+    const trees = new Map(others.map(pc => [pc.server_id, pc]));
+    const listed = others.length === 0 ? own : own.map(pc => {
+      const id = pc.relay?.server_id ?? pc.server_id;
+      const tree = pc.view_only && id ? trees.get(id) : undefined;
+      if (!id || !tree) return pc;
+      trees.delete(id);
+      // An idle tree and an open still retrying keep their place. Only a failed browser open
+      // gives an already connected host route back to the viewer, with its own id and permissions.
+      if (pc.state === "connected" && tree.state === "disconnected" && failures.has(id)) return pc;
+      return tree;
+    });
+    const base = withOtherPcs(listed, [...trees.values()], pagePc);
     return optimisticRoster.applyToMachines(base);
-  }, [own, others, pagePc, optimisticVersion]);
+  }, [own, others, pagePc, failures, optimisticVersion]);
   // Filter hidden agents after applying the upstream optimistic roster.
   const machines = useHiddenLens(allMachines);
   const [machineRosterLoaded, setMachineRosterLoaded] = useState(false);
@@ -493,6 +500,8 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
       const machine = machinesRef.current.find((m) => m.id === payload.machine_id);
       if (!machine) return;
       const message = payload.message;
+      // a paired PC's own panels changed there (its own `browser-panels` frame): this PC's are told as a machine event
+      if (message.type === "browser-panels") { if (machine.id !== "local") browserPanels.changedOnPc(machine.id); return; }
       if (message.type === "pane-status") {
         onPaneStatus(machine, message, takeNotificationTargetRef);
         pendingStatuses.push({ machineId: machine.id, message });
@@ -540,7 +549,8 @@ export function useRosterEvents({ onPaneMoved, machineSessions, locked, onRoster
     const stop = keepRosterFeed(machineSessions.get("local").socket, getTransport(), {
       ledger: ledger.current,
       polling: (on) => { pollingOnly = on; },
-      opened: () => { flushPaneStatuses(); onRosterStream("opened", pollingOnly); preferencesResubscribedRef.current(); },
+      // a paired PC's word about its own browser panels sent while the stream was down was lost: each of their lists is read again
+      opened: () => { flushPaneStatuses(); onRosterStream("opened", pollingOnly); preferencesResubscribedRef.current(); browserPanels.changedOnPcs(); },
       // lost (the browser reconnects by itself): a shared-settings save waits for that instead of retrying
       lost: () => { setRemotePairings([]); flushPaneStatuses(); onRosterStream("lost"); preferencesDisconnectedRef.current(); },
       // the browser gave up on it (a proxy's 502 during a restart): a save nobody refused stops waiting for

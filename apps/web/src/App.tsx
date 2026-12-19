@@ -58,6 +58,7 @@ import { type Machine, LOCAL_MACHINE, paneStorageId } from "../../../packages/pr
 import type { WorkspacePrSelection } from "./lib/useSidebarPullRequests.ts";
 import { inNativeApp } from "./lib/nativeApp.ts";
 import { useTellAppWhichPc } from "./lib/useTellAppWhichPc.ts";
+import { setUsageMachines } from "./lib/usage.ts";
 import { serverIdOfPath, shellMode } from "./lib/shellMode.ts";
 import { usePairedNotices } from "./lib/usePairedNotices.ts";
 import { takeAuthTokenFromUrl } from "./lib/authLink.ts";
@@ -298,6 +299,7 @@ export function App() {
   const stoppedSessions = useStoppedSessions(machines, (machineId) => !viewOnly(machineId));
   const { health, localFreshness, shownHealth, readLocalHealth } = useLocalHealth();
   useTellAppWhichPc(health === null ? undefined : health.web_ui?.server_id ?? "", machines.find((machine) => machine.id === LOCAL_MACHINE)?.name);
+  useEffect(() => { setUsageMachines(machines); }, [machines]);
   const exposure = health?.lan_exposure ?? health?.direct_exposure;
   const exposureDirect = !health?.lan_exposure || health.lan_exposure.direct === true;
   const noticeScope = serverIdOfPath(window.location.pathname) ?? "";
@@ -834,7 +836,7 @@ export function App() {
 
   return (
     <RosterContext.Provider value={store}>
-    <PagePcs machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} desktopAccountVisible={desktopAccountVisible} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
+    <PagePcs browserDrive={auth?.role === "drive" && auth.via !== "portal" && auth.via !== "open"} machines={machines} onAdded={actions.connectPc} desktopMode={desktopPcMode} desktopAccountVisible={desktopAccountVisible} shown={pcListShown} watching={auth?.role === "watch"} carrierLost={carrierLost !== null} terminal={machineSessions.peek("local")?.socket}>
     <RosterActivity screenName={screenMachineId === null ? null : machineName(screenMachineId)} listed={machines} shown={sidebarMachines} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId}
       presentedPaneId={presentedPaneId} panePresence={panePresence}
       onOpen={onRosterOpen}>

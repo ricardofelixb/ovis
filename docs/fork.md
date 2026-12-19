@@ -1,6 +1,23 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a98ae462b0f68b419701dfa0cc4e835d17117552`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `e632b0d896f0526281d905092919038756b0a1e4`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to e632b0d89
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/routes/dispatch.ts`, `apps/host/routes/request-admission.ts` | Keep the fork route group and pane-view admission alongside upstream native tasks, SDK commands and shared usage. |
+| `apps/host/routes/machine-api.test.ts`, `apps/host/routes/machine-routes.ts` | Keep the Omarchy fixture and fork event feed while adding upstream account error tests and browser caller context. |
+| `apps/host/routes/static.ts` | Keep Computer's tailnet frame policy alongside the configured relay and audio directives for upstream browser account PCs. |
+| `apps/host/services/machines/machine-routing.ts` | Keep the Pi voice and pull request checkout paths alongside upstream commands, browser panels and shared usage. |
+| `apps/web/src/App.tsx`, `apps/web/src/components/MachineSidebar.tsx` | Keep Computer, Pi pets and the sidebar footer alongside upstream browser account access and status. |
+| `apps/web/src/components/Markdown.tsx` | Draw upstream's terminal-grid, Mermaid and SVG diagrams. Keep pull request links and give each diagram and its code fallback one shared word-fade slot. |
+| `apps/web/src/components/PaneTerminal.tsx` | Pass upstream's original-width ref alongside the fork's terminal drag handling. |
+| `apps/web/src/lib/settings-sanitize.ts`, `apps/web/src/lib/settings.legacy-fixture.ts`, `apps/web/src/lib/settings.test.ts`, `apps/web/src/lib/settings.ts` | Keep fork settings, device fallbacks and migration tests alongside terminal display and usage source settings. |
+| `apps/web/src/lib/useMachineRoster.ts` | Use upstream's watch-row position and failed-open fallback. Apply the fork's hidden lens after the optimistic roster, and keep the full roster for selection and pets. |
+| `apps/web/src/main.tsx` | Keep the fork tooltip layer alongside upstream browser PC transport and account callback handling. |
+
+Upstream's roster change in `e632b0d89` replaces the old upstream de-duplication, not the fork's hidden-agent filter. No fork feature is superseded by this sync. The regenerated lockfile still includes the fork's Notes dependencies.
 
 ## Upstream sync to a98ae462b
 
