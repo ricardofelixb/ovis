@@ -27,6 +27,17 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 
 `0e6cc1f06` replaces the local Codex folder-trust backport from PR #7082. `2acd39e98` replaces the drawer, sheet and lightbox motion from PR #7016 and its follow-up. It commits the drawer state on touch end and fixes fixed-position sheet popovers. The separate Android keyboard slide is retained.
 
+All five quick checks passed. The scoped unit runs and browser smoke tests passed after the fixes below. The three legacy-herdr contract files need an isolated herdr 0.9.3, which was unavailable locally. The FAP import boundary timed out during the parallel run and passed all three tests alone.
+
+| Check that failed | Baseline | Fix |
+| --- | --- | --- |
+| Branding icon cache convention | Pre-existing fork failure. Upstream passed. | `958fbab26` updated the fork header's icon version. |
+| Phone GitHub inbox page placement | Pre-existing fork failure. Upstream has no fork inbox. | `307683bc9` waits for the first lazy pull page render. |
+| Codex app-server Unix socket fixtures | Also fails on upstream with the same long scratch directory. | `2c4f50b21` shortened the fixture prefix, and all 452 tests passed. |
+| Phone drawer footer and title | Pre-existing fork failure. Upstream's browser regression passed. | `22e7de6eb` uses the phone tap and checks both footer layouts. |
+
+The merge report's apparent losses in `App.tsx` and `Sidebar.tsx` are the same hooks on the new FAP close helper and scoped office setting. `useSidebarLayout.ts` matches the fork parent because the upstream drawer hooks had already landed there. The remaining flagged imports, motion lines, tests and inventory entries belong to the superseded copies above.
+
 ## Upstream sync to 407de707e
 
 | Conflict | Resolution |
