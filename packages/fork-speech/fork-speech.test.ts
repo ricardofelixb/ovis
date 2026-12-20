@@ -87,6 +87,14 @@ test("identical answers require distinct verified turns, not just another workin
   expect(audio).toEqual(["Again.", "Again."]);
 });
 
+test.each(["◦ Working (3s • esc to interrupt)", "• Reconnecting… (2s • esc to interrupt)"])(
+  "Codex %s marks progress and is never a final", status => {
+    const input = screen(`• Checking.\n\n${status}`);
+    expect(visibleAnswer(input)).toBeNull();
+    expect(visibleAnswer(input, working)).toMatchObject({ kind: "progress", text: "Checking." });
+  },
+);
+
 test("Codex status words are valid prose outside a status row", () => {
   const body = "• Checking.\n\n    ▸ Ran 3 commands\n\n▸ Worked for 2s\n\n• Thinking about on/off\n\n  • 🔇 Off";
   expect(visibleAnswer(screen(body))?.text).toBe("Thinking about on/off\n\n• 🔇 Off");
