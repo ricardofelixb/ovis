@@ -201,6 +201,7 @@ export function beforeCodexNotices(rows: readonly { line: string }[], end: numbe
 const promptRow = /^[›»](?: |$)/;
 const folded = /^ {4,}[▸▾⌕] \S/;
 export const CODEX_PANEL = /^• (?:Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Messages to be submitted after next tool call\b|WAITING$)/;
+export const WORKING = /^[•◦]\s*(?:Working|Reconnecting(?:\.{3}|…)?(?: waiting for network)?)\s*\((?:\d+[hms]\s*)+•\s*esc to interrupt\)$/;
 const activity = /^• (?:(?:Thinking|Reasoning|Working|Editing)(?:$|…|\.\.\.| \([^)]+\)$)|Thought for \d|(?:Error|Failed|Tool output|Tip):)/i;
 
 /** Only for an identity-checked, complete Codex visible screen. The caller confirms completion or opts into live updates. */
@@ -209,8 +210,7 @@ export function visibleAnswer(value: string, { working = false, includeProgress 
   const composer = lastIndex(lines, line => promptRow.test(line));
   const footer = lines.slice(composer + 1).filter(Boolean);
   if (composer < 3 || lines[composer - 1] || !footer.length || footer.length > 2 || footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return null;
-  const body = lines.slice(0, composer);
-  const user = lastIndex(body, line => promptRow.test(line));
+  const body = lines.slice(0, composer), user = lastIndex(body, line => promptRow.test(line));
   const start = Math.max(user, lastIndex(body, line => line.startsWith("▸ ") && CODEX_TURN_FOOTER.test(line.slice(2))));
   if (start < 0) return null;
   const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
@@ -220,9 +220,8 @@ export function visibleAnswer(value: string, { working = false, includeProgress 
   const content = body.map((line, at) => ({ line, at })).filter(row => row.line);
   let end = content[beforeCodexNotices(content, content.length - 1)]!.at + 1, completedFooter = false;
   if (working) {
-    if (!includeProgress) return null;
     if (body[end - 1]?.startsWith("  └ ")) end--;
-    if (!/^• Working \([^)]+• esc to interrupt\)/.test(body[--end] ?? "")) return null;
+    if (!includeProgress || !WORKING.test(body[--end] ?? "")) return null;
   } else if (body[end - 2] === "" && CODEX_TURN_FOOTER.test(body[end - 1]!)) {
     completedFooter = !!body[end - 3] && EMPTY_COMPOSER.test(lines[composer]!) && footer.every(row => FOOTER.test(row.trim()));
     end--;
@@ -236,7 +235,7 @@ export function visibleAnswer(value: string, { working = false, includeProgress 
   }
   if (first === null || first <= start || body[first - 1] !== "") return null;
   const rows = body.slice(first, end), title = rows[0]!;
-  if (activity.test(title) || CODEX_PANEL.test(title) || CODEX_TOOL_CALL.test(title) || CODEX_TURN_FOOTER.test(title.slice(2))) return null;
+  if ([WORKING, activity, CODEX_PANEL, CODEX_TOOL_CALL].some(pattern => pattern.test(title)) || CODEX_TURN_FOOTER.test(title.slice(2))) return null;
   const group = rows.findIndex(line => folded.test(line));
   if (working && group >= 0) rows.length = group;
   if (rows.slice(1).some((line, i) => line && ((!rows[i] && CODEX_TURN_FOOTER.test(line)) || !line.startsWith("  ") || /^\s+[└│├↳]/.test(line) || folded.test(line)))) return null;

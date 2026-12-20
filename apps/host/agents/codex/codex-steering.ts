@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
-import { EMPTY_COMPOSER, MODEL_ROW, FOOTER } from "../../../../packages/fork-speech/index.ts";
+import { EMPTY_COMPOSER, MODEL_ROW, FOOTER, WORKING } from "../../../../packages/fork-speech/index.ts";
 
 export interface CodexSteeringContext { agent: string | null; working: boolean; screen: string }
 interface SteeringIO {
@@ -15,14 +15,13 @@ interface SteeringIO {
   wait?: (ms: number) => Promise<void>;
 }
 
-export const WORKING = /^[•◦]\s*(?:Working|Reconnecting(?:\.{3}|…)?(?: waiting for network)?)\s*\((?:\d+[hms]\s*)+•\s*esc to interrupt\)$/;
 const STEERING_HINT = "Messages to be submitted after next tool call (press esc to interrupt and send immediately)";
 const compact = (text: string) => text.replace(/\s/g, "");
 export function lastLine<T>(lines: T[], matches: (line: T) => boolean): number {
   for (let index = lines.length - 1; index >= 0; index--) if (matches(lines[index]!)) return index;
   return -1;
 }
-export { MODEL_ROW, FOOTER };
+export { MODEL_ROW, FOOTER, WORKING };
 
 /**
  * A native steering panel in the live composer, never a hint quoted in scrollback, whose last
