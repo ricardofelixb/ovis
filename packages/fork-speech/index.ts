@@ -104,7 +104,7 @@ interface Reader<P> extends Options {
   drop(key: string): void;
 }
 
-/** Observe complete snapshots. Change turn on a follow-up even when status stays working. */
+/** Observe complete snapshots. Supply turn only for independently verified prompts, including mid-work follow-ups. */
 export function watchReplies<P extends Pane>(reader: Reader<P>) {
   type Slot = { pane: P; progress: boolean; reply?: Reply | null };
   const pending = new Map<string, Slot>(), line: Slot[] = [];
@@ -163,6 +163,7 @@ export function watchReplies<P extends Pane>(reader: Reader<P>) {
       const { key, status } = pane, before = seen.get(key);
       const working = status === "working", was = before?.status === "working";
       const began = before && (before.turn !== pane.turn || (working && !was));
+      if (before?.turn !== undefined && pane.turn !== undefined && before.turn !== pane.turn) spoken.delete(key);
       if (began || (was && !working)) {
         pending.delete(key);
         if (updates.delete(key) || began) reader.drop(key);
