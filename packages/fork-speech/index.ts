@@ -46,11 +46,12 @@ export function replyToSpeak(paneId: string, turn: Turn): Reply | null {
   return text ? { kind: "final", id: JSON.stringify([paneId, turn.ts, text]), text } : null;
 }
 
-/** A live transcript must end in prose. Don't reach back across work or a new prompt. */
+/** Only commentary can precede ongoing work. Never reach back across a new prompt. */
 export function transcriptAnswer(turns: readonly Turn[], options: Options = {}) {
   const turn = turns.at(-1);
   if (turn?.role !== "assistant") return null;
-  const tail = turnSegments(turn.parts, "codex").at(-1);
+  const segments = turnSegments(turn.parts, "codex");
+  const tail = segments.at(-1)?.kind === "work" && segments.at(-2)?.kind === "commentary" ? segments.at(-2) : segments.at(-1);
   if (!tail || tail.kind === "work") return null;
   const kind = tail.kind === "commentary" ? "progress" : "final";
   if (kind === "progress" && !options.includeProgress) return null;
