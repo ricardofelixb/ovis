@@ -82,6 +82,20 @@ test("unbound Codex: completed short tool groups need no leading Worked divider"
   }
 });
 
+test("a complete footer stays outside speech even before wrapped usage and terminal notices", () => {
+  const terminal = "  1 background terminal running · /ps to view · /stop to close";
+  const limit = "  ⚠ weekly 14% left";
+  const heads = "  ⚠ Heads up, you have less than 5% of your weekly limit left. Run /status for a breakdown.";
+  for (const notice of [terminal, limit, heads, [heads.replace("weekly", "wee\n  kly"), terminal, limit].join("\n\n")]) {
+    const input = screen(`• Answer.\n\n  Worked for 3s\n\n${notice}`);
+    expect(visibleAnswer(input)?.text).toBe("Answer.");
+    expect(visibleAnswer(input)?.completedFooter).toBe(true);
+    expect(visibleAnswer(input.replace("Ask Codex to do anything", "draft"))?.completedFooter).toBe(false);
+  }
+  expect(visibleAnswer(screen("• Answer."))?.completedFooter).toBe(false);
+  expect(visibleAnswer(screen("• Answer.\n\n  Worked for 3s\n\n  ⚠ unknown notice"))).toBeNull();
+});
+
 test("Codex's footed answer excludes calls, folded output, and terminal tips", () => {
   const footed = (body: string) => screen(`${body}\n\n  Worked for 4s • 1:18 PM`);
   for (const row of ["• You ran pwd", "• Checking.\n\n    ▾ Running pwd", "• Checking.\n    ⌕ Searching files", "• Tip: Press tab"]) {
