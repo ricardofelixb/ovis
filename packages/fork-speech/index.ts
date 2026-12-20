@@ -185,6 +185,32 @@ export function codexAnswerStart(lines: readonly string[], last: number): number
   while (last > 0 && /^(?:\s|$)/.test(lines[last]!)) last--;
   return lines[last]?.startsWith("• ") ? last : null;
 }
+export const EMPTY_COMPOSER = /^[›»](?:\s+Ask Codex to do anything)?$/;
+export const MODEL_ROW = /^\S+(?:[ \t]+\S+){0,3}[ \t]+(?:default|minimal|none|low|medium|high|xhigh|max|ultra)(?:[ \t]+[Ff]ast)?[ \t]*·/;
+export const FOOTER = new RegExp(`${MODEL_ROW.source}|^(?:\\d+% context left\\b|⚠\\s*\\d+\\s*warnings?\\b|(?:←[^·]*·\\s*)?\\?\\s*for shortcuts\\b|[/\\\\]|[A-Za-z]:\\\\)`);
+const limit = "(?:5h|daily|weekly|monthly|annual|usage|secondaryusage)", left = "(?:<1|100|\\d{1,2})%";
+const reset = `·resetsat${clock.replace(" ", "")}(?:on\\d{1,2}[A-Z][a-z]{2})?`;
+const notice = new RegExp(`^⚠(?:${limit}|monthlyspend)(?:limit:(?:only)?${left}left(?:${reset})?(?:·/status)?|${left}left)$`, "u");
+const headsUp = new RegExp(`^⚠Headsup,youhavelessthan(?:100|\\d{1,2})%ofyour${limit}limitleft\\.(?:Run/statusforabreakdown\\.)?$`, "u");
+export function codexUsageNotice(rows: readonly string[]): "limit" | "heads-up" | null {
+  const joined = rows.join("").replace(/\s/gu, "");
+  return notice.test(joined) ? "limit" : headsUp.test(joined) ? "heads-up" : null;
+}
+/** A notice can wrap mid-word. Accept one of each, only whole (the longest spans 82 non-space characters). */
+export function beforeCodexNotices(rows: readonly { line: string }[], end: number) {
+  const seen = new Set<string>();
+  while (end >= 0 && seen.size < 3) {
+    let start = end, text = rows[end]!.line.trim();
+    const background = /^[1-9]\d* background terminals? running · \/ps to view · \/stop to close$/.test(text);
+    text = text.replace(/\s/gu, "");
+    while (!background && start > 0 && !text.startsWith("⚠") && text.length < 82) text = rows[--start]!.line.replace(/\s/gu, "") + text;
+    const kind = background ? "background" : text.length <= 82 && codexUsageNotice([text]);
+    if (!kind || seen.has(kind)) break;
+    seen.add(kind);
+    end = start - 1;
+  }
+  return end;
+}
 const promptRow = /^[›»](?: |$)/;
 const folded = /^ {4,}[▸▾⌕] \S/;
 const activity = /^• (?:Edited|Editing|Thinking|Thought|Reasoning|Worked|Working|Error|Failed|Tool output)\b|^• Tip:/i;
@@ -203,12 +229,16 @@ export function visibleAnswer(value: string, { working = false, includeProgress 
   for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
   const prompt = promptLines.join("\n");
   if (body[start + (start === user ? promptLines.length : 1)] !== "") return null;
-  let end = lastIndex(body, Boolean) + 1;
+  const content = body.map((line, at) => ({ line, at })).filter(row => row.line);
+  let end = content[beforeCodexNotices(content, content.length - 1)]!.at + 1, completedFooter = false;
   if (working) {
     if (!includeProgress) return null;
     if (body[end - 1]?.startsWith("  └ ")) end--;
     if (!/^• Working \([^)]+• esc to interrupt\)/.test(body[--end] ?? "")) return null;
-  } else if (body[end - 2] === "" && CODEX_TURN_FOOTER.test(body[end - 1]!)) end--;
+  } else if (body[end - 2] === "" && CODEX_TURN_FOOTER.test(body[end - 1]!)) {
+    completedFooter = !!body[end - 3] && EMPTY_COMPOSER.test(lines[composer]!) && footer.every(row => FOOTER.test(row.trim()));
+    end--;
+  }
 
   // Work may follow an update but never a final. Never cross the latest prompt or divider.
   let first = codexAnswerStart(body, end - 1);
@@ -220,10 +250,10 @@ export function visibleAnswer(value: string, { working = false, includeProgress 
   const rows = body.slice(first, end);
   const group = rows.findIndex(line => folded.test(line));
   if (working && group >= 0) rows.length = group;
-  if (rows.slice(1).some(line => line && (!line.startsWith("  ") || /^\s+[└│├↳]/.test(line) || folded.test(line)))) return null;
+  if (rows.slice(1).some((line, i) => line && ((!rows[i] && CODEX_TURN_FOOTER.test(line)) || !line.startsWith("  ") || /^\s+[└│├↳]/.test(line) || folded.test(line)))) return null;
   const text = rows.map(line => line.slice(2)).join("\n").trimEnd();
   const kind = working ? "progress" : "final";
-  return text ? { kind, text, id: JSON.stringify([prompt, kind, text]), prompt, promptTime: undefined, answerTime: undefined } as const : null;
+  return text ? { kind, text, completedFooter, id: JSON.stringify([prompt, kind, text]), prompt, promptTime: undefined, answerTime: undefined } as const : null;
 }
 
 /** The words a listener should hear: code blocks, tables, images and addresses go, link text and prose stay. */

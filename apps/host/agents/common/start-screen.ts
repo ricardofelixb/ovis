@@ -1,3 +1,4 @@
+import { codexUsageNotice } from "../../../../packages/fork-speech/index.ts";
 import type { ConversationMetadata, ConversationResponse } from "../../../../packages/protocol/protocol.ts";
 
 /**
@@ -65,21 +66,7 @@ function codexScreen(lines: string[]): Screen {
 /** A cell Codex draws for something said or done: an answer or a tool call, a warning, an error. */
 const CODEX_CELL = /^\s*[•⚠■]/u;
 
-// Codex's own usage notices, as its TUI words them (codex-rs/tui rate_limits.rs and usage_notice.rs), with every space
-// taken out: Codex wraps them at the pane's width, the terminal may wrap them again mid-word, and only a whole notice counts.
-// The limit is named by its window, a reset is told in the pane's 12- or 24-hour clock with its day unless it is today, and
-// the line above the composer shortens to fit (`⚠ weekly 14% left`).
-const CODEX_LIMIT = "(?:5h|daily|weekly|monthly|annual|usage|secondaryusage)";
-const CODEX_LIMIT_LEFT = "(?:<1|100|\\d{1,2})%";
-const CODEX_RESET = "·resetsat(?:(?:1[0-2]|[1-9]):[0-5]\\d[AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)(?:on\\d{1,2}[A-Z][a-z]{2})?";
-const CODEX_LIMIT_NOTICE = new RegExp(`^⚠(?:${CODEX_LIMIT}|monthlyspend)(?:limit:(?:only)?${CODEX_LIMIT_LEFT}left(?:${CODEX_RESET})?(?:·/status)?|${CODEX_LIMIT_LEFT}left)$`, "u");
-const CODEX_LIMIT_HEADS_UP = new RegExp(`^⚠Headsup,youhavelessthan(?:100|\\d{1,2})%ofyour${CODEX_LIMIT}limitleft\\.(?:Run/statusforabreakdown\\.)?$`, "u");
-
-/** Which of Codex's usage notices `rows` are, the whole of it (the line above the composer, or the warning a usage read adds), or null. */
-export function codexUsageNotice(rows: readonly string[]): "limit" | "heads-up" | null {
-  const joined = rows.join("").replace(/\s/gu, "");
-  return CODEX_LIMIT_NOTICE.test(joined) ? "limit" : CODEX_LIMIT_HEADS_UP.test(joined) ? "heads-up" : null;
-}
+export { codexUsageNotice };
 
 /**
  * Whether `lines` hold a cell Codex drew for something said or done. Its usage notices are no such cell: each is a whole

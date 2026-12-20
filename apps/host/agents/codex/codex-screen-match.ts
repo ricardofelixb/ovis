@@ -1,8 +1,7 @@
 /** A Codex screen read against rollouts: the parts of it, its footer, and what a conversation said. */
-import { CODEX_TOOL_CALL, CODEX_TURN_FOOTER, codexAnswerStart } from "../../../../packages/fork-speech/index.ts";
+import { CODEX_TOOL_CALL, CODEX_TURN_FOOTER, codexAnswerStart, beforeCodexNotices } from "../../../../packages/fork-speech/index.ts";
 import { parseMarkdown, shownText, type InlineNode } from "../../../../packages/protocol/markdown.ts";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
-import { codexUsageNotice } from "../common/start-screen.ts";
 import { FOOTER, MODEL_ROW } from "./codex-steering.ts";
 import { withoutMemoryCitations, parseCodexTranscript } from "./codex-transcript-parser.ts";
 
@@ -161,21 +160,6 @@ export function completedAnswerMatches(answer: string, screen: string, hiddenTar
   return false;
 }
 
-// Codex wraps notices at the pane width, including in the middle of a word. Match only the complete notice.
-function noticeStart(rows: readonly { line: string }[], end: number, kind: "limit" | "heads-up"): number {
-  // The longest notice is the 100% secondary usage warning with its /status hint, 82 non-space characters.
-  let remaining = 82;
-  for (let start = end; start >= 0; start--) {
-    const compact = rows[start]!.line.replace(/\s/gu, "");
-    remaining -= compact.length;
-    if (remaining < 0) break;
-    if (!compact.startsWith("⚠")) continue;
-    if (codexUsageNotice(rows.slice(start, end + 1).map((row) => row.line)) === kind) return start;
-    break;
-  }
-  return end + 1;
-}
-
 /**
  * Where a screen shows Codex's last turn finished, as the row of its completed-turn footer (CODEX_TURN_FOOTER):
  * what the turn ended on directly above it, one blank line between, then only blank lines (and Codex's own
@@ -202,20 +186,7 @@ export function idleTurnFooter(lines: readonly string[], allowComposer = false):
     } else status.push({ ...row });
   }
   if (status.length === 0 || status.length > 4 || !status.every(({ line }) => FOOTER.test(line.trim()))) return null;
-  let before = composer - (bordered ? 2 : 1);
-  const notices = new Set<string>();
-  for (let count = 0; count < 3; count++) {
-    let removed = false;
-    for (const kind of ["limit", "heads-up"] as const) {
-      const start = notices.has(kind) ? before + 1 : noticeStart(rows, before, kind);
-      if (start <= before) { notices.add(kind); before = start - 1; removed = true; break; }
-    }
-    if (removed) continue;
-    if (!notices.has("background") && /^\s*[1-9]\d* background terminals? running · \/ps to view · \/stop to close\s*$/.test(rows[before]?.line ?? "")) {
-      notices.add("background"); before--; continue;
-    }
-    break;
-  }
+  const before = beforeCodexNotices(rows, composer - (bordered ? 2 : 1));
   const footer = rows[before];
   if (footer === undefined || !CODEX_TURN_FOOTER.test(footer.line)) {
     // Only the retained-question reader can verify a completed turn without a work footer.
