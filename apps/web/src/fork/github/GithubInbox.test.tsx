@@ -97,7 +97,10 @@ test("opens phone PR fullscreen outside the drawer and restores list scroll on B
   setPlace("github");
   await page.render(<PhoneHost />);
   scrollTo(250);
-  await click("Fix this");
+  await act(async () => {
+    button("Fix this").click();
+    await import("./GithubPull.tsx");
+  });
   expect(page.one(".drawer").getAttribute("data-open")).toBe("false");
   expect(page.container.querySelector(".drawer .fork-github-pull")).toBeNull();
   expect(page.container.querySelector(".main .fork-github-pane .fork-github-pull")).not.toBeNull();
