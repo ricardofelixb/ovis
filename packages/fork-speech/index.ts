@@ -23,12 +23,10 @@ export function turnSegments<P extends Part>(parts: readonly P[], agent?: string
   const segments: Segment<P>[] = [];
   parts.forEach((part, index) => {
     const last = segments.at(-1);
-    if (agent === "codex" && isProse(part) && part.phase === "commentary") {
-      if (last?.kind === "commentary") last.parts.push(part);
-      else segments.push({ kind: "commentary", start: index, parts: [part] });
-    } else if (isAnswer(part)) {
-      if (last?.kind === "answer") last.parts.push(part);
-      else segments.push({ kind: "answer", start: index, parts: [part] });
+    if (isProse(part) && (agent === "codex" || isAnswer(part))) {
+      const kind = part.phase === "commentary" ? "commentary" : "answer";
+      if (last?.kind === kind) last.parts.push(part);
+      else segments.push({ kind, start: index, parts: [part] });
     } else if (isWork(part)) {
       if (last?.kind === "work") last.parts.push(part);
       else segments.push({ kind: "work", start: index, parts: [part] });
@@ -67,30 +65,22 @@ export function transcriptAnswer(turns: readonly Turn[], options: Options = {}) 
 export function speechQueue<T extends { owner: string; id: string }>(output: {
   play(item: T, done: () => void): void; stop(): void; rest?(): void;
 }) {
-  let waiting: T[] = [], active: T | undefined;
-  let session = 0;
-  function next() {
+  let items: T[] = [], session = 0;
+  function playHead() {
     const mine = ++session;
-    active = waiting.shift();
-    if (!active) { output.rest?.(); return; }
-    output.play(active, () => { if (mine === session) next(); });
+    if (!items[0]) return output.rest?.();
+    output.play(items[0], () => { if (mine === session) { items.shift(); playHead(); } });
   }
   function push(item: T) {
-    const same = (other: T) => other.id === item.id && (other.owner === item.owner || !other.owner);
-    if ((active && same(active)) || waiting.some(same)) return;
-    waiting.push(item);
-    if (!active) next();
+    if (items.some(other => other.id === item.id && (other.owner === item.owner || !other.owner))) return;
+    if (items.push(item) === 1) playHead();
   }
   function dropUnless(keep: (owner: string) => boolean) {
-    waiting = waiting.filter(item => keep(item.owner));
-    if (active && !keep(active.owner)) { session++; output.stop(); next(); }
+    const active = items[0];
+    items = items.filter(item => keep(item.owner));
+    if (active !== items[0]) { session++; output.stop(); playHead(); }
   }
-  function clear() {
-    session++;
-    waiting = [];
-    active = undefined;
-    output.stop();
-  }
+  function clear() { session++; items = []; output.stop(); }
   return { push, drop: (owner: string) => dropUnless(key => key !== owner), dropUnless, clear };
 }
 
@@ -133,10 +123,9 @@ export function watchReplies<P extends Pane>(reader: Reader<P>) {
       if (!reply || reply.kind !== (progress ? "progress" : "final")) continue;
       if (progress) {
         const heard = updates.get(key) ?? new Set<string>();
-        if (!heard.has(reply.id)) {
-          updates.set(key, heard.add(reply.id));
-          reader.enqueue(pane, reply);
-        }
+        if (heard.has(reply.id)) break;
+        updates.set(key, heard.add(reply.id));
+        reader.enqueue(pane, reply);
         break;
       }
       if (spoken.get(key) === reply.id) continue;
@@ -293,15 +282,11 @@ export function speechChunks(text: string, size = 300, maxChars = 1000): string[
       return [...parts, rest];
     });
   const chunks: string[] = [];
-  let limit = 0;
   for (const sentence of sentences) {
-    const last = chunks.length > 1 ? chunks.at(-1)! : null;
-    if (last !== null && last.length + sentence.length + 1 <= limit) {
-      chunks[chunks.length - 1] = `${last} ${sentence}`;
-      continue;
-    }
-    if (chunks.length > 0) limit = Math.min(size, maxChars, Math.max(60, 2 * chunks.at(-1)!.length));
-    chunks.push(sentence);
+    const previous = chunks.at(-2), last = chunks.at(-1);
+    const limit = previous ? Math.min(size, maxChars, Math.max(60, 2 * previous.length)) : 0;
+    if (last && last.length + sentence.length + 1 <= limit) chunks[chunks.length - 1] = `${last} ${sentence}`;
+    else chunks.push(sentence);
   }
   return chunks;
 }

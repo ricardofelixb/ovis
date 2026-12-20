@@ -69,6 +69,11 @@ export function useSpeaksReplies(key: string): boolean {
   return speaks(useSettings().settings, key);
 }
 
+/**
+ * The words read aloud for an agent turn, by SpeakButton under it and by an agent that speaks its replies, and their id:
+ * only the turn's final message, the prose after its last work, not the progress notes between tool calls. A failed
+ * request is not part of the reply: it is never spoken, so the button, which the row hides with it, and the agent agree.
+ */
 export { replyToSpeak };
 
 interface Pane { machineId: string; paneId: string; key: string; status: string }
@@ -126,8 +131,15 @@ function introOf(machines: readonly Machine[], pane: Pane): string | null {
 }
 
 function agents(machines: readonly Machine[]): Pane[] {
-  return machines.flatMap(machine => machine.state !== "connected" ? [] : (machine.snapshot?.panes ?? []).flatMap(pane =>
-    pane.agent == null ? [] : [{ machineId: machine.id, paneId: pane.pane_id, key: sidebarPinKey(machine.id, pane.pane_id), status: pane.agent_status }]));
+  const live: Pane[] = [];
+  for (const machine of machines) {
+    if (machine.state !== "connected") continue;
+    for (const pane of machine.snapshot?.panes ?? []) {
+      if (pane.agent == null) continue;
+      live.push({ machineId: machine.id, paneId: pane.pane_id, key: sidebarPinKey(machine.id, pane.pane_id), status: pane.agent_status });
+    }
+  }
+  return live;
 }
 
 /** Speaks the replies of the agents switched on from the turn ends this page sees. Mounted once (useForkApp). */
@@ -136,7 +148,8 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
   const { readAloud, speakingAgents, speakEveryone, mutedAgents } = settings;
   const hidden = useHiddenMachines();
   const now = useRef({ settings, machines });
-  now.current = { settings, machines };
+  now.current.settings = settings;
+  now.current.machines = machines;
   const wanted = (key: string): boolean => speaksNow(now.current.settings, key);
   const watcher = useRef<ReturnType<typeof watchReplies<Pane>> | null>(null);
   watcher.current ??= watchReplies<Pane>({
@@ -155,6 +168,7 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
     void observe(agents(machines));
   }, [machines, observe]);
 
+  // a turn lined up or being read for an agent that stopped speaking is over: switched on again, it speaks its next one
   useEffect(() => {
     forsakeTurns = forsake;
     return () => { forsakeTurns = () => {}; };

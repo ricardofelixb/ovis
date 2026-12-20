@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
+import { EMPTY_COMPOSER, MODEL_ROW, FOOTER } from "../../../../packages/fork-speech/index.ts";
 
 export interface CodexSteeringContext { agent: string | null; working: boolean; screen: string }
 interface SteeringIO {
@@ -14,7 +15,6 @@ interface SteeringIO {
   wait?: (ms: number) => Promise<void>;
 }
 
-import { EMPTY_COMPOSER, MODEL_ROW, FOOTER } from "../../../../packages/fork-speech/index.ts";
 export const WORKING = /^[•◦]\s*(?:Working|Reconnecting(?:\.{3}|…)?(?: waiting for network)?)\s*\((?:\d+[hms]\s*)+•\s*esc to interrupt\)$/;
 const STEERING_HINT = "Messages to be submitted after next tool call (press esc to interrupt and send immediately)";
 const compact = (text: string) => text.replace(/\s/g, "");
