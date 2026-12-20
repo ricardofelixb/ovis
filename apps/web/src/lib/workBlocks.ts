@@ -1,5 +1,6 @@
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { matchPart, searchPattern } from "../../../../packages/protocol/conversation-search.ts";
+import { isAnswer, isWork, turnSegments as segments } from "../../../../packages/fork-speech/index.ts";
 import { turnSkills } from "./skillActivity.ts";
 import { isTodoTool, todoSnapshot, type TodoItem } from "./todos.ts";
 import { t } from "./i18n.ts";
@@ -12,10 +13,6 @@ export interface SplitTurn {
   answer: TextPart[];
 }
 
-const isProse = (part: ConversationPart): part is TextPart => part.kind === "text" && part.text.trim().length > 0;
-const isAnswer = (part: ConversationPart): part is TextPart => isProse(part) && part.phase !== "commentary";
-const isWork = (part: ConversationPart): boolean => part.kind !== "text" || (isProse(part) && part.phase === "commentary");
-
 export function splitTurn(parts: ConversationPart[]): SplitTurn {
   return { work: parts.filter(isWork), answer: parts.filter(isAnswer) };
 }
@@ -27,21 +24,7 @@ export type TurnSegment =
 export type WorkSegment = Extract<TurnSegment, { kind: "work" }>;
 
 export function turnSegments(parts: ConversationPart[], agent?: string | null): TurnSegment[] {
-  const segments: TurnSegment[] = [];
-  parts.forEach((part, index) => {
-    const last = segments.at(-1);
-    if (agent === "codex" && isProse(part) && part.phase === "commentary") {
-      if (last?.kind === "commentary") last.parts.push(part);
-      else segments.push({ kind: "commentary", start: index, parts: [part] });
-    } else if (isAnswer(part)) {
-      if (last?.kind === "answer") last.parts.push(part);
-      else segments.push({ kind: "answer", start: index, parts: [part] });
-    } else if (isWork(part)) {
-      if (last?.kind === "work") last.parts.push(part);
-      else segments.push({ kind: "work", start: index, parts: [part] });
-    }
-  });
-  return segments;
+  return segments(parts, agent);
 }
 
 export function runNames(runs: readonly WorkSegment[], at: ReadonlyMap<ConversationPart, number>, previous: ReadonlyMap<number, string>,

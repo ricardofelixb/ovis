@@ -558,6 +558,8 @@ The machine profile's route walk scans all server files, including the fork, and
 
 Upstream's root lockfile is unchanged from the merge base. Bun validated the retained Notes resolutions offline against the merged manifest. An offline regeneration starting from upstream's lockfile could not resolve the uncached TipTap manifests.
 
+`packages/fork-speech/index.ts` is a standalone source pin for World and the web fork. Chat's `src/lib/workBlocks.ts` uses its turn segmentation too. Web reads finals only; World can opt in to commentary. Consumers verify the source before selection and supply playback and timing. No host or SDK change is needed.
+
 ## Quick checks
 
 - `bun run generate:types --check`

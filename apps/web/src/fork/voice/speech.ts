@@ -9,61 +9,11 @@
 import { useSyncExternalStore } from "react";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "../../../../../packages/protocol/speech.ts";
 
-/** The words a listener should hear: code blocks, tables, images and addresses go, link text and prose stay. */
-export function speechText(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?(?:```|$)/g, "\n")
-    .replace(/^[ \t]*\|.*\|[ \t]*$/gm, "")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/https?:\/\/\S+/g, "")
-    .replace(/(\*\*|__|~~|\*|_)(\S(?:.*?\S)?)\1/g, "$2")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/^[ \t]{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "")
-    .replace(/^[ \t]*[-*_]{3,}[ \t]*$/gm, "")
-    .split(/\n{2,}/)
-    .map((block) => block.replace(/\s+/g, " ").trim())
-    .filter((block) => /[\p{L}\p{N}]/u.test(block))
-    .join("\n\n");
-}
+import { speechChunks, speechText } from "../../../../../packages/fork-speech/index.ts";
+export { speechChunks, speechText };
 
 /** Stretches the server makes ahead of the one playing. It makes them one at a time, so more only wait in line. */
 const AHEAD = 3;
-/** The shortest stretch after the first, so a reply opening with "Sure." does not crawl along in tiny requests. */
-const MIN_CHARS = 60;
-
-/**
- * Stretches of whole sentences: the first is one sentence, so speech starts soon. Each one after may be at most
- * twice as long as the one before, up to `size` characters: the server speaks about twice as fast as it plays, so
- * the next is made before the last one ends. A sentence longer than a request is cut at a space.
- */
-export function speechChunks(text: string, size = 300): string[] {
-  const sentences = text.split(/\n{2,}/).flatMap((block) => block.match(/.+?(?:[.!?]+["')\]]*(?=\s|$)|$)\s*/g) ?? [])
-    .map((sentence) => sentence.trim()).filter(Boolean)
-    .flatMap((sentence) => {
-      const parts: string[] = [];
-      let rest = sentence;
-      while (rest.length > SPEECH_MAX_CHARS) {
-        const cut = rest.lastIndexOf(" ", SPEECH_MAX_CHARS);
-        const at = cut > 0 ? cut : SPEECH_MAX_CHARS;
-        parts.push(rest.slice(0, at));
-        rest = rest.slice(at).trim();
-      }
-      return [...parts, rest];
-    });
-  const chunks: string[] = [];
-  let limit = 0;
-  for (const sentence of sentences) {
-    const last = chunks.length > 1 ? chunks[chunks.length - 1]! : null;
-    if (last !== null && last.length + sentence.length + 1 <= limit) {
-      chunks[chunks.length - 1] = `${last} ${sentence}`;
-      continue;
-    }
-    if (chunks.length > 0) limit = Math.min(size, Math.max(MIN_CHARS, 2 * chunks[chunks.length - 1]!.length));
-    chunks.push(sentence);
-  }
-  return chunks;
-}
 
 export type SpeechStatus = "idle" | "loading" | "playing" | "paused" | "failed";
 interface Playback { id: string; status: SpeechStatus }
@@ -317,7 +267,7 @@ function play(id: string, markdown: string, voice: SpeechVoice, from: string): v
   halt();
   owner = from;
   const text = speechText(markdown);
-  const chunks = speechChunks(text);
+  const chunks = speechChunks(text, undefined, SPEECH_MAX_CHARS);
   if (chunks.length === 0 || typeof AudioContext === "undefined") { if (from !== "") next(); return; }
   const takes = keptAudio(id, voice, text);
   const context = audio();
