@@ -57,6 +57,57 @@ export function transcriptAnswer(turns: readonly Turn[], options: Options = {}) 
   return { kind, text, id: JSON.stringify([user?.ts, turn.ts, kind, text]), prompt, promptTime: user?.ts, answerTime: turn.end_ts ?? turn.ts } as const;
 }
 
+const promptRow = /^›(?: |$)/;
+const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
+const clock = "(?:(?:1[0-2]|[1-9]):[0-5]\\d [AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)";
+const turnFooter = new RegExp(`^  Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m|h))*(?: • (?:[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})? at )?${clock})?$`);
+const activity = /^• (?:Ran|Running|Explored|Exploring|Edited|Editing|Searched|Searching|Called|Calling|Waited|Waiting|Thinking|Thought|Reasoning|Worked|Working|Error|Failed|Tool output)\b/i;
+
+/** Only for an identity-checked, complete Codex visible screen. The caller confirms completion or opts into live updates. */
+export function visibleAnswer(value: string, { working = false, includeProgress }: Options & { working?: boolean } = {}) {
+  const lines = value.split(/\r?\n/).map(line => line.trimEnd());
+  const composer = lines.findLastIndex(line => promptRow.test(line));
+  const footer = lines.slice(composer + 1).filter(Boolean);
+  if (composer < 3 || lines[composer - 1] || !footer.length || footer.length > 2 || footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return null;
+  const body = lines.slice(0, composer);
+  const user = body.findLastIndex(line => promptRow.test(line));
+  const start = Math.max(user, body.findLastIndex(line => worked.test(line)));
+  if (start < 0) return null;
+  const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
+  for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
+  const prompt = promptLines.join("\n");
+  let i = start + (start === user ? promptLines.length : 1);
+  if (body[i] !== "") return null;
+  let end = body.findLastIndex(Boolean) + 1;
+  if (working) {
+    if (!includeProgress) return null;
+    if (body[end - 1]?.startsWith("  └ ")) end--;
+    if (!/^• Working \([^)]+• esc to interrupt\)/.test(body[--end] ?? "")) return null;
+  } else if (body[end - 2] === "" && turnFooter.test(body[end - 1]!)) end--;
+
+  // A short run may have no divider. Consume tool rows and their indented output as a unit.
+  let text = "";
+  while (i < end) {
+    const row = body[i++]!;
+    if (!row) continue;
+    if (activity.test(row) || row.startsWith("    ▸ ")) {
+      if (!working) text = "";
+      while (i < end && body[i]?.startsWith("  ")) i++;
+      continue;
+    }
+    if (!/^• \S/.test(row) || body[i - 2] !== "") return null;
+    const prose = [row.slice(2)];
+    while (i < end && (!body[i] || body[i]!.startsWith("  ")) && !body[i]!.startsWith("    ▸ ")) {
+      const line = body[i++]!;
+      if (/^  [└│├]/.test(line)) return null;
+      prose.push(line.slice(2));
+    }
+    text = prose.join("\n").trimEnd();
+  }
+  const kind = working ? "progress" : "final";
+  return text ? { kind, text, id: JSON.stringify([prompt, kind, text]), prompt, promptTime: undefined, answerTime: undefined } as const : null;
+}
+
 /** The words a listener should hear: code blocks, tables, images and addresses go, link text and prose stay. */
 export function speechText(markdown: string): string {
   return markdown
