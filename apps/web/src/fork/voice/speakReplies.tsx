@@ -8,7 +8,7 @@ import { useEffect, useRef } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { agentDisplayName } from "../../../../../packages/protocol/agent-names.ts";
 import { paneStorageId, type Machine } from "../../../../../packages/protocol/machines.ts";
-import { replyToSpeak } from "../../../../../packages/fork-speech/index.ts";
+import { replyToSpeak, watchReplies } from "../../../../../packages/fork-speech/index.ts";
 import type { RowMenuItem } from "../../components/RowMenu.tsx";
 import { fetchPaneConversation } from "../../lib/api.ts";
 import { useHiddenMachines } from "../../lib/hiddenMachines.ts";
@@ -71,12 +71,7 @@ export function useSpeaksReplies(key: string): boolean {
 
 export { replyToSpeak };
 
-interface Pane { machineId: string; paneId: string; key: string }
-/**
- * A turn end waiting for its transcript: `reply` stays undefined until it is read, null when there is none to speak.
- * `current` says whether it is still to be spoken: its agent has not worked again, nor stopped speaking.
- */
-interface Slot { pane: Pane; current: () => boolean; reply?: { id: string; text: string } | null }
+interface Pane { machineId: string; paneId: string; key: string; status: string }
 
 /** The office's Speak everyone switch, next to the talk mode toggle: every agent but the muted ones reads its replies aloud. */
 export function SpeakEveryoneButton() {
@@ -130,94 +125,36 @@ function introOf(machines: readonly Machine[], pane: Pane): string | null {
   return workspace ? `Hey, it's ${agentDisplayName(found.agent)} from ${workspace}.` : `Hey, it's ${agentDisplayName(found.agent)}.`;
 }
 
-/**
- * Each agent's status as this page last saw it, and the turns that ended or began since. A PC that is not connected is
- * forgotten, so what was there when it connects again, as on load, is never a turn that ended.
- */
-export function observeTurns(seen: ReadonlyMap<string, string>, machines: readonly Machine[]): { seen: Map<string, string>; ended: Pane[]; began: string[] } {
-  const next = new Map<string, string>(), ended: Pane[] = [], began: string[] = [];
-  for (const machine of machines) {
-    if (machine.state !== "connected") continue;
-    for (const pane of machine.snapshot?.panes ?? []) {
-      if (pane.agent == null) continue;
-      const key = sidebarPinKey(machine.id, pane.pane_id), status = pane.agent_status, before = seen.get(key);
-      next.set(key, status);
-      // blocked is a turn waiting on the user, not one that ended
-      if (before === "working" && (status === "idle" || status === "done")) ended.push({ machineId: machine.id, paneId: pane.pane_id, key });
-      else if (before !== undefined && before !== "working" && status === "working") began.push(key);
-    }
-  }
-  return { seen: next, ended, began };
+function agents(machines: readonly Machine[]): Pane[] {
+  return machines.flatMap(machine => machine.state !== "connected" ? [] : (machine.snapshot?.panes ?? []).flatMap(pane =>
+    pane.agent == null ? [] : [{ machineId: machine.id, paneId: pane.pane_id, key: sidebarPinKey(machine.id, pane.pane_id), status: pane.agent_status }]));
 }
-
-/** How often, and how far apart, the conversation is read again while it does not hold the ended turn yet. */
-const READS = 3;
-const READ_AGAIN_MS = 1500;
 
 /** Speaks the replies of the agents switched on from the turn ends this page sees. Mounted once (useForkApp). */
 export function useSpeakReplies(machines: readonly Machine[]): void {
   const { settings, update } = useSettings();
   const { readAloud, speakingAgents, speakEveryone, mutedAgents } = settings;
   const hidden = useHiddenMachines();
-  const now = useRef({ settings, machines, turns: new Map<string, number>(), spoken: new Map<string, string>(), line: [] as Slot[] });
-  now.current.settings = settings;
-  now.current.machines = machines;
+  const now = useRef({ settings, machines });
+  now.current = { settings, machines };
   const wanted = (key: string): boolean => speaksNow(now.current.settings, key);
-  const seen = useRef(new Map<string, string>());
-  // the head of the line goes to the read-aloud queue while its reply is read, in the order turns ended; a dropped turn
-  // leaves its place at once, so the replies behind it never wait for its transcript
-  const drain = (): void => {
-    const { line } = now.current;
-    while (line[0] !== undefined && (line[0].reply !== undefined || !line[0].current())) {
-      const { pane: from, current: still, reply: done } = line.shift()!;
-      if (done && still()) queueSpeech(from.key, done.id, done.text, now.current.settings.speechVoice, () => introOf(now.current.machines, from));
-    }
-  };
+  const watcher = useRef<ReturnType<typeof watchReplies<Pane>> | null>(null);
+  watcher.current ??= watchReplies<Pane>({
+    wanted, drop: dropSpeech,
+    wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    async read({ paneId, machineId }) {
+      const last = (await fetchPaneConversation(paneId, machineId, { prompts: 1, fresh: true }))?.turns.at(-1);
+      return last ? replyToSpeak(paneId, last) : null;
+    },
+    enqueue: (pane, reply) => queueSpeech(pane.key, reply.id, reply.text, now.current.settings.speechVoice, () => introOf(now.current.machines, pane)),
+  });
+  const { observe, forsake } = watcher.current;
 
   useEffect(() => {
     subAgents = new Set(machines.flatMap((machine) => machine.snapshot?.panes.filter((pane) => pane.parent_pane_id !== undefined).map((pane) => sidebarPinKey(machine.id, pane.pane_id)) ?? []));
-    const observed = observeTurns(seen.current, machines);
-    seen.current = observed.seen;
-    const { turns, spoken, line } = now.current;
-    for (const key of observed.began) {
-      turns.set(key, (turns.get(key) ?? 0) + 1);
-      dropSpeech(key);
-    }
-    drain();
-    for (const pane of observed.ended) {
-      if (!wanted(pane.key)) continue;
-      const turn = turns.get(pane.key) ?? 0;
-      // a turn that was running when the page loaded began unseen: it is turn 0
-      const current = () => (turns.get(pane.key) ?? 0) === turn && wanted(pane.key);
-      // its place in the line is kept from now: a later turn end whose transcript comes first waits for it
-      const slot: Slot = { pane, current };
-      line.push(slot);
-      void (async () => {
-        for (let read = 0; read < READS && current(); read++) {
-          if (read > 0) await new Promise((resolve) => setTimeout(resolve, READ_AGAIN_MS));
-          const conversation = await fetchPaneConversation(pane.paneId, pane.machineId, { prompts: 1, fresh: true }).catch(() => null);
-          if (!current()) return null;
-          // the transcript may not hold the reply yet: its last turn is then the user's, or the reply already read
-          const last = conversation?.turns.at(-1);
-          const reply = last?.role === "assistant" ? replyToSpeak(pane.paneId, last) : null;
-          if (reply === null || spoken.get(pane.key) === reply.id) continue;
-          spoken.set(pane.key, reply.id);
-          return reply;
-        }
-        return null;
-      })().then((reply) => {
-        slot.reply = reply;
-        drain();
-      });
-    }
-  }, [machines]);
+    void observe(agents(machines));
+  }, [machines, observe]);
 
-  // a turn lined up or being read for an agent that stopped speaking is over: switched on again, it speaks its next one
-  const forsake = (): void => {
-    const { turns, line } = now.current;
-    for (const key of new Set(line.map(({ pane }) => pane.key))) if (!wanted(key)) turns.set(key, (turns.get(key) ?? 0) + 1);
-    drain();
-  };
   useEffect(() => {
     forsakeTurns = forsake;
     return () => { forsakeTurns = () => {}; };

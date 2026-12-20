@@ -57,6 +57,90 @@ export function transcriptAnswer(turns: readonly Turn[], options: Options = {}) 
   return { kind, text, id: JSON.stringify([user?.ts, turn.ts, kind, text]), prompt, promptTime: user?.ts, answerTime: turn.end_ts ?? turn.ts } as const;
 }
 
+type Pane = { key: string; status: string; turn?: string | number };
+interface Reader<P> extends Options {
+  wanted(key: string): boolean;
+  read(pane: P, attempt: number): Promise<Reply | null>;
+  wait(ms: number): Promise<void>;
+  delays?: readonly number[];
+  enqueue(pane: P, reply: Reply): void;
+  drop(key: string): void;
+}
+
+/** Observe complete snapshots. Change turn on a follow-up even when status stays working. */
+export function watchReplies<P extends Pane>(reader: Reader<P>) {
+  type Slot = { pane: P; progress: boolean; reply?: Reply | null };
+  const pending = new Map<string, Slot>(), line: Slot[] = [];
+  const spoken = new Map<string, string>(), updates = new Map<string, Set<string>>();
+  let seen = new Map<string, P>();
+  const current = (slot: Slot) => pending.get(slot.pane.key) === slot && reader.wanted(slot.pane.key);
+  // Reserve final order at the status edge, not when a late transcript arrives.
+  function drain() {
+    while (line[0] && (line[0].reply !== undefined || !current(line[0]))) {
+      const slot = line.shift()!;
+      if (!current(slot)) continue;
+      pending.delete(slot.pane.key);
+      if (slot.reply) reader.enqueue(slot.pane, slot.reply);
+    }
+  }
+  async function read(slot: Slot) {
+    const { pane, progress } = slot, { key } = pane;
+    pending.set(key, slot);
+    if (!progress) line.push(slot);
+    const delays = progress ? [0] : reader.delays ?? [0, 1500, 1500];
+    for (const [attempt, delay] of delays.entries()) {
+      if (delay) await reader.wait(delay);
+      if (!current(slot)) return;
+      const reply = await reader.read(pane, attempt).catch(() => null);
+      if (!current(slot)) return;
+      if (!reply || reply.kind !== (progress ? "progress" : "final")) continue;
+      if (progress) {
+        const heard = updates.get(key) ?? new Set<string>();
+        if (!heard.has(reply.id)) {
+          updates.set(key, heard.add(reply.id));
+          reader.enqueue(pane, reply);
+        }
+        break;
+      }
+      if (spoken.get(key) === reply.id) continue;
+      spoken.set(key, reply.id);
+      slot.reply = reply;
+      break;
+    }
+    if (progress) pending.delete(key);
+    else { slot.reply ??= null; drain(); }
+  }
+  function forsake() {
+    for (const key of pending.keys()) if (!reader.wanted(key)) pending.delete(key);
+    drain();
+  }
+  async function observe(panes: readonly P[]) {
+    const next = new Map(panes.map(p => [p.key, p]));
+    const reads: Promise<void>[] = [];
+    for (const key of seen.keys()) if (!next.has(key)) {
+      pending.delete(key);
+      spoken.delete(key);
+      if (updates.delete(key)) reader.drop(key);
+    }
+    for (const pane of panes) {
+      const { key, status } = pane, before = seen.get(key);
+      const working = status === "working", was = before?.status === "working";
+      const began = before && (before.turn !== pane.turn || (working && !was));
+      if (began || (was && !working)) {
+        pending.delete(key);
+        if (updates.delete(key) || began) reader.drop(key);
+      }
+      if (!reader.wanted(key)) continue;
+      if (working && reader.includeProgress) reads.push(read({ pane, progress: true }));
+      if (was && (status === "idle" || status === "done")) reads.push(read({ pane, progress: false }));
+    }
+    seen = next;
+    forsake();
+    await Promise.all(reads);
+  }
+  return { observe, forsake };
+}
+
 const promptRow = /^›(?: |$)/;
 const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
 const clock = "(?:(?:1[0-2]|[1-9]):[0-5]\\d [AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)";
