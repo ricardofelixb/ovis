@@ -115,6 +115,15 @@ const update = { role: "assistant", ts: "2", end_ts: "3", parts: [
 ] };
 const progress = { includeProgress: true };
 
+test("working commentary stays visible across tool output, never across another answer or prompt", () => {
+  const tool = { kind: "tool", text: "private" };
+  const running = { ...update, parts: [...update.parts, tool] };
+  expect(transcriptAnswer([running], progress)?.text).toBe("Checking.");
+  expect(transcriptAnswer([running])).toBeNull();
+  expect(transcriptAnswer([running, user], progress)).toBeNull();
+  expect(transcriptAnswer([{ ...running, parts: [...running.parts, { kind: "text", text: "Answer." }, tool] }], progress)).toBeNull();
+});
+
 test("only opt-in readers hear the latest commentary, separately from the final answer", () => {
   expect(transcriptAnswer([user, update])).toBeNull();
   expect(transcriptAnswer([user, update], progress)).toMatchObject({
