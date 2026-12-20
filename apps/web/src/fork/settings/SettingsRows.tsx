@@ -5,10 +5,10 @@ import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, BellOff, Building2, ListTree, Monitor, Notebook, PanelLeft, PanelTopClose, Smile, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, BellOff, ListTree, Monitor, Notebook, PanelLeft, PanelTopClose, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
 import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
-import { AGENTS_VIEWS, NAVIGATIONS, REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
+import { NAVIGATIONS, REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
 import { FORK_TABS, forkPageLabel, forkPageNote, forkTab, onForkTab, pickForkTab, type ForkTab } from "./page.ts";
 
 /** Settings → Fork: the rows only this fork has, by what they change, kept apart from SettingsDialog.tsx. */
@@ -18,9 +18,8 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
   const toggle = (key: ForkSwitch, label: string, icon: LucideIcon, description: string) => <SettingsRow icon={icon} label={label} description={description} reset={[key]}>
     <Toggle label={label} checked={settings[key]} onChange={(checked) => update({ [key]: checked })} />
   </SettingsRow>;
-  // a search finds both Agents section tabs' rows, not only the picked one's, and every tab's groups
+  // a search finds every tab's groups
   const searching = useContext(SettingsQuery).length > 0;
-  const office = searching || settings.agentsView === "office";
   // tabs as Memory's: one group at a time
   const [tab, setTab] = useState<ForkTab>(forkTab);
   useEffect(() => { onForkTab(setTab); return () => onForkTab(null); }, []);
@@ -50,14 +49,6 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
       {assistantMachines && <AssistantSettings machines={assistantMachines} />}
     </SettingsGroup>}
     {shows("fork-agents") && <SettingsGroup title={t("Agents")} section="fork-agents">
-      <SettingsRow icon={Smile} label={t("Agents section|fork")} description={t("How your agents are drawn: with their harness marks, or at their desks in a pixel office, with their pets in the lists and tabs.")} wide reset={["agentsView"]}
-        keywords={[t("Default|fork"), t("Pixel office")].join(" ")}>
-        <Segmented label={t("Agents section|fork")} value={settings.agentsView} onChange={(agentsView) => update({ agentsView })}
-          options={AGENTS_VIEWS.map((view) => ({ value: view, label: t(view === "default" ? "Default|fork" : "Pixel office") }))} />
-      </SettingsRow>
-      {office && toggle("piPetsFollowModel", t("Pi pets follow the model"), Smile, t("Show the pet for Pi's current model provider. Keep the sheep when the provider is unknown."))}
-      {office && toggle("officeFullHeight", t("Full height"), PanelLeft, t("Fill the sidebar with the Pixel office."))}
-      {office && !settings.officeFullHeight && toggle("officeThisWorkspace", t("Only this workspace"), Building2, t("The office shows only the selected workspace's agents. Off, choose a workspace or all workspaces from the office sign."))}
       {toggle("foldSubAgents", t("Fold sub-agents"), ListTree, t("Sub-agents fold under the agent that started them in the tabs and sidebar, and show only their title."))}
       {toggle("muteSubAgents", t("Mute sub-agents"), BellOff, t("Sub-agents send no alerts; the agent that started them still does. On every device."))}
     </SettingsGroup>}

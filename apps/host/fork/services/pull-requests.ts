@@ -3,9 +3,6 @@
  * git fetch that brings a pull request's branch in before a worktree is made from it. No token is stored
  * and no account is switched (`gh auth switch` changes the account of every agent on the PC): each call
  * names the account it uses through `GH_TOKEN`, taken from `gh auth token --user`.
- *
- * Which account reads a repository is found, not configured: the one named like the repository's owner is
- * tried first, then the others, and the first that can see the repository is remembered for it.
  */
 import type { PullRequestChecks, PullRequestEntry, WorktreeEntry } from "../../../../packages/protocol/protocol.ts";
 
@@ -33,14 +30,6 @@ let options = DEFAULTS;
 /** For tests: stand-in programs or a shorter deadline. No argument restores the defaults. */
 export function setPullRequestOptions(next: Partial<PullRequestOptions> = {}): void {
   options = { ...DEFAULTS, ...next };
-}
-
-/** The account that read each repository last, by `owner/name`: tried first the next time. */
-const accountOf = new Map<string, string>();
-
-/** For tests: forget which account read which repository. */
-export function forgetPullRequestAccounts(): void {
-  accountOf.clear();
 }
 
 interface Run { code: number | null; stdout: string; stderr: string }
@@ -155,50 +144,6 @@ export async function originRepository(repoRoot: string): Promise<string> {
   const repository = result?.code === 0 ? githubRepository(result.stdout) : null;
   if (!repository) throw new PullRequestError("not_github", "This repository's origin is not on GitHub");
   return repository;
-}
-
-/** Whether `gh` could not see the repository with this account (so another may), as against GitHub being down or limiting. */
-const REFUSED = /not found|could not resolve|404|403|401|bad credentials|authentication|requires authentication|saml|forbidden/i;
-
-/**
- * `gh` run with the first signed-in account that can see `repository`: the one that read it last, then the one named
- * like its owner, then the others. Its output, and the account.
- */
-async function readRepository(repository: string, args: readonly string[], failure: string): Promise<{ account: string; stdout: string }> {
-  const status = await run([options.gh, "auth", "status"], {}, undefined, options.deadlineMs);
-  if (status === null) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
-  const signedIn = ghAccounts(`${status.stdout}\n${status.stderr}`);
-  if (signedIn.length === 0) throw new PullRequestError("gh_signed_out", "The GitHub CLI is not signed in on this PC: run `gh auth login`");
-  const owner = repository.split("/")[0]!.toLowerCase();
-  const first = accountOf.get(repository);
-  const order = [...signedIn].sort((a, b) => Number(b === first) - Number(a === first) || Number(b.toLowerCase() === owner) - Number(a.toLowerCase() === owner));
-  let refusal = "";
-  for (const account of order) {
-    const token = await run([options.gh, "auth", "token", "--user", account], {}, undefined, options.deadlineMs);
-    if (token?.code !== 0 || !token.stdout.trim()) continue;
-    const listed = await run([options.gh, ...args], { GH_TOKEN: token.stdout.trim(), GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }, undefined, options.deadlineMs);
-    if (listed === null) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
-    if (listed.code === 0) {
-      accountOf.set(repository, account);
-      return { account, stdout: listed.stdout };
-    }
-    const said = `${listed.stderr}${listed.stdout}`.trim();
-    if (/rate limit/i.test(said)) throw new PullRequestError("rate_limited", "GitHub is limiting requests from this account; try again in a few minutes");
-    if (!REFUSED.test(said)) throw new PullRequestError("gh_failed", said.split("\n")[0]?.slice(0, 300) || failure);
-    refusal = said;
-  }
-  throw new PullRequestError("repository_unreachable", refusal ? `No signed-in GitHub account can see ${repository}` : `The GitHub CLI has no usable token for ${repository}`);
-}
-
-/** How many of the repository at `repoRoot`'s pull requests were merged at or after `since` (a time GitHub's search reads). */
-export async function countMerged(repoRoot: string, since: string): Promise<{ repository: string; merged: number }> {
-  const repository = await originRepository(repoRoot);
-  const { stdout } = await readRepository(repository,
-    ["pr", "list", "--repo", repository, "--state", "merged", "--search", `merged:>=${since}`, "--limit", "100", "--json", "number"], "gh could not count the merged pull requests");
-  let rows: unknown;
-  try { rows = JSON.parse(stdout); } catch { throw new PullRequestError("gh_unreadable", "GitHub's answer could not be read"); }
-  if (!Array.isArray(rows)) throw new PullRequestError("gh_unreadable", "GitHub's answer could not be read");
-  return { repository, merged: rows.length };
 }
 
 /**

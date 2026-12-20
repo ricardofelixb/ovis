@@ -1,9 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import { ChevronDown, Ellipsis, Eye, FolderOpen, GitPullRequest, Menu, MessageCircle, MessagesSquare, PanelLeft, Plus, Search, SquareTerminal, Target, X } from "lucide-react";
 import { cn } from "./components/ui/cn.ts";
-import { AgentAvatar } from "./fork/office/AgentAvatar.tsx";
-import { ForkOfficeHeaderSlot } from "./fork/office/headerSlot.tsx";
-import { knownStatus } from "./lib/status.ts";
+import { AgentMark } from "./components/AgentMark.tsx";
 import { agentName } from "./lib/runtimeMove.ts";
 import { TabStrip } from "./components/TabStrip.tsx";
 import { machineTitle } from "./lib/relay/otherPcs.ts";
@@ -155,7 +153,6 @@ export function AppStarting() {
 
 export interface AppHeaderProps {
   screenMachineName: string | null;
-  fullOffice: boolean;
   settings: ReturnType<typeof useSettings>["settings"];
   resolvedTheme: ReturnType<typeof useSettings>["resolvedTheme"];
   auth: ReturnType<typeof useAccessState>["auth"];
@@ -240,7 +237,7 @@ export interface AppHeaderProps {
 
 /** The app's header and its More menus: what it draws comes from App, which owns all of it. */
 export function AppHeader({
-  screenMachineName, fullOffice, settings, resolvedTheme, auth, selectedMachineId, selectedMachine, snapshot, viewOnly, health, localFreshness, terminalPeek, note, drawerOpen, setDrawerOpen,
+  screenMachineName, settings, resolvedTheme, auth, selectedMachineId, selectedMachine, snapshot, viewOnly, health, localFreshness, terminalPeek, note, drawerOpen, setDrawerOpen,
   toggleDrawerByButton, secondTapOfOpening, wideScreen, sidebarCollapsed, setSidebarCollapsed, peekToggleRef, peekToggleHandlers, openPalette, renameRequest,
   clearRenameRequest, closeTabRequest, clearCloseTabRequest, addPcTo, paneActionsRef, filesDocked, guideShown, drawerHead, picks, selectPane, selectedPane,
   selectedWorkspace, targetHerdr, shownHerdr, selectedAgent, terminalAttach, view, pressPane, setView, alertsOffDot, headerConnection, chipConnected,
@@ -280,7 +277,7 @@ export function AppHeader({
     <>
       <header className={`app-header is-zoned${chatShown && screenMachineName === null ? " is-chat" : ""}${stripInHeader && !phoneTabRow ? " has-tab-row" : ""}${phoneTabRow && stripInHeader ? " has-phone-tabs" : ""}`}>
         <div className="header-side">
-          {wideScreen && !sidebarCollapsed && (fullOffice ? <ForkOfficeHeaderSlot /> : <SidebarBrand dark={resolvedTheme === "dark"} />)}
+          {wideScreen && !sidebarCollapsed && <SidebarBrand dark={resolvedTheme === "dark"} />}
           <button
             type="button"
             id="drawer-toggle"
@@ -299,7 +296,7 @@ export function AppHeader({
           >
             {drawerHead ? <Plus aria-hidden="true" /> : drawerOpen ? <X /> : <Menu />}
           </button>
-          {wideScreen && !sidebarCollapsed && (fullOffice || settings.sidebarRows !== "two") && <button type="button" className="icon-button new-workspace-button" disabled={newWorkspaceOff} aria-label={t("New workspace")} title={newWorkspaceTitle} onClick={openWorkspace}>
+          {wideScreen && !sidebarCollapsed && settings.sidebarRows !== "two" && <button type="button" className="icon-button new-workspace-button" disabled={newWorkspaceOff} aria-label={t("New workspace")} title={newWorkspaceTitle} onClick={openWorkspace}>
             <Plus aria-hidden="true" />
           </button>}
           <button type="button" className="icon-button palette-button [@media(max-width:480px)]:hidden [:root[data-fold-cover][data-fold-rail]_&]:inline-flex" aria-label={t("Command palette")} title={shortcutTitle(t("Command palette"), "palette")} onClick={() => openPalette()}>
@@ -357,7 +354,7 @@ export function AppHeader({
             return (
           <div className={`${CONTEXT_BASE_CLS}${headerConnection === null ? "" : " has-connection"} ${hasTabs ? "has-tabs [--tabs-pad:max(0px,calc((var(--touch-target)-var(--context-line))/2))] relative [:root[data-fold-rail=top]_&]:absolute [:root[data-fold-cover][data-fold-rail]_&]:absolute max-h-[calc(var(--context-line)+2*var(--tabs-pad))] my-[calc(-1*var(--tabs-pad))] py-[var(--tabs-pad)]" : "max-h-[var(--context-line)]"} ${stacked ? CONTEXT_STACKED_CLS : "flex-wrap"}`} title={crumb.tooltip}>
             <div className={`${CONTEXT_TITLE_CLS}${stacked ? ` ${CONTEXT_TITLE_STACKED_CLS}` : ""}`}>
-              {selectedAgent && <AgentAvatar agent={selectedAgent} size={18} paneId={selectedPane.pane_id} status={knownStatus(selectedPane.agent_status)} />}
+              {selectedAgent && <AgentMark agent={selectedAgent} size={18} />}
               <span className="context-title-text min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" role="group" aria-label={[selectedAgent ? agentName(selectedAgent) : null, crumb.fullContext].filter((part) => part !== null).join(" · ")}>{title}</span>
               {position && <span className="context-position flex-none text-xs font-medium tabular-nums text-text-dim [@media(max-width:419px)]:hidden" title={position.words}>
                 <span aria-hidden="true">{position.index}/{position.count}</span>

@@ -42,7 +42,6 @@ import { displayPaneTitle } from "./SidebarParts.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { paneDrag } from "../lib/paneDrag.ts";
 import { lastViewedPane, rememberViewedPane } from "../lib/lastViewedPane.ts";
-import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { paneAfterClose } from "../lib/paneAfterClose.ts";
 import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster.ts";
@@ -788,7 +787,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     const tabItems = tabActions(tab, offers);
     const paneList = own.length < 2 ? [] : own.map((pane): RowMenuItem => ({
       id: `pane:${pane.pane_id}`, label: displayPaneTitle(pane), icon: Terminal,
-      glyph: pane.agent ? <AgentAvatar agent={pane.agent} size={16} paneId={pane.pane_id} status={paneStatus(pane)} /> : undefined,
+      glyph: pane.agent ? <AgentMark agent={pane.agent} size={16} /> : undefined,
       current: pane.pane_id === selectedPane.pane_id, run: () => pickPane(pane, typing),
     }));
     // the pane's actions list the tab's panes too where the tab row counts as hidden (the header's tabs): once is enough
@@ -1125,7 +1124,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     const agent = agentPaneOf(tab, own)?.agent;
     return {
       id: `tab:${tab.tab_id}`, label: nameOf(tab, own), icon: Terminal,
-      glyph: <span className="tab-sheet-marks inline-grid [grid-template-columns:calc(var(--dot-size)+3px)_18px] items-center justify-items-center gap-[var(--space-2)] flex-none" aria-hidden="true">{statusMark(status, true)}{agent ? <AgentAvatar agent={agent} size={18} paneId={agentPaneOf(tab, own)?.pane_id} status={status} /> : <Terminal aria-hidden="true" />}</span>,
+      glyph: <span className="tab-sheet-marks inline-grid [grid-template-columns:calc(var(--dot-size)+3px)_18px] items-center justify-items-center gap-[var(--space-2)] flex-none" aria-hidden="true">{statusMark(status, true)}{agent ? <AgentMark agent={agent} size={18} /> : <Terminal aria-hidden="true" />}</span>,
       ...(pinnedIds.has(tab.tab_id) || busyStatus(status) ? { hint: [pinnedIds.has(tab.tab_id) ? t("Pinned") : null, busyStatus(status) ? t(STATUS_WORD[status]) : null].filter(Boolean).join(" · ") } : {}),
       current: tab.tab_id === openTabId,
       run: () => {

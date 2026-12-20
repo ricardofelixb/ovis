@@ -29,7 +29,7 @@ export function HiddenAgents({ machines, shown, watching, onSelect }: {
   if (rows.length === 0) return null;
   const menuRow = menu === null ? undefined : rows.find(({ machine, entry }) => paneStorageId(machine.id, entry.pane.pane_id) === menu.key);
   const Caret = open ? ChevronDown : ChevronRight;
-  return <div className="fork-hidden-dock"><ul className="agent-list fork-hidden-agents">
+  return <ul className="agent-list fork-hidden-agents">
     <li className="agent-background-label agent-resting-label">
       <button type="button" className="agent-background-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Caret className="agent-section-caret" aria-hidden="true" />
@@ -59,5 +59,5 @@ export function HiddenAgents({ machines, shown, watching, onSelect }: {
     })}
     {menu !== null && menuRow !== undefined && <RowMenu anchor={menu.anchor} point={menu.point} restoreFocusTo={menu.previousFocus} title={agentRowTitle(menuRow, oneLine, labels).title} onClose={() => setMenu(null)}
       items={own.items(menuRow, { listed: false })} />}
-  </ul></div>;
+  </ul>;
 }

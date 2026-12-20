@@ -41,7 +41,6 @@ import { linksSomewhere, readLink } from "./lib/deepLink.ts";
 import { pageSearch } from "./lib/pageQuery.ts";
 import { copyText } from "./lib/clipboard.ts";
 import { AppLayoutContext, appLayoutOf, MachineContext } from "./lib/machineContext.tsx";
-import { fullHeightOffice } from "./fork/settings/settings.ts";
 import { addPcExit, addPcMoreItem, MachineActionBanner, MachineSidebar } from "./components/MachineSidebar.tsx";
 import { HeaderPcSwitch } from "./components/HeaderPcSwitch.tsx";
 import { machineTitle } from "./lib/relay/otherPcs.ts";
@@ -158,7 +157,6 @@ import { sessionMenuLines, sizeWords, useSessionStats, workedWords } from "./lib
 import { LazyFilesHost, LazySurface } from "./components/LazySurface.tsx";
 import { FapWorkspace, FilesDialog, SettingsDialog, SetupGuide } from "./components/lazySurfaces.ts";
 import { FileViewer } from "./components/lazyViewers.ts";
-import { PiPetModelsProvider } from "./fork/office/piPets.tsx";
 import { canShowFapPane, useFapSurface } from "./lib/useFapSurface.ts";
 
 import { AppHeader, AppStarting } from "./AppHeader.tsx";
@@ -337,7 +335,6 @@ export function App() {
   const desktopPcMode = desktop ? desktopDrive || (locked === false && auth?.role !== "watch" ? "links" : false) : undefined;
   const pcSettingsShown = settingsOpen && settingsPage === "environments";
   const pcListShown = pcSettingsShown || (wideScreen ? !sidebarCollapsed : drawerOpen);
-  const fullOffice = fullHeightOffice(settings);
   // a phone's open drawer: the header's toggle is the New workspace +, and its title the PC and workspace
   const drawerHead = !wideScreen && drawerOpen;
 
@@ -548,8 +545,8 @@ export function App() {
   const singlePcLogoutWarning = sidebarMachines.length === 1 ? machineLogoutWarning(selectedMachine) : undefined;
   const pcSwitch = (name: string, className: string): ReactNode => <HeaderPcSwitch name={name} className={className} machines={sidebarMachines} listed={machines} selectedMachineId={selectedMachineId} logoutWarning={singlePcLogoutWarning} onPick={(machineId, paneId) => { closeFapSurface(); if (paneId !== null) activateSlotOf({ machineId, paneId }); selectTarget(machineId, paneId); }} />;
   // a lost carrier is told beside the PC's own row; with no such row drawn (none read yet, hidden here,
-  // or the sidebar shows only Agents or the office) the list says it
-  const listError = error ?? (carrierLost !== null && (fullOffice || shownSidebarLists(settings) === "agents" || !sidebarMachines.some((machine) => machine.id === "local")) ? t("Can't reach the PC. Check your connection, then try again.") : null);
+  // or the sidebar switch's Agents alone) the list says it
+  const listError = error ?? (carrierLost !== null && (shownSidebarLists(settings) === "agents" || !sidebarMachines.some((machine) => machine.id === "local")) ? t("Can't reach the PC. Check your connection, then try again.") : null);
 
   const [createTick, setCreateTick] = useState(0);
   useEffect(() => {
@@ -807,12 +804,12 @@ export function App() {
     <RosterActivity screenName={screenMachineId === null ? null : machineName(screenMachineId)} listed={machines} shown={sidebarMachines} selectedMachineId={selectedMachineId} selectedPaneId={selectedPaneId}
       presentedPaneId={presentedPaneId} panePresence={panePresence}
       onOpen={onRosterOpen}>
-    <MachineSessionsProvider sessions={machineSessions} machineIds={machineIds}><PiPetModelsProvider machines={allMachines}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={cn("app [--file-panel-shown-w:min(max(320px,min(var(--file-panel-user-w,min(42vw,560px)),60vw)),calc(100vw-var(--sidebar-shown-w)-320px))] flex flex-col h-[var(--app-height,100dvh)]", sidebarCollapsed ? "sidebar-collapsed [--sidebar-shown-w:0px]" : "[--sidebar-shown-w:min(var(--sidebar-user-w,var(--sidebar-w)),50vw)]", glassHeader && "has-glass-header [@media(max-width:768px)]:[--header-over:calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:[--header-over:0px]")} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
+    <MachineSessionsProvider sessions={machineSessions} machineIds={machineIds}><MachineContext.Provider value={selectedMachineId}><AppLayoutContext.Provider value={appLayout}><div className={cn("app [--file-panel-shown-w:min(max(320px,min(var(--file-panel-user-w,min(42vw,560px)),60vw)),calc(100vw-var(--sidebar-shown-w)-320px))] flex flex-col h-[var(--app-height,100dvh)]", sidebarCollapsed ? "sidebar-collapsed [--sidebar-shown-w:0px]" : "[--sidebar-shown-w:min(var(--sidebar-user-w,var(--sidebar-w)),50vw)]", glassHeader && "has-glass-header [@media(max-width:768px)]:[--header-over:calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:[--header-over:0px]")} style={sidebarWidth === null && filePanelWidth === null ? undefined : {
       ...(sidebarWidth === null ? {} : { "--sidebar-user-w": `${sidebarWidth}px` }),
       ...(filePanelWidth === null ? {} : { "--file-panel-user-w": `${filePanelWidth}px` }),
     } as CSSProperties}>
       {selectedPane !== null && !guideShown && <h1 className="visually-hidden"><SessionSummaryContext.Consumer>{({ title }) => title}</SessionSummaryContext.Consumer></h1>}
-      <AppHeader screenMachineName={screenMachineId === null ? null : machineName(screenMachineId)} fullOffice={fullOffice}
+      <AppHeader screenMachineName={screenMachineId === null ? null : machineName(screenMachineId)}
         settings={settings} resolvedTheme={resolvedTheme} auth={auth} selectedMachineId={selectedMachineId} selectedMachine={selectedMachine} snapshot={snapshot}
         viewOnly={viewOnly} health={health} localFreshness={localFreshness} terminalPeek={terminalPeek} note={note} drawerOpen={drawerOpen} setDrawerOpen={setDrawerOpen}
         toggleDrawerByButton={toggleDrawerByButton} secondTapOfOpening={secondTapOfOpening} wideScreen={wideScreen} sidebarCollapsed={sidebarCollapsed}
@@ -847,7 +844,7 @@ export function App() {
             onSettings={onRailSettings}
           />
         )}
-        <aside id="workspace-drawer" data-fork-office-full={fullOffice || undefined} className={cn("sidebar relative flex flex-col w-[var(--sidebar-shown-w)] flex-[0_0_var(--sidebar-shown-w)] min-h-0 bg-nav border-r [border-right-width:var(--hairline)] border-[var(--divider)] pl-[env(safe-area-inset-left,0px)] [:root[data-fold-rail=left]_&]:pl-0 [&>.sidebar-shell]:bg-nav [@media(max-width:768px)]:fixed [@media(max-width:768px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:top-[calc(var(--fold-cover-bar-h)+env(safe-area-inset-top,0px))] [@media(max-width:768px)]:bottom-0 [@media(max-width:768px)]:left-0 [@media(max-width:768px)]:z-[var(--z-drawer)] [@media(max-width:768px)]:w-[min(80vw,calc(var(--sidebar-w)-var(--space-5)))] [@media(max-width:768px)]:touch-pan-y [@media(max-width:768px)]:will-change-transform [@media(max-width:768px)]:[contain:layout_style] [@media(max-width:768px)]:[&[role=dialog]:focus]:outline-none", drawerOpen ? "is-open [@media(max-width:768px)]:shadow-drawer [@media(max-width:768px)]:[transform:translate3d(0,0,0)] [@media(max-width:768px)]:visible [@media(max-width:768px)]:motion-safe:[transition:transform_var(--dur-base)_var(--ease-out),visibility_0s_linear_0s]" : "[@media(max-width:768px)]:[&[data-dragging]]:shadow-drawer [@media(max-width:768px)]:[transform:translate3d(-100%,0,0)] [@media(max-width:768px)]:invisible [@media(max-width:768px)]:motion-safe:[transition:transform_var(--dur-base)_var(--ease-out),visibility_0s_linear_var(--dur-base)]", sidebarCollapsed && !sidebarPeeking && "[@media(min-width:769px)]:hidden", sidebarPeeking && "is-peek [@media(min-width:769px)]:flex [@media(min-width:769px)]:fixed [@media(min-width:769px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [@media(min-width:769px)]:bottom-0 [@media(min-width:769px)]:left-0 [@media(min-width:769px)]:z-[var(--z-drawer)] [@media(min-width:769px)]:w-[min(var(--sidebar-user-w,var(--sidebar-w)),50vw)] [@media(min-width:769px)]:shadow-drawer")} role={drawerModal ? "dialog" : undefined} aria-modal={drawerModal ? true : undefined} tabIndex={drawerModal ? -1 : undefined} aria-label={drawerModal ? t("Workspace list") : undefined}
+        <aside id="workspace-drawer" className={cn("sidebar relative flex flex-col w-[var(--sidebar-shown-w)] flex-[0_0_var(--sidebar-shown-w)] min-h-0 bg-nav border-r [border-right-width:var(--hairline)] border-[var(--divider)] pl-[env(safe-area-inset-left,0px)] [:root[data-fold-rail=left]_&]:pl-0 [&>.sidebar-shell]:bg-nav [@media(max-width:768px)]:fixed [@media(max-width:768px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [:root[data-fold-cover][data-fold-rail]_&]:top-[calc(var(--fold-cover-bar-h)+env(safe-area-inset-top,0px))] [@media(max-width:768px)]:bottom-0 [@media(max-width:768px)]:left-0 [@media(max-width:768px)]:z-[var(--z-drawer)] [@media(max-width:768px)]:w-[min(80vw,calc(var(--sidebar-w)-var(--space-5)))] [@media(max-width:768px)]:touch-pan-y [@media(max-width:768px)]:will-change-transform [@media(max-width:768px)]:[contain:layout_style] [@media(max-width:768px)]:[&[role=dialog]:focus]:outline-none", drawerOpen ? "is-open [@media(max-width:768px)]:shadow-drawer [@media(max-width:768px)]:[transform:translate3d(0,0,0)] [@media(max-width:768px)]:visible [@media(max-width:768px)]:motion-safe:[transition:transform_var(--dur-base)_var(--ease-out),visibility_0s_linear_0s]" : "[@media(max-width:768px)]:[&[data-dragging]]:shadow-drawer [@media(max-width:768px)]:[transform:translate3d(-100%,0,0)] [@media(max-width:768px)]:invisible [@media(max-width:768px)]:motion-safe:[transition:transform_var(--dur-base)_var(--ease-out),visibility_0s_linear_var(--dur-base)]", sidebarCollapsed && !sidebarPeeking && "[@media(min-width:769px)]:hidden", sidebarPeeking && "is-peek [@media(min-width:769px)]:flex [@media(min-width:769px)]:fixed [@media(min-width:769px)]:top-[calc(var(--header-h)+env(safe-area-inset-top,0px))] [@media(min-width:769px)]:bottom-0 [@media(min-width:769px)]:left-0 [@media(min-width:769px)]:z-[var(--z-drawer)] [@media(min-width:769px)]:w-[min(var(--sidebar-user-w,var(--sidebar-w)),50vw)] [@media(min-width:769px)]:shadow-drawer")} role={drawerModal ? "dialog" : undefined} aria-modal={drawerModal ? true : undefined} tabIndex={drawerModal ? -1 : undefined} aria-label={drawerModal ? t("Workspace list") : undefined}
           aria-owns={drawerModal ? "drawer-toggle" : undefined} ref={drawerRef} {...peekSidebarHandlers} onPointerOver={preloadSidebarSettings} onFocus={preloadSidebarSettings}>
           {wideScreen && <ForkWorkspaceRail onSettings={actions.openSettings} />}
           {drawerHead && <button type="button" className="visually-hidden drawer-close focus-visible:static focus-visible:flex focus-visible:items-center focus-visible:w-auto focus-visible:h-[var(--control-h)] focus-visible:mt-[var(--space-2)] focus-visible:mx-[var(--space-3)] focus-visible:mb-0 focus-visible:px-[var(--space-3)] focus-visible:overflow-visible focus-visible:[clip:auto] focus-visible:bg-elevated focus-visible:border focus-visible:[border-width:var(--hairline)] focus-visible:border-border focus-visible:rounded-md focus-visible:text-text-strong" aria-controls="workspace-drawer" aria-expanded="true" onClick={() => setDrawerOpen(false)}>{t("Close workspace list")}</button>}
@@ -995,7 +992,7 @@ export function App() {
         onOpenGitUrl={openNewGitUrl}
         onOpenNewWorkspace={() => openNewOn(selectedMachineId)} />
       {phoneVoice}
-    </div></AppLayoutContext.Provider></MachineContext.Provider></PiPetModelsProvider></MachineSessionsProvider>
+    </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
     </RosterActivity>
     </PagePcs>
     </RosterContext.Provider>

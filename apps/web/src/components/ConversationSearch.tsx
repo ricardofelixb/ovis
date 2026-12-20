@@ -12,7 +12,7 @@ import { useLocalDay } from "../lib/localDay.ts";
 import { useMachineApi } from "../lib/machineContext.tsx";
 import { focusInOtherModal, nativeModalOver } from "../lib/useFocusTrap.ts";
 import { CodexHistoryButton } from "./ChatFallback.tsx";
-import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
+import { AgentMark } from "./AgentMark.tsx";
 import { Button } from "./ui/Button.tsx";
 import { menuItemClasses } from "./ui/menuClasses.ts";
 import { cn } from "./ui/cn.ts";
@@ -178,7 +178,7 @@ export function ConversationSearch({ paneId, agent, historyId, title = null, onC
           return (
             <button key={`${match.turn}|${index}`} id={`conversation-search-${index}`} type="button" role="option" className={menuItemClasses("conversation-search-row px-2 py-2", { align: "start", padding: "custom" })} aria-selected={active === index} aria-busy={opening || undefined}
               onMouseMove={() => setActive(index)} onClick={() => pick(index)}>
-              <span className="conversation-search-who inline-flex flex-none pt-1">{match.role === "user" ? <User aria-label={t("You")} /> : <AgentAvatar agent={agent ?? "agent"} size={16} paneId={paneId} />}</span>
+              <span className="conversation-search-who inline-flex flex-none pt-1">{match.role === "user" ? <User aria-label={t("You")} /> : <AgentMark agent={agent ?? "agent"} size={16} />}</span>
               <span className="menu-item-main flex flex-col flex-auto min-w-0 overflow-hidden text-ellipsis whitespace-normal">
                 <span className="conversation-search-snippet line-clamp-2 text-text leading-[var(--lh-base)] [overflow-wrap:anywhere] [&_mark]:bg-transparent [&_mark]:text-text-strong [&_mark]:font-semibold">{match.before}<mark>{match.match}</mark>{match.after}</span>
                 {stamp !== null && <span className="palette-row-subtitle flex items-center min-w-0 truncate mt-1 text-text-dim text-meta" title={stamp.full}>{stamp.label}</span>}

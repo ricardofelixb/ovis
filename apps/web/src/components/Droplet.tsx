@@ -5,7 +5,7 @@ import { useT } from "../lib/i18n.ts";
 import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { STATUS_WORD } from "../lib/status.ts";
 import { StatusMark } from "./StatusMark.tsx";
-import { AgentFace } from "../fork/office/PetFace.tsx";
+import { AgentMark } from "./AgentMark.tsx";
 import { cn } from "./ui/cn.ts";
 import "./Droplet.css";
 
@@ -217,7 +217,7 @@ export function Droplet({ onOpen }: { onOpen: (machineId: string, paneId: string
         onPointerCancel={(event) => endPress(event, true)}
       >
         <span className="droplet-mark inline-flex items-center justify-center w-8 h-8 rounded-pill bg-[var(--droplet-mark-bg)] [@media(max-width:768px)]:w-7 [@media(max-width:768px)]:h-7 [@media(max-width:768px)]:[&_svg]:w-[18px] [@media(max-width:768px)]:[&_svg]:h-[18px]">
-          {current.agent ? <AgentFace agent={current.agent} size={22} paneId={current.paneId} machineId={current.machineId} status={current.kind === "ended" ? undefined : current.kind} /> : <span className="droplet-mark-blank w-[10px] h-[10px] rounded-pill bg-[var(--droplet-text-dim)]" />}
+          {current.agent ? <AgentMark agent={current.agent} size={22} /> : <span className="droplet-mark-blank w-[10px] h-[10px] rounded-pill bg-[var(--droplet-text-dim)]" />}
         </span>
         <span className="droplet-text flex flex-col min-w-0 gap-[2px] [@media(max-width:768px)]:flex-row [@media(max-width:768px)]:items-baseline [@media(max-width:768px)]:gap-[6px]">
           <span className="droplet-title overflow-hidden text-md font-semibold leading-[var(--lh-tight)] whitespace-nowrap text-ellipsis [@media(max-width:768px)]:min-w-0">{current.title}</span>

@@ -24,6 +24,7 @@ import { modalOpenBesides, shortcutDisplayKeys, formatKeys, type ShortcutId } fr
 import { useSettings } from "../lib/settings.ts";
 import { usePaneLocked } from "../lib/paneLocks.ts";
 import { tabsToBulkClose, type TabCloseScope } from "../lib/tabBulkClose.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import { displayPaneTitle, StatusBadge } from "./SidebarParts.tsx";
 import { useSettingsPages } from "../lib/settingsPages.ts";
 import { folderName, taskTitle, unsaidLine } from "../lib/paneName.ts";
@@ -50,7 +51,6 @@ import { recentDirectories } from "../lib/recent-directories.ts";
 
 import { availableTarget, groupMachinePanes, loadRecentTargets, rankMachinePanes, recentTargets, rememberTarget, targetKey, RECENT_KEY, RECENT_SHOWN, type MachineBranches, type MachinePane, type RecentPane } from "../lib/machinePalette.ts";
 import { worktreeWorkspaceSignature, type WorkspaceBranch } from "../lib/worktreeBranches.ts";
-import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
 const FOLDERS_SHOWN = 5;
 
 interface CommandPaletteProps {
@@ -822,12 +822,11 @@ export function CommandPalette({ open, initialQuery = "", onClose, machines: lis
                   : [named !== null ? "" : tabName(row) ?? "", folder])]);
                 const place = multiMachine && section.placeNamesWorkspace ? `${row.machine.name} › ${under}` : under;
                 const selected = row.machineId === machineId && pane.pane_id === selectedPaneId;
-                const status = statusOf(row.machineId, pane);
                 return (
                   <button key={targetKey(row)} data-machine={row.machineId} data-pane={pane.pane_id} id={`palette-item-${index}`} type="button" role="option" className={menuItemClasses("palette-pane min-h-[var(--row-h)]", { minHeight: "custom" })} aria-selected={activeIndex === index} aria-current={selected ? "true" : undefined} title={title} onFocus={() => select(index)} onMouseMove={() => select(index)} onClick={() => runPane(row)}>
-                    <span className="palette-mark inline-flex flex-none items-center justify-center w-[var(--avatar-size)] h-[var(--avatar-size)] text-text-dim bg-transparent rounded-md"><AgentAvatar agent={pane.agent ?? "shell"} paneId={pane.agent ? pane.pane_id : null} machineId={row.machineId} status={status} /></span>
+                    <span className="palette-mark inline-flex flex-none items-center justify-center w-[var(--avatar-size)] h-[var(--avatar-size)] text-text-dim bg-transparent rounded-md"><AgentMark agent={pane.agent ?? "shell"} /></span>
                     <span className="menu-item-main"><span className="palette-row-title flex items-center gap-2 min-w-0 truncate text-text-strong font-medium"><span className="palette-row-name flex-[0_1_auto] min-w-0 truncate">{title}</span>{selected && <span className="palette-selected flex-none text-accent text-meta font-semibold tracking-[var(--tracking-caps)] uppercase">{t("Selected")}</span>}</span><span className="palette-row-subtitle flex items-center min-w-0 truncate mt-1 text-text-dim text-meta">{place}</span></span>
-                    <StatusBadge status={status} />
+                    <StatusBadge status={statusOf(row.machineId, pane)} />
                   </button>
                 );
               })}

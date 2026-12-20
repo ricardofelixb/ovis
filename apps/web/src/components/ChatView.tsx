@@ -8,7 +8,7 @@ import "./ChatView.css";
 // .chat-frame and the loading state are drawn before it arrives
 import "./ChatTimeline.css";
 
-import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
+import { AgentMark } from "./AgentMark.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { ChatMarkdownImages } from "./ChatMarkdownImages.tsx";
 import { ImageLightbox } from "./ImageLightbox.tsx";
@@ -34,7 +34,7 @@ import { HISTORY_PROMPTS } from "../lib/settings.ts";
 import { shallowEqual, useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { PAGE_OVERLAP_ROWS, pageScrollDistance } from "../lib/pageScroll.ts";
 import { dropPendingListScroll, listEndPadded } from "../lib/followScroll.ts";
-import { knownStatus, paneStatus } from "../lib/status.ts";
+import { paneStatus } from "../lib/status.ts";
 import { settleWaitingSends, waitingKey } from "../lib/sentWaiting.ts";
 import { SentWaitingList, useWaitingSends } from "./SentWaiting.tsx";
 import { DelegationCards } from "./DelegationCards.tsx";
@@ -933,7 +933,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           ? <ChatActivityLine className={activityClass} reserved={activityReserved} label={activity === "thinking" ? t("Thinking…") : t("Working…")} elapsed startedAt={lastShownTurn?.ts ?? null} />
           : <PendingWorkHead className={activityClass} reserved={activityReserved} title={activity === "thinking" ? t("Thinking…") : t("Working…")} />)}
       {showBackgroundWait && <ChatActivityLine className={activityClass} reserved={activityReserved} label={t("Waiting for background tasks…")} />}
-      {loaded && empty && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentAvatar agent={agent ?? "agent"} size={32} paneId={paneId} status={knownStatus(agentStatus)} /><p>{t("No conversation yet — say something below")}</p></div>}
+      {loaded && empty && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
       {(agentSessionLastSeen || (state.openCodeSession !== undefined && state.openCodeSession !== agentSession)) && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
         {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
         {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
@@ -941,7 +941,7 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
   </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
-    activityReserved, answerOnlyLive, lastShownTurn?.ts, showBackgroundWait, empty, prompt, greeted, blank, agentStatus,
+    activityReserved, answerOnlyLive, lastShownTurn?.ts, showBackgroundWait, empty, prompt, greeted, blank,
     ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}

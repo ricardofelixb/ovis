@@ -4,7 +4,7 @@ import { useRepositoryWorkspaces } from "../../lib/repositoryWorkspaces.ts";
 import { useWorktreeBranches } from "../../lib/useWorktreeBranches.ts";
 
 /**
- * A folded PC's branches, read as its workspace tree reads them (Sidebar.tsx), so the Agents section, the Pixel office
+ * A folded PC's branches, read as its workspace tree reads them (Sidebar.tsx), so the Agents section
  * and the tabs still name its agents' branches while the tree is put away. It stands in for the tree: never both.
  */
 export function FoldedBranches({ snapshot, online, watching }: { snapshot: SessionSnapshot | null; online: boolean; watching: boolean }) {

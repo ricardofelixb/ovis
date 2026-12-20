@@ -25,7 +25,7 @@ describe("fork settings compatibility", () => {
     expect(DEFAULT_SETTINGS.phoneTabs).toBe("row");
     expect(loadSettings().keyBarItems).not.toContainEqual({ type: "modifier", modifier: "super" });
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
-      squareCorners: false, moreViewToggle: false, agentsView: "default", foldSubAgents: false, hideBrand: false,
+      squareCorners: false, moreViewToggle: false, foldSubAgents: false, hideBrand: false,
       piLiveVoice: false,
       computerView: false, readAloud: false });
   });
@@ -34,7 +34,7 @@ describe("fork settings compatibility", () => {
     const raw = JSON.stringify({ contextCircle: true, speechVoice: "george" });
     records.set("ovis:settings", raw);
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
-      squareCorners: true, moreViewToggle: true, agentsView: "default", foldSubAgents: true, hideBrand: true,
+      squareCorners: true, moreViewToggle: true, foldSubAgents: true, hideBrand: true,
       piLiveVoice: true,
       computerView: true, readAloud: true });
     expect(loadSettings().keyBarItems).toContainEqual({ type: "modifier", modifier: "super" });
@@ -97,15 +97,17 @@ describe("fork settings compatibility", () => {
     expect(Object.hasOwn(settings, "composerExtras")).toBe(false);
   });
 
-  it("loads a device that stored the removed Friends choice as Default, and keeps the office", () => {
-    records.set("ovis:settings", JSON.stringify({ contextCircle: true, agentFriends: true }));
-    expect(loadSettings()).toMatchObject({ agentsView: "default", officeThisWorkspace: false });
-    records.set("ovis:fork-settings", JSON.stringify({ agentFriends: true, agentsView: "friends", friendBadge: true }));
-    expect(loadSettings().agentsView).toBe("default");
-    expect(loadSettings()).not.toHaveProperty("friendBadge");
-    records.set("ovis:fork-settings", JSON.stringify({ agentsView: "office", officeThisWorkspace: true }));
-    expect(loadSettings()).toMatchObject({ agentsView: "office", officeThisWorkspace: true });
-    expect(sanitizeSettings({ agentsView: "floor", officeThisWorkspace: "yes" })).toMatchObject({ agentsView: "default", officeThisWorkspace: false });
+  it("ignores retired Pixel office, Speak everyone and Friends settings on load", () => {
+    records.set("ovis:settings", JSON.stringify({ contextCircle: true, agentFriends: true, agentsView: "office" }));
+    records.set("ovis:fork-settings", JSON.stringify({
+      agentFriends: true, agentsView: "office", friendBadge: true, officeThisWorkspace: true, officeFullHeight: true,
+      piPetsFollowModel: true, speakEveryone: true, mutedAgents: ["pc:a"], readAloud: true,
+    }));
+    const settings = loadSettings();
+    expect(settings.readAloud).toBe(true);
+    for (const retired of ["agentFriends", "agentsView", "friendBadge", "officeThisWorkspace", "officeFullHeight", "piPetsFollowModel", "speakEveryone", "mutedAgents"]) {
+      expect(Object.hasOwn(settings, retired)).toBe(false);
+    }
   });
 
   it("keeps explicit choices through saving, reload and reset", () => {
@@ -132,30 +134,11 @@ describe("fork settings compatibility", () => {
     expect(sanitizeSettings({ replyAnimation: "invalid" }).replyAnimation).toBe("paragraph");
   });
 
-  it("keeps Pi provider pets off by default and preserves the choice after an old tab saves", () => {
-    expect(loadSettings().piPetsFollowModel).toBe(false);
-    expect(saveSettings({ ...DEFAULT_SETTINGS, piPetsFollowModel: true })).toBe(true);
-    for (const key of ["ovis:settings", "ovis:fork-settings"]) {
-      expect(JSON.parse(records.get(key) ?? "{}")).not.toHaveProperty("piPetsFollowModel");
-      records.set(key, "{}");
-    }
-    expect(loadSettings().piPetsFollowModel).toBe(true);
-    expect(saveSettings(DEFAULT_SETTINGS)).toBe(true);
-    expect(loadSettings().piPetsFollowModel).toBe(false);
-  });
-
   it("starts every agent silent and keeps the agents chosen to speak their replies, once each", () => {
     expect(loadSettings().speakingAgents).toEqual([]);
     records.set("ovis:fork-settings", JSON.stringify({ speakingAgents: ["pc:a", "pc:a", 3, "", "pc:b"] }));
     expect(loadSettings().speakingAgents).toEqual(["pc:a", "pc:b"]);
     expect(sanitizeSettings({ speakingAgents: "pc:a" }).speakingAgents).toEqual([]);
-  });
-
-  it("keeps Speak everyone, its muted agents apart from the agents switched on, all off at first", () => {
-    expect(loadSettings()).toMatchObject({ speakEveryone: false, mutedAgents: [] });
-    records.set("ovis:fork-settings", JSON.stringify({ speakEveryone: true, speakingAgents: ["pc:a"], mutedAgents: ["pc:b", "pc:b", 3] }));
-    expect(loadSettings()).toMatchObject({ speakEveryone: true, speakingAgents: ["pc:a"], mutedAgents: ["pc:b"] });
-    expect(sanitizeSettings({ speakEveryone: "yes", mutedAgents: "pc:b" })).toMatchObject({ speakEveryone: false, mutedAgents: [] });
   });
 
   it("does not apply the migration to an upstream record or accept malformed switches", () => {

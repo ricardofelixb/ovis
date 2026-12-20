@@ -39,14 +39,11 @@ import { closePane } from "../lib/api.ts";
 import { isMacPlatform } from "../lib/shortcutBindings.ts";
 import { modalOpenBesides } from "../lib/shortcuts.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
-import { hasAgentMark } from "./AgentMark.tsx";
+import { AgentMark, hasAgentMark } from "./AgentMark.tsx";
 import { ForkRolePicture } from "../fork/sidebar/AgentRole.tsx";
 import { ForkFoldCount, ForkHelpersFace } from "../fork/sidebar/HelpersFace.tsx";
 import { forkAgentsRoster } from "../fork/sidebar/treeRows.ts";
 import { ForkSpeaksMark } from "../fork/voice/speakReplies.tsx";
-import { fullHeightOffice } from "../fork/settings/settings.ts";
-import { ForkAgentsOffice } from "../fork/office/OfficeSlot.tsx";
-import { AgentFace } from "../fork/office/PetFace.tsx";
 import type { AppActions } from "../lib/actions.ts";
 import type { LayoutOffer } from "../lib/machineContext.tsx";
 import { useAgentOwnMenu } from "./agentOwnMenu.ts";
@@ -75,7 +72,6 @@ const GROUP_INK_CLASS: Record<AgentGroup, string> = {
 };
 
 interface AgentRowBodyProps {
-  officePane?: { paneId: string; machineId: string };
   mark: string | null;
   markKind: string | null;
   title: string;
@@ -133,14 +129,14 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
 }
 
 /** The picture, words and state of an agent row; the fork's Hidden agents draw theirs with it. */
-export function AgentRowBody({ mark, markKind, officePane, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, role, forkFolded = 0, forkSpeaks, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
+export function AgentRowBody({ mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, role, forkFolded = 0, forkSpeaks, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
   const t = useT();
   const showProgress = progress !== undefined && (status === "working" || status === "blocked");
   const mutedContext = online && filterContext;
   const hideOneLineSelectedContext = oneLine && filterContext && selected;
   const mutedIconClass = cn("agent-muted inline-flex items-center flex-none ms-[var(--space-2)] me-[var(--space-1)] [&_svg]:w-[var(--space-3)] [&_svg]:h-[var(--space-3)]", online ? "text-text-dim" : "text-text");
   return <>
-    <span className={cn("sidebar-mark", mutedContext && "text-text-dim [&_.agent-mark]:text-text-dim")} aria-hidden="true"><ForkRolePicture role={role}>{mark === null ? <Terminal /> : <AgentFace agent={mark} size={18} status={status} {...officePane} />}</ForkRolePicture></span>
+    <span className={cn("sidebar-mark", mutedContext && "text-text-dim [&_.agent-mark]:text-text-dim")} aria-hidden="true"><ForkRolePicture role={role}>{mark === null ? <Terminal /> : <AgentMark agent={mark} size={18} />}</ForkRolePicture></span>
     <span className={cn("agent-copy", twoLineGrid ? "contents" : "flex flex-auto flex-col gap-[var(--space-1)] min-w-0")}>
       {markKind && <span className="visually-hidden">{markKind}: </span>}
       <span className={cn("agent-main", oneLine ? "flex flex-wrap items-baseline gap-[var(--space-2)] min-w-0 h-[calc(var(--fs-md)*var(--lh-tight))] overflow-hidden" : "contents")}>
@@ -492,7 +488,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody mark={mark} markKind={markKind} officePane={{ paneId: pane.pane_id, machineId: machine.id }} role={pane.agent_role} forkFolded={forkFolded} forkSpeaks={pinKey} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
+      <AgentRowBody mark={mark} markKind={markKind} role={pane.agent_role} forkFolded={forkFolded} forkSpeaks={pinKey} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && settings.sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
     <div className={cn(
       "agent-actions flex items-center flex-none",
@@ -614,8 +610,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
     setBackgroundFilterFold(null);
     setRestingFilterOpen(null);
   }, [filter.active]);
-  const fullOffice = fullHeightOffice(settings);
-  const folded = !fullOffice && !alone && (filter.active ? filterFold ?? (collapsed && rows.length === 0) : collapsed);
+  const folded = !alone && (filter.active ? filterFold ?? (collapsed && rows.length === 0) : collapsed);
   const backgroundFolded = filter.active ? backgroundFilterFold ?? false : backgroundCollapsed;
   const restingShown = filter.active ? restingFilterOpen ?? true : restingOpen;
   // a sort chosen from the list's head lets go of the hold: its pointer and focus are in the list as it is chosen
@@ -1109,8 +1104,8 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   };
   const [sortMenu, setSortMenu] = useState<HTMLElement | null>(null);
   const closeSortMenu = useCallback(() => setSortMenu(null), []);
-  return <section ref={sectionRef} onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)} onTouchEnd={holdAfterTouch} onTouchCancel={holdAfterTouch} onFocus={(event) => { setFocusIn(true); heldFocus.current = event.target; }} onBlur={(event) => { forgetFocus(event.target); if (!(typeof Node === "function" && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusIn(false); }} className={cn("agents-sidebar flex flex-col [--agent-since-w:calc(var(--fs-meta)*2.5+2*var(--space-1))]", !fullOffice && "pt-[var(--space-2)] px-[var(--side-gutter)] pb-0", !alone && "relative", folded && "is-collapsed", rows.length === 0 && "is-empty", oneLine && "is-one-line is-compact [@media(pointer:fine)]:[--side-row:calc(var(--control-h)-var(--space-1)-var(--hairline)*2)]")} aria-label={t(fullOffice ? "Pixel office" : "Agents")}>
-    {!fullOffice && !alone && <button type="button" className="agent-section-toggle sidebar-section-label flex items-center flex-none w-full min-w-0 min-h-[var(--side-row)] m-0 py-0 pl-0 pr-[var(--side-action)] border-0 rounded-md bg-transparent text-text-dim text-sm font-[var(--fw-regular)] leading-[var(--lh-tight)] text-left cursor-pointer focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] hover:text-text" aria-expanded={!folded} aria-controls={listId} onClick={() => {
+  return <section ref={sectionRef} onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)} onTouchEnd={holdAfterTouch} onTouchCancel={holdAfterTouch} onFocus={(event) => { setFocusIn(true); heldFocus.current = event.target; }} onBlur={(event) => { forgetFocus(event.target); if (!(typeof Node === "function" && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusIn(false); }} className={cn("agents-sidebar flex flex-col pt-[var(--space-2)] px-[var(--side-gutter)] pb-0 [--agent-since-w:calc(var(--fs-meta)*2.5+2*var(--space-1))]", !alone && "relative", folded && "is-collapsed", rows.length === 0 && "is-empty", oneLine && "is-one-line is-compact [@media(pointer:fine)]:[--side-row:calc(var(--control-h)-var(--space-1)-var(--hairline)*2)]")} aria-label={t("Agents")}>
+    {!alone && <button type="button" className="agent-section-toggle sidebar-section-label flex items-center flex-none w-full min-w-0 min-h-[var(--side-row)] m-0 py-0 pl-0 pr-[var(--side-action)] border-0 rounded-md bg-transparent text-text-dim text-sm font-[var(--fw-regular)] leading-[var(--lh-tight)] text-left cursor-pointer focus-visible:outline-offset-[calc(var(--ring-offset)*-1)] hover:text-text" aria-expanded={!folded} aria-controls={listId} onClick={() => {
       if (filter.active) { setFilterFold(!folded); return; }
       setCollapsed(!collapsed);
       try { window.localStorage.setItem(FOLD_KEY, collapsed ? "0" : "1"); } catch {}
@@ -1120,12 +1115,11 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
       {allRows.length > 0 && !compact && <span className={cn(SECTION_COUNT_CLASS, "text-meta")}>{allRows.length}</span>}
     </button>}
     {/* the list's sort, the choices of Settings → Agents order with Name and a direction: at the end of the list's head */}
-    {!fullOffice && !alone && <button type="button" className="sidebar-row-action agent-sort-toggle absolute top-[var(--space-2)] right-[var(--side-gutter)]" aria-label={t("Sort agents")} title={t("Sort agents")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={sortMenu !== null}
+    {!alone && <button type="button" className="sidebar-row-action agent-sort-toggle absolute top-[var(--space-2)] right-[var(--side-gutter)]" aria-label={t("Sort agents")} title={t("Sort agents")} aria-haspopup={sheet ? "dialog" : "menu"} aria-expanded={sortMenu !== null}
       onClick={(event) => setSortMenu(sortMenu === null ? event.currentTarget : null)}><ArrowDownUp aria-hidden="true" /></button>}
-    <div ref={listRef} className={cn("agent-list-contents relative min-h-0 overflow-y-auto overscroll-contain scroll-pb-[var(--space-4)]", !fullOffice && (rows.length === 0 ? "flex-none" : "flex-auto"), folded && "hidden")} id={listId} hidden={folded}>
-      {!fullOffice && <p className={shownEmpty === null ? "visually-hidden" : "agent-empty m-0 py-[var(--space-2)] pr-[var(--space-2)] pl-[var(--side-box)] text-text-dim text-sm"} role="status">{shownEmpty}</p>}
-      {(fullOffice || rows.length > 0) && <ForkAgentsOffice rows={rows} machines={machines} title={(row) => describe(row).title} status={rowStatus} selected={{ machineId: selectedMachineId, paneId: selectedPaneId }} onSelect={onSelect}
-        onMenu={(row, anchor, point) => setMenu({ key: sidebarPinKey(row.machine.id, row.entry.pane.pane_id), anchor, point, previousFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null })}>
+    <div ref={listRef} className={cn("agent-list-contents relative min-h-0 overflow-y-auto overscroll-contain scroll-pb-[var(--space-4)]", rows.length === 0 ? "flex-none" : "flex-auto", folded && "hidden")} id={listId} hidden={folded}>
+      <p className={shownEmpty === null ? "visually-hidden" : "agent-empty m-0 py-[var(--space-2)] pr-[var(--space-2)] pl-[var(--side-box)] text-text-dim text-sm"} role="status">{shownEmpty}</p>
+      {rows.length > 0 && <>
         {split.pinned.length > 0 && <>
           <p className={PINNED_LABEL_CLASS} aria-hidden="true"><span className={PINNED_LABEL_SPAN_CLASS}><Pin />{t("Pinned")}</span></p>
           <ul className={cn(AGENT_LIST_CLASS, "agent-list-pinned", PINNED_LIST_CLASS)} aria-label={t("Pinned")}>{pinnedItems}</ul>
@@ -1148,7 +1142,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
             ...backgroundItems,
           ]]}
         </ul>}
-      </ForkAgentsOffice>}
+      </>}
       {listEnd}
     </div>
     {/* in the section from its first render, so the count it gets is read out */}

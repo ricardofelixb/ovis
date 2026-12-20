@@ -101,12 +101,11 @@ describe("the tab strip folds job agents into their parent's tab (Fold sub-agent
     expect(page.container.querySelectorAll(".tab-strip-label")).toHaveLength(2);
   });
 
-  for (const [agentsView, drawn] of [["default", "mark"], ["office", "mark"]] as const) it(`draws the ${agentsView} Agents choice's face on a tab: the ${drawn}`, async () => {
+  it("draws the agent's harness mark on a tab", async () => {
     const claude = { ...parent, agent: "claude" };
-    localStorage.setItem("ovis:settings", JSON.stringify({ foldSubAgents: true, agentsView }));
+    localStorage.setItem("ovis:settings", JSON.stringify({ foldSubAgents: true }));
     await draw(OVIS_CORE, { selectedPane: claude }, snapshotOf([claude, child]));
-    expect([...tab().querySelectorAll(".tab-strip-agent .agent-mark, .tab-strip-agent .agent-pet")]
-      .map((face) => face.classList.contains("agent-pet") ? "pet" : "mark")).toEqual([drawn]);
+    expect(tab().querySelectorAll(".tab-strip-agent .agent-mark")).toHaveLength(1);
   });
 
   it("offers to move the visible parent in the tabs sheet while its hidden job is selected", async () => {

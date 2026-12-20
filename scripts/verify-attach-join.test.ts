@@ -40,8 +40,6 @@ it("detects a new suspension between membership and replay, but ignores unrelate
   const add = "attachment.clients.add(client);";
   const pinned = slices(registryFile, code);
   expect(slices(registryFile, code.replace(add, `${add}\nawait terminalAttach();`))).not.toEqual(pinned);
-  const guard = "watches.size >= DETACHED_CONVERSATION_WATCHES";
-  expect(code).toContain(guard);
   expect(slices(registryFile, code.replace(add, `${add} // no suspension`)
-    .replace(guard, "watches.size >= 8"))).toEqual(pinned);
+    .replace("DETACHED_CONVERSATION_WATCHES = 32", "DETACHED_CONVERSATION_WATCHES = 8"))).toEqual(pinned);
 });

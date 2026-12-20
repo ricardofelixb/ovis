@@ -44,7 +44,6 @@ import { shownSidebarLists, showsWorkspaceTree, useSettings } from "../lib/setti
 import { useSettingsSelector } from "../lib/settingsSelectors.ts";
 import { ComputerButton } from "../fork/computer/ComputerButton.tsx";
 import { FoldedBranches } from "../fork/sidebar/FoldedBranches.tsx";
-import { fullHeightOffice } from "../fork/settings/settings.ts";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { machineErrorText, saysHerdrAway, sshFailure } from "../lib/userError.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
@@ -128,7 +127,6 @@ export function MachineSidebar(props: Props) {
   const inheritedActivity = useSidebarActivity();
   const activity = props.activity ?? inheritedActivity;
   const { settings, update: updateSettings } = useSettings();
-  const fullOffice = fullHeightOffice(settings);
   // the filter's query lives here and nowhere else: not in storage, not in the address, not past this
   // mount (lib/sidebarFilter.ts).
   const [query, setQuery] = useState("");
@@ -190,9 +188,8 @@ export function MachineSidebar(props: Props) {
   const agentTree = showsWorkspaceTree(settings);
   const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
   const autoLabels = settings.autoTabNames ? firstLines : EMPTY_TAB_LABELS;
-  const search = fullOffice ? "" : query;
-  const searched = useRosterMachines(props.machines, search !== "");
-  const filter = useMemo(() => sidebarFilter(search, searched, { machineId: props.selectedMachineId, paneId: props.selectedPaneId }, t, branchLabels, unnamed, agentTree, autoLabels), [search, searched, props.selectedMachineId, props.selectedPaneId, t, branchLabels, unnamed, agentTree, autoLabels]);
+  const searched = useRosterMachines(props.machines, query !== "");
+  const filter = useMemo(() => sidebarFilter(query, searched, { machineId: props.selectedMachineId, paneId: props.selectedPaneId }, t, branchLabels, unnamed, agentTree, autoLabels), [query, searched, props.selectedMachineId, props.selectedPaneId, t, branchLabels, unnamed, agentTree, autoLabels]);
   const filterView = useMemo(() => ({ filter, reportBranches }), [filter, reportBranches]);
   const shell = useRef<HTMLDivElement>(null);
   const [filterAsked, setFilterAsked] = useState(false);
@@ -364,7 +361,7 @@ export function MachineSidebar(props: Props) {
   const unanswered = props.machines.some((machine) => machine.snapshot === null);
   // the switch atop the sidebar, when Settings → Appearance turns it on: both lists as before, or one of them
   // alone at full height; null while it is off
-  const lists = fullOffice ? null : shownSidebarLists(settings);
+  const lists = shownSidebarLists(settings);
   const agentsOnly = lists === "agents";
   const workspacesOnly = lists === "workspaces";
   // the + opens the new-tab dialog for the open agent's workspace, the same target as that workspace row's New tab with agent… (explicit,
@@ -428,14 +425,13 @@ export function MachineSidebar(props: Props) {
       <button type="button" className="sidebar-row-action sidebar-lists-new" disabled={newAgentBlocked} aria-label={t("New tab with agent…")} title={t("New tab with agent…")}
         onClick={() => { tally(() => props.actions.counted?.("new_tab", "button")); if (openPane) props.actions.openNewTab({ machineId: props.selectedMachineId, workspaceId: openPane.workspace_id }); }}><Plus aria-hidden="true" /></button>
     </div>}
-    {!fullOffice && filterShown && <div className="sidebar-filter" role="search" aria-label={t("Filter workspaces and agents")}>
+    {filterShown && <div className="sidebar-filter" role="search" aria-label={t("Filter workspaces and agents")}>
       <Search className="sidebar-filter-glass" aria-hidden="true" />
       <input ref={filterInput} id={filterId} className="input sidebar-filter-input" type="search" value={query} aria-label={t("Filter workspaces and agents")} placeholder={t("Filter workspaces and agents")} list={suggestionsId} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" onChange={(event) => setQuery(event.target.value)} onKeyDown={onFilterKeyDown} />
       <FilterSuggestions id={suggestionsId} machines={props.machines} branches={branchLabels} unnamed={unnamed} agentTree={agentTree} autoLabels={autoLabels} />
       {query !== "" ? <button type="button" className="sidebar-filter-clear" aria-label={t("Clear filter")} title={t("Clear filter")} onClick={clearFilter}><X aria-hidden="true" /></button>
         : closable && <button type="button" className="sidebar-filter-clear" aria-label={t("Close filter")} title={t("Close filter")} onClick={closeFilter}><X aria-hidden="true" /></button>}
     </div>}
-    {fullOffice ? agentList : <>
     {/* Agents alone: the PCs list below stays mounted out of sight (its branch labels feed the filter, its edge fades
         keep their list), so the note when the filter keeps no agent and the desktop app's Sign in again stand here */}
     {agentsOnly && <p className={noMatchWords === null ? "visually-hidden" : "tree-state sidebar-filter-empty"} role="status">{noMatchWords}</p>}
@@ -455,7 +451,6 @@ export function MachineSidebar(props: Props) {
     </section>
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={listId} onSplit={changeSplit} onFold={foldSections} />}
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && agentList}
-    </>}
     <SidebarFooter start={props.footerStart} afterSettings={props.footerAfterSettings} watching={props.watching} onUsageLogin={props.onUsageLogin}
       onSettings={() => { tally(() => props.actions.counted?.("settings", "button")); props.actions.openSettings(); }} />
   </div></SidebarFilterProvider></SidebarActivityProvider></SidebarPullRequestsContext.Provider>;
@@ -747,7 +742,7 @@ function MachineGroup({ machine, headerless = false, offlineFolded = false, canH
     {(!folded || filtered !== null) && (machine.snapshot !== null || online) && <div className={online ? "" : "machine-offline opacity-50"} inert={!online} hidden={folded}>
       <MachineContext.Provider value={machine.id}><AppLayoutContext.Provider value={props.appLayout?.(machine.id) ?? FULL_LAYOUT}><Sidebar snapshot={machine.snapshot} online={online} selectedPaneId={props.selectedMachineId === machine.id ? props.selectedPaneId : null} actions={actions} watching={props.watching} agentOwnItems={agentOwnItems} /></AppLayoutContext.Provider></MachineContext.Provider>
     </div>}
-    {/* the fork: a folded PC still reads its branches for its agents' rows and desks, as its tree would */}
+    {/* the fork: a folded PC still reads its branches for its agents' rows, as its tree would */}
     {folded && filtered === null && (machine.snapshot !== null || online) && <MachineContext.Provider value={machine.id}><AppLayoutContext.Provider value={props.appLayout?.(machine.id) ?? FULL_LAYOUT}>
       <FoldedBranches snapshot={machine.snapshot} online={online} watching={props.watching === true} />
     </AppLayoutContext.Provider></MachineContext.Provider>}
