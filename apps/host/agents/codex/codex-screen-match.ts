@@ -1,4 +1,5 @@
 /** A Codex screen read against rollouts: the parts of it, its footer, and what a conversation said. */
+import { CODEX_TOOL_CALL, CODEX_TURN_FOOTER, codexAnswerStart } from "../../../../packages/fork-speech/index.ts";
 import { parseMarkdown, shownText, type InlineNode } from "../../../../packages/protocol/markdown.ts";
 import type { ConversationPart, ConversationTurn } from "../../../../packages/protocol/protocol.ts";
 import { codexUsageNotice } from "../common/start-screen.ts";
@@ -15,8 +16,7 @@ export const promptKey = (text: string): string => text.normalize("NFKC").replac
  */
 export const markedDisplay = (text: string): string => text.normalize("NFKC").replace(/\s+/g, "");
 
-/** A tool's call as Codex titles it: a "•" line it starts with what it did or does. */
-export const CODEX_TOOL_CALL = /^\u2022 (?:Ran|You ran|Called|Explored|Searched|Waited|Running|Calling|Exploring|Searching|Waiting)(?:\s|$)/;
+export { CODEX_TOOL_CALL, CODEX_TURN_FOOTER };
 
 /**
  * A Codex screen cut at what was typed and what tools did: each prompt (a line Codex starts with
@@ -70,14 +70,6 @@ export function answerAnchor(text: string): Anchor | null {
   }
   return null;
 }
-
-/** A time of day as Codex writes one in that footer: "7:05 PM" (%-I:%M %p) or "19:05" (%H:%M), never an impossible one. */
-const FOOTER_CLOCK = "(?:(?:1[0-2]|[1-9]):[0-5]\\d [AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)";
-/**
- * The footer Codex draws below a finished turn, a line of its own: "Worked for 4s \u2022 7:05 PM", indented; for a
- * turn of another day the clock follows its date ("Oct 29 at 7:05 PM", "Oct 29, 2025 at 7:05 PM", Codex 0.166).
- */
-export const CODEX_TURN_FOOTER = new RegExp(`^[ \\t]*Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m|h))*(?: \\u2022 (?:[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})? at )?${FOOTER_CLOCK})?[ \\t]*\\r?$`);
 
 export const endsInTurnFooter = (text: string): boolean => CODEX_TURN_FOOTER.test(text.trimEnd().split("\n").at(-1) ?? "");
 
@@ -248,9 +240,8 @@ export function footedAnswer(screen: string): { text: string; prompts: string[];
   const lines = screen.split("\n").map((line) => line.replace(/\r$/, ""));
   const index = idleTurnFooter(lines);
   if (index === null) return null;
-  let start = index - 2;
-  while (start > 0 && /^(?:\s|$)/.test(lines[start]!)) start--;
-  if (!lines[start]!.startsWith("\u2022 ")) return null;
+  const start = codexAnswerStart(lines, index - 2);
+  if (start === null) return null;
   let prompt = start - 1;
   while (prompt >= 0 && !lines[prompt]!.startsWith("\u203a")) prompt--;
   if (prompt < 0) return null;

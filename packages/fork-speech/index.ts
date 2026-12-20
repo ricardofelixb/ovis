@@ -141,11 +141,17 @@ export function watchReplies<P extends Pane>(reader: Reader<P>) {
   return { observe, forsake };
 }
 
-const promptRow = /^›(?: |$)/;
-const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
+/** Shared with the host's footedAnswer. Its rollout and composer checks stay on the host. */
+export const CODEX_TOOL_CALL = /^\u2022 (?:Ran|You ran|Called|Explored|Searched|Waited|Running|Calling|Exploring|Searching|Waiting)(?:\s|$)/;
 const clock = "(?:(?:1[0-2]|[1-9]):[0-5]\\d [AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)";
-const turnFooter = new RegExp(`^  Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m|h))*(?: • (?:[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})? at )?${clock})?$`);
-const activity = /^• (?:Ran|Running|Explored|Exploring|Edited|Editing|Searched|Searching|Called|Calling|Waited|Waiting|Thinking|Thought|Reasoning|Worked|Working|Error|Failed|Tool output)\b/i;
+export const CODEX_TURN_FOOTER = new RegExp(`^[ \\t]*Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m|h))*(?: \\u2022 (?:[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})? at )?${clock})?[ \\t]*\\r?$`);
+export function codexAnswerStart(lines: readonly string[], last: number): number | null {
+  while (last > 0 && /^(?:\s|$)/.test(lines[last]!)) last--;
+  return lines[last]?.startsWith("• ") ? last : null;
+}
+const promptRow = /^[›»](?: |$)/;
+const folded = /^ {4,}[▸▾⌕] \S/;
+const activity = /^• (?:Edited|Editing|Thinking|Thought|Reasoning|Worked|Working|Error|Failed|Tool output)\b|^• Tip:/i;
 
 /** Only for an identity-checked, complete Codex visible screen. The caller confirms completion or opts into live updates. */
 export function visibleAnswer(value: string, { working = false, includeProgress }: Options & { working?: boolean } = {}) {
@@ -155,39 +161,31 @@ export function visibleAnswer(value: string, { working = false, includeProgress 
   if (composer < 3 || lines[composer - 1] || !footer.length || footer.length > 2 || footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return null;
   const body = lines.slice(0, composer);
   const user = body.findLastIndex(line => promptRow.test(line));
-  const start = Math.max(user, body.findLastIndex(line => worked.test(line)));
+  const start = Math.max(user, body.findLastIndex(line => line.startsWith("▸ ") && CODEX_TURN_FOOTER.test(line.slice(2))));
   if (start < 0) return null;
   const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
   for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
   const prompt = promptLines.join("\n");
-  let i = start + (start === user ? promptLines.length : 1);
-  if (body[i] !== "") return null;
+  if (body[start + (start === user ? promptLines.length : 1)] !== "") return null;
   let end = body.findLastIndex(Boolean) + 1;
   if (working) {
     if (!includeProgress) return null;
     if (body[end - 1]?.startsWith("  └ ")) end--;
     if (!/^• Working \([^)]+• esc to interrupt\)/.test(body[--end] ?? "")) return null;
-  } else if (body[end - 2] === "" && turnFooter.test(body[end - 1]!)) end--;
+  } else if (body[end - 2] === "" && CODEX_TURN_FOOTER.test(body[end - 1]!)) end--;
 
-  // A short run may have no divider. Consume tool rows and their indented output as a unit.
-  let text = "";
-  while (i < end) {
-    const row = body[i++]!;
-    if (!row) continue;
-    if (activity.test(row) || row.startsWith("    ▸ ")) {
-      if (!working) text = "";
-      while (i < end && body[i]?.startsWith("  ")) i++;
-      continue;
-    }
-    if (!/^• \S/.test(row) || body[i - 2] !== "") return null;
-    const prose = [row.slice(2)];
-    while (i < end && (!body[i] || body[i]!.startsWith("  ")) && !body[i]!.startsWith("    ▸ ")) {
-      const line = body[i++]!;
-      if (/^  [└│├]/.test(line)) return null;
-      prose.push(line.slice(2));
-    }
-    text = prose.join("\n").trimEnd();
+  // Work may follow an update but never a final. Never cross the latest prompt or divider.
+  let first = codexAnswerStart(body, end - 1);
+  while (working && first !== null && first > start && CODEX_TOOL_CALL.test(body[first]!)) {
+    end = first;
+    first = codexAnswerStart(body, end - 1);
   }
+  if (first === null || first <= start || body[first - 1] !== "" || activity.test(body[first]!) || CODEX_TOOL_CALL.test(body[first]!)) return null;
+  const rows = body.slice(first, end);
+  const group = rows.findIndex(line => folded.test(line));
+  if (working && group >= 0) rows.length = group;
+  if (rows.slice(1).some(line => line && (!line.startsWith("  ") || /^\s+[└│├↳]/.test(line) || folded.test(line)))) return null;
+  const text = rows.map(line => line.slice(2)).join("\n").trimEnd();
   const kind = working ? "progress" : "final";
   return text ? { kind, text, id: JSON.stringify([prompt, kind, text]), prompt, promptTime: undefined, answerTime: undefined } as const : null;
 }
