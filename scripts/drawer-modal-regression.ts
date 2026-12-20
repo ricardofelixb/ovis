@@ -89,7 +89,7 @@ try {
   let page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await openPane(page);
-  await page.getByRole("button", { name: "Open workspace list", exact: true }).click();
+  await page.getByRole("button", { name: "Open workspace list", exact: true }).tap();
   let drawer = page.locator("#workspace-drawer");
   await drawer.waitFor({ state: "visible" });
   assert.equal(await drawer.getAttribute("role"), "dialog", "the phone drawer exposes dialog semantics");
@@ -108,13 +108,13 @@ try {
   assert.deepEqual([await page.locator(".app-header .context-title svg").count(), (await headTitle.locator(".context-title-text").textContent())?.trim()], [0, pcName],
     "the header over the open drawer names the PC, with no agent mark or pane name");
   assert.deepEqual(await drawer.locator(".sidebar-footer-row > button").evaluateAll((nodes) => nodes.map((node) => [node.className.split(" ").at(-1), node.getAttribute("aria-label")?.split(" \u00b7 ")[0] ?? null])),
-    [["sidebar-footer-settings", "Settings"]], "the drawer's foot holds the Settings gear");
+    [["sidebar-footer-settings", "Settings"], ["fork-place-button", "Pull requests"]], "the drawer's foot holds Settings and the default Pull requests action");
   assert.deepEqual([await page.locator(".app-header .header-more-dot.is-waiting").count(), await page.locator(".app-header .header-more-button").getAttribute("aria-label")], [0, "More"],
     "over the open drawer More hides the waiting dot");
   const namedClose = drawer.getByRole("button", { name: "Close workspace list", exact: true });
   assert.equal(await namedClose.count(), 1, "the drawer holds a named close for a screen reader");
   assert.deepEqual(await drawer.locator(".sidebar-footer > *").evaluateAll((nodes) => nodes.filter((node) => node.getClientRects().length > 0).map((node) => node.className)),
-    ["sidebar-footer-row"], "the drawer's foot is the gear's row alone");
+    ["sidebar-footer-row"], "the drawer's foot has only the action row");
   const ringless = () => page.evaluate(() => document.activeElement?.id === "workspace-drawer" && document.querySelector(":focus-visible:not(#workspace-drawer)") === null);
   assert.equal(await ringless(), true, "the opened drawer holds the focus itself, with no control's ring");
   assert.equal(await page.locator(".pane-column").getAttribute("inert"), "", "the pane behind the drawer is inert");
@@ -717,6 +717,7 @@ try {
   {
     const app = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await app.addInitScript(() => {
+      localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: false }));
       window.nativeCalls = [];
       (window as unknown as { Capacitor: unknown }).Capacitor = {
         isNativePlatform: () => true, getPlatform: () => "ios",
@@ -728,6 +729,8 @@ try {
     await page.getByRole("button", { name: "Open workspace list", exact: true }).tap();
     await page.locator("#workspace-drawer.is-open").waitFor();
     assert.equal(await page.locator("#workspace-drawer .sidebar-footer-pc").count(), 0, "a phone's drawer has no Change PC row");
+    assert.deepEqual(await page.locator("#workspace-drawer .sidebar-footer-row > button").evaluateAll((nodes) => nodes.map((node) => node.className.split(" ").at(-1))),
+      ["sidebar-footer-settings"], "only the Settings gear is shown when Pull requests is off");
     await page.locator("#workspace-drawer .sidebar-footer-settings").tap();
     await page.locator(".settings-dialog .settings-tabs").waitFor();
     assert.equal(await page.getByRole("button", { name: "Change PC", exact: true }).count(), 0, "Settings' list has no Change PC: the sidebar lists every PC");
