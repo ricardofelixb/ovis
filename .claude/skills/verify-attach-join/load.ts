@@ -17,7 +17,6 @@ import * as ledger from "../../../apps/host/terminal/input-ledger.ts";
 import * as channel from "../../../apps/host/herdr/channel.ts";
 import * as leases from "../../../apps/host/terminal/typing-lease.ts";
 import type { createTerminalRegistry } from "../../../apps/host/core/terminals.ts";
-import * as watchLimits from "../../../packages/protocol/conversation-watch.ts";
 
 /** The only clock seen by the loaded modules. Equal deadlines follow registration order. */
 export class Clock {
@@ -67,7 +66,6 @@ export function compile(mutation?: Mutation) {
       "apps/host/terminal/typing-lease.ts": { ...leases, typingLeases: new leases.TypingLeases() },
       "apps/host/terminal/input-guard.ts": {}, "apps/host/terminal/mirror.ts": {}, "apps/host/terminal/windows-control.ts": {},
       "apps/host/panes/conversation-monitor.ts": { ConversationMonitor: class { unwatch() {} } },
-      "packages/protocol/conversation-watch.ts": watchLimits,
       ...edges,
     };
     const requireFrom = (file: string) => (specifier: string) => {
