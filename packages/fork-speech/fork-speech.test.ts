@@ -1,5 +1,32 @@
 import { expect, test } from "bun:test";
-import { replyToSpeak, speechChunks, speechText, transcriptAnswer, visibleAnswer } from "./index.ts";
+import { replyToSpeak, speechChunks, speechText, transcriptAnswer, visibleAnswer, watchReplies, type Reply } from "./index.ts";
+
+test("a follow-up interrupts work without an idle edge; only fresh updates and a late final play", async () => {
+  const played: string[] = [], waits: number[] = [];
+  const late = Promise.withResolvers<Reply>();
+  const pane = { key: "agent", turn: 1, status: "working" };
+  const next = { ...pane, turn: 2 };
+  const done = { ...next, status: "done" };
+  const note = (text: string): Reply => ({ kind: "progress", id: text, text });
+  let result: Promise<Reply> | Reply = note("Checking.");
+  const watcher = watchReplies<typeof pane>({ includeProgress: true, wanted: () => true,
+    wait: async ms => { waits.push(ms); }, drop: () => { played.push("stop"); },
+    read: async (_, attempt) => attempt ? { kind: "final", id: "f", text: "Ready." } : result,
+    enqueue: (_, reply) => { played.push(reply.text); },
+  });
+  await watcher.observe([pane]);
+  await watcher.observe([pane]);
+  result = late.promise;
+  const pending = watcher.observe([pane]);
+  result = note("Changing it.");
+  await watcher.observe([next]);
+  await watcher.observe([done]);
+  late.resolve(note("Stale."));
+  await pending;
+  await watcher.observe([{ ...done, status: "idle" }]);
+  expect(played).toEqual(["Checking.", "stop", "Changing it.", "stop", "Ready."]);
+  expect(waits).toEqual([1500]);
+});
 
 const screen = (body: string) => `› Ring it.\n\n${body}\n\n\n› Ask Codex to do anything\n\n  GPT-6 low · ~/project\n  ← for agents · ? for shortcuts`;
 const tool = "• Ran sleep 7\n  └ (no output)";
