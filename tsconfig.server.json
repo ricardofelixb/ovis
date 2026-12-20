@@ -17,6 +17,7 @@
     "tsBuildInfoFile": ".tsbuild/host.tsbuildinfo"
   },
   "references": [
+    { "path": "./packages/fork-speech" },
     {
       "path": "./packages/crypto/vendor/paseo-e2ee"
     },

@@ -5,6 +5,11 @@ type Turn = { role: string; ts: string | null; end_ts?: string | undefined; part
 type Options = { includeProgress?: boolean };
 export interface Reply { id: string; text: string; kind: "progress" | "final" }
 
+function lastIndex<T>(list: readonly T[], matches: (item: T) => boolean): number {
+  for (let i = list.length - 1; i >= 0; i--) if (matches(list[i]!)) return i;
+  return -1;
+}
+
 const isProse = (part: Part): part is Part & Text => part.kind === "text" && !!part.text?.trim();
 export const isAnswer = <P extends Part>(part: P): part is P & Text => isProse(part) && part.phase !== "commentary";
 export const isWork = (part: Part): boolean => part.kind !== "text" || (isProse(part) && part.phase === "commentary");
@@ -36,7 +41,7 @@ export function turnSegments<P extends Part>(parts: readonly P[], agent?: string
 export function replyToSpeak(paneId: string, turn: Turn): Reply | null {
   if (turn.role !== "assistant") return null;
   const parts = turn.parts.filter(part => part.kind !== "text" || !part.failed);
-  const final = turnSegments(parts).findLast(segment => segment.kind === "answer");
+  const final = turnSegments(parts).filter(segment => segment.kind === "answer").at(-1);
   const text = final?.parts.map(part => part.text).join("\n\n");
   return text ? { kind: "final", id: JSON.stringify([paneId, turn.ts, text]), text } : null;
 }
@@ -49,10 +54,10 @@ export function transcriptAnswer(turns: readonly Turn[], options: Options = {}) 
   if (!tail || tail.kind === "work") return null;
   const kind = tail.kind === "commentary" ? "progress" : "final";
   if (kind === "progress" && !options.includeProgress) return null;
-  const from = kind === "progress" ? -1 : tail.parts.findLastIndex(p => p.failed || (p.phase && p.phase !== "final_answer")) + 1;
+  const from = kind === "progress" ? -1 : lastIndex(tail.parts, p => !!p.failed || (p.phase !== undefined && p.phase !== "final_answer")) + 1;
   const text = tail.parts.slice(from).map(p => p.text).join("\n\n").trimEnd();
   if (!text || tail.parts.at(-1)?.failed) return null;
-  const user = turns.findLast(t => t.role === "user");
+  const user = turns[lastIndex(turns, t => t.role === "user")];
   const prompt = user?.parts.map(p => p.kind === "text" ? p.text : "").join("\n");
   return { kind, text, id: JSON.stringify([user?.ts, turn.ts, kind, text]), prompt, promptTime: user?.ts, answerTime: turn.end_ts ?? turn.ts } as const;
 }
@@ -187,18 +192,18 @@ const activity = /^• (?:Edited|Editing|Thinking|Thought|Reasoning|Worked|Worki
 /** Only for an identity-checked, complete Codex visible screen. The caller confirms completion or opts into live updates. */
 export function visibleAnswer(value: string, { working = false, includeProgress }: Options & { working?: boolean } = {}) {
   const lines = value.split(/\r?\n/).map(line => line.trimEnd());
-  const composer = lines.findLastIndex(line => promptRow.test(line));
+  const composer = lastIndex(lines, line => promptRow.test(line));
   const footer = lines.slice(composer + 1).filter(Boolean);
   if (composer < 3 || lines[composer - 1] || !footer.length || footer.length > 2 || footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return null;
   const body = lines.slice(0, composer);
-  const user = body.findLastIndex(line => promptRow.test(line));
-  const start = Math.max(user, body.findLastIndex(line => line.startsWith("▸ ") && CODEX_TURN_FOOTER.test(line.slice(2))));
+  const user = lastIndex(body, line => promptRow.test(line));
+  const start = Math.max(user, lastIndex(body, line => line.startsWith("▸ ") && CODEX_TURN_FOOTER.test(line.slice(2))));
   if (start < 0) return null;
   const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
   for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
   const prompt = promptLines.join("\n");
   if (body[start + (start === user ? promptLines.length : 1)] !== "") return null;
-  let end = body.findLastIndex(Boolean) + 1;
+  let end = lastIndex(body, Boolean) + 1;
   if (working) {
     if (!includeProgress) return null;
     if (body[end - 1]?.startsWith("  └ ")) end--;
