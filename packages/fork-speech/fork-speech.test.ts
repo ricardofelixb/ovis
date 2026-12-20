@@ -17,6 +17,19 @@ test("interrupting a queued agent cannot let its late audio advance the next rep
   expect(starts.at(-1)).toBe("four");
 });
 
+test("repeated snapshots share a slow progress read instead of starving it", async () => {
+  let reads = 0;
+  const gate = Promise.withResolvers<Reply>();
+  const played: string[] = [];
+  const watcher = watchReplies({ includeProgress: true, wanted: () => true, drop() {}, wait: async () => {},
+    read() { reads++; return gate.promise; }, enqueue(_, reply) { played.push(reply.text); } });
+  const snapshots = Array.from({ length: 10 }, () => watcher.observe([{ key: "a", turn: 1, status: "working" }]));
+  gate.resolve({ kind: "progress", id: "one", text: "Working on it." });
+  await Promise.all(snapshots);
+  expect(reads).toBe(1);
+  expect(played).toEqual(["Working on it."]);
+});
+
 test("a follow-up interrupts work without an idle edge; only fresh updates and a late final play", async () => {
   const played: string[] = [], waits: number[] = [];
   const late = Promise.withResolvers<Reply>();
