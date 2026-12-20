@@ -204,6 +204,7 @@ export function beforeCodexNotices(rows: readonly { line: string }[], end: numbe
 }
 const promptRow = /^[›»](?: |$)/;
 const folded = /^ {4,}[▸▾⌕] \S/;
+export const CODEX_PANEL = /^• (?:Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Messages to be submitted after next tool call\b|WAITING$)/;
 const activity = /^• (?:Edited|Editing|Thinking|Thought|Reasoning|Worked|Working|Error|Failed|Tool output)\b|^• Tip:/i;
 
 /** Only for an identity-checked, complete Codex visible screen. The caller confirms completion or opts into live updates. */
@@ -237,7 +238,7 @@ export function visibleAnswer(value: string, { working = false, includeProgress 
     end = first;
     first = codexAnswerStart(body, end - 1);
   }
-  if (first === null || first <= start || body[first - 1] !== "" || activity.test(body[first]!) || CODEX_TOOL_CALL.test(body[first]!)) return null;
+  if (first === null || first <= start || body[first - 1] !== "" || [activity, CODEX_PANEL, CODEX_TOOL_CALL].some(pattern => pattern.test(body[first]!))) return null;
   const rows = body.slice(first, end);
   const group = rows.findIndex(line => folded.test(line));
   if (working && group >= 0) rows.length = group;

@@ -1,3 +1,4 @@
+import { CODEX_PANEL as PANEL } from "../../../../packages/fork-speech/index.ts";
 import { plainLines, SOLID_RULE_RE } from "../../dialogs/shared.ts";
 import { CODEX_QUEUE_HEADER_RE } from "../../dialogs/codex.ts";
 import { shownAnswers } from "./codex-held-threads.ts";
@@ -5,7 +6,6 @@ import { CODEX_TURN_FOOTER, codexScreenParts, completedRowsMatch } from "./codex
 import { lastLine } from "./codex-steering.ts";
 
 const STREAMING = /^(?:(?:← for agents|tab to queue message) · )?esc to interrupt(?: +⚠ \d+ warnings? · f2 to view)?$/;
-const PANEL = /^• (?:Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Messages to be submitted after next tool call\b|WAITING$)/;
 const EDITOR = /^[›»](?: Ask Codex to do anything)?$/;
 
 /** The last visible reply to this prompt, while Codex shows its streaming footer. */
