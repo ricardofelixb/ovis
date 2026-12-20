@@ -62,6 +62,17 @@ const tool = "• Ran sleep 7\n  └ (no output)";
 const timer = "• Working (6s • esc to interrupt)";
 const working = { working: true, includeProgress: true };
 
+test("identical answers require distinct verified turns, not just another working edge", async () => {
+  const reply = visibleAnswer(screen("• Again.\n\n  Worked for 3s"))!;
+  const audio: string[] = [];
+  const watcher = watchReplies({ wanted: () => true, drop() {}, wait: async () => {}, read: async () => reply,
+    enqueue(_, answer) { audio.push(answer.text); } });
+  for (const proof of [{ turn: 1 }, { turn: 1 }, { turn: 2 }, {}, {}]) {
+    for (const status of ["working", "done"]) await watcher.observe([{ key: "A", status, ...proof }]);
+  }
+  expect(audio).toEqual(["Again.", "Again."]);
+});
+
 test("unbound Codex: completed short tool groups need no leading Worked divider", () => {
   expect(visibleAnswer(screen(`${tool}\n\n• The silver bell is ringing.\n\n  Worked for 4s • 1:18 PM`)))
     .toMatchObject({ kind: "final", text: "The silver bell is ringing.", prompt: "Ring it." });
