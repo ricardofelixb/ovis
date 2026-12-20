@@ -167,7 +167,7 @@ export function watchReplies<P extends Pane>(reader: Reader<P>) {
         if (updates.delete(key) || began) reader.drop(key);
       }
       if (!reader.wanted(key)) continue;
-      if (working && reader.includeProgress) reads.push(read({ pane, progress: true }));
+      if (working && reader.includeProgress && !pending.has(key)) reads.push(read({ pane, progress: true }));
       if (was && (status === "idle" || status === "done")) reads.push(read({ pane, progress: false }));
     }
     seen = next;
