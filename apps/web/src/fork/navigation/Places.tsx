@@ -1,12 +1,26 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, GitPullRequest, Notebook, type LucideIcon } from "lucide-react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { ForkGithubPane, GithubInbox, useHasOpenGithubPull, type ViewProps } from "../github/GithubInbox.tsx";
 import { NotesInbox, NotesPane, useHasOpenNote } from "../notes/NotesInbox.tsx";
-import { closePlace, usePlace } from "./place.ts";
+import { closePlace, setPlace, usePlace } from "./place.ts";
+import "./Places.css";
+
+function PlaceButton({ label, icon: Icon, onClick }: { label: string; icon: LucideIcon; onClick(this: void): void }) {
+  return <button type="button" className="btn btn-ghost sidebar-footer-action fork-place-button" aria-label={label} title={label} onClick={onClick}><Icon aria-hidden="true" /></button>;
+}
+
+export function ForkPlaceButtons() {
+  const { settings } = useSettings();
+  const t = useT();
+  return <>
+    {settings.showPullRequests && <PlaceButton label={t("Pull requests")} icon={GitPullRequest} onClick={() => setPlace("github")} />}
+    {settings.notes && <PlaceButton label={t("Notes")} icon={Notebook} onClick={() => setPlace("notes")} />}
+  </>;
+}
 
 /** Notes and Pull requests share the workspace drawer's list slot. */
 export function ForkPlaceSection({ children, drawerOpen, onOpenItem, ...props }: ViewProps & { drawerOpen: boolean; onOpenItem?(this: void): void; children: ReactNode }) {
@@ -28,7 +42,7 @@ export function ForkPlaceSection({ children, drawerOpen, onOpenItem, ...props }:
     wasWide.current = props.wide;
     if (!props.wide && !drawerOpen && !hasOpen && (closedDrawer || leftWide)) closePlace();
   }, [props.wide, drawerOpen, hasOpen]);
-  const back = props.wide && settings.navigation !== "rail"
+  const back = props.wide
     ? <button type="button" className="icon-button inbox-round fork-place-button" aria-label={t("Workspace list")} title={t("Workspace list")} onClick={closePlace}><ArrowLeft aria-hidden="true" /></button>
     : undefined;
   const openItem = props.wide ? undefined : onOpenItem;

@@ -6,8 +6,7 @@ import { GitHubPage } from "../../components/SettingsGitHubPage.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } from "./GithubInbox.tsx";
-import { ForkPlacePane, ForkPlaceSection } from "../navigation/Places.tsx";
-import { ForkPlaceButtons, ForkWorkspaceRail } from "../navigation/Rail.tsx";
+import { ForkPlaceButtons, ForkPlacePane, ForkPlaceSection } from "../navigation/Places.tsx";
 import { setPlace } from "../navigation/place.ts";
 import { closeNote } from "../notes/NotesInbox.tsx";
 
@@ -46,10 +45,6 @@ const saysName = (node: Node, name: string): boolean => [...node.childNodes].som
 const button = (name: string) => [...page.container.querySelectorAll("button")].find((node) => node.getAttribute("aria-label") === name || saysName(node, name))!;
 const click = (name: string) => act(async () => button(name).click());
 const unmount = () => page.render(null);
-async function rail(navigation: "upstream" | "rail", showPullRequests: boolean, notes = false) {
-  window.localStorage.setItem("ovis:settings", JSON.stringify({ navigation, showPullRequests, notes }));
-  await page.render(<SettingsProvider>{navigation === "rail" ? <ForkWorkspaceRail onSettings={() => {}} /> : <ForkPlaceButtons />}</SettingsProvider>);
-}
 
 const checkoutListing = (sourceId: string | null = "w1"): WorktreeListing => ({
   source: { repo_key: "repo", repo_name: "repo", repo_root: "/repo", source_checkout_path: sourceId ? "/repo" : "/linked", source_workspace_id: sourceId },
@@ -231,18 +226,9 @@ test("creates from the main workspace when only a linked checkout is selected", 
   }
 });
 
-test("the optional rail switches places and returns to the workspace list", async () => {
-  await rail("rail", false); expect(button("Pull requests")).toBeUndefined();
-  await unmount(); await rail("rail", true);
-  await click("Pull requests");
-  expect(button("Pull requests").getAttribute("aria-current")).toBe("page");
-  expect(button("Workspace list").getAttribute("aria-current")).toBeNull();
-  await click("Workspace list");
-  expect(button("Workspace list").getAttribute("aria-current")).toBe("page");
-});
-
-test("Default navigation offers Pull requests and Notes without a rail", async () => {
-  await rail("upstream", true, true);
+test("the sidebar footer offers Pull requests and Notes when enabled", async () => {
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: true, notes: true }));
+  await page.render(<SettingsProvider><ForkPlaceButtons /></SettingsProvider>);
   const labels = [...page.container.querySelectorAll("button")].map((node) => node.getAttribute("aria-label"));
   expect(labels).toEqual(["Pull requests", "Notes"]);
 });
