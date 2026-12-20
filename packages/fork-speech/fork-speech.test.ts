@@ -1,5 +1,21 @@
 import { expect, test } from "bun:test";
-import { replyToSpeak, speechChunks, speechText, transcriptAnswer, visibleAnswer, watchReplies, type Reply } from "./index.ts";
+import { speechQueue, replyToSpeak, speechChunks, speechText, transcriptAnswer, visibleAnswer, watchReplies, type Reply } from "./index.ts";
+
+test("interrupting a queued agent cannot let its late audio advance the next reply", () => {
+  const starts: string[] = [], ended: (() => void)[] = [];
+  const queue = speechQueue({ play(item, done) { starts.push(item.id); ended.push(done); }, stop() { starts.push("stop"); } });
+  queue.push({ owner: "a", id: "one" });
+  queue.push({ owner: "a", id: "one" });
+  queue.push({ owner: "a", id: "two" });
+  queue.push({ owner: "b", id: "three" });
+  queue.push({ owner: "b", id: "three" });
+  queue.push({ owner: "c", id: "four" });
+  queue.drop("a");
+  ended[0]!();
+  expect(starts).toEqual(["one", "stop", "three"]);
+  ended[1]!();
+  expect(starts.at(-1)).toBe("four");
+});
 
 test("a follow-up interrupts work without an idle edge; only fresh updates and a late final play", async () => {
   const played: string[] = [], waits: number[] = [];
