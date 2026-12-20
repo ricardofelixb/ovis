@@ -312,11 +312,8 @@ describe("watchDrawerSwipe", () => {
           set(property, value, priority);
         };
       }
-      if (ending === "partial-lock-throws") {
+      if (ending === "set-open-throws" || ending === "partial-lock-throws") {
         expect(() => listeners.get("touchmove")!(event(270))).toThrow();
-      } else if (ending === "set-open-throws") {
-        listeners.get("touchmove")!(event(270));
-        expect(() => listeners.get("touchend")!({ touches: [], timeStamp: 400 })).toThrow();
       } else {
         listeners.get("touchmove")!(event(270));
         expect(target.style.getPropertyValue("overflow-x")).toBe("hidden");
@@ -399,7 +396,7 @@ describe("watchDrawerSwipe", () => {
     expect(stroke([[200, 300], [260, 310], [300, 320]], false, target, () => {
       target.scrollTop = 90;
       listeners.get("scroll")!({ target });
-    })).toEqual({ reached: 1, calls: [] });
+    })).toEqual({ reached: 1, calls: [true, false] });
     expect(drawer.style["transform"]).toBe("");
   });
 
@@ -461,7 +458,7 @@ describe("watchDrawerSwipe", () => {
       const stop = watchDrawerSwipe(() => open, (next) => { open = next; });
       listeners.get("touchstart")!({ touches: [{ clientX: 200, clientY: 300 }], target, timeStamp: 0 });
       listeners.get("touchmove")!({ touches: [{ clientX: 270, clientY: 310 }], cancelable: false, stopPropagation() {}, timeStamp: 100 });
-      expect(open).toBe(false);
+      expect(open).toBe(true);
       if (phase === "at-lift") target.scrollTop -= 10;
       listeners.get("touchend")!({ touches: [], timeStamp: 250 });
       if (phase === "after-layout") {
@@ -594,7 +591,7 @@ describe("watchDrawerSwipe", () => {
     drawer.style = watch;
     const timed = stroke([[4, 400], [24, 400], [100, 400], [100, 400], [100, 400]]);
     expect(seen).toContain("translate3d(-204.00px, 0, 0)");
-    expect(timed.calls).toEqual([]);
+    expect(timed.calls).toEqual([true, false]);
     expect(style["transform"]).toBe("");
     expect(style["visibility"]).toBe("");
     delete doc["getElementById"];
@@ -612,11 +609,11 @@ describe("watchDrawerSwipe", () => {
     listeners.get("touchstart")!(event(360, 0));
     listeners.get("touchmove")!(event(330, 16));
     listeners.get("touchmove")!(event(290, 32));
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([false]);
     expect(drawer.style["transform"]).toBe("translate3d(-70.00px, 0, 0)");
     expect(scrim.style["transition"]).toBe("none");
     listeners.get("touchstart")!(event(100, 5000));
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([false, true]);
     expect(drawer.style["transform"]).toBe("");
     expect(drawer.style["transition"]).toBe("");
     expect(drawer.style["visibility"]).toBe("");
@@ -673,12 +670,12 @@ describe("watchDrawerSwipe", () => {
   });
 
   test("an interior opening can still be reversed or flicked closed", () => {
-    expect(timedStroke([[320, 0], [380, 600], [330, 900]], 1600)).toEqual([]);
-    expect(timedStroke([[200, 0], [360, 400], [300, 416]], 420)).toEqual([]);
+    expect(timedStroke([[320, 0], [380, 600], [330, 900]], 1600)).toEqual([true, false]);
+    expect(timedStroke([[200, 0], [360, 400], [300, 416]], 420)).toEqual([true, false]);
   });
 
   test("the edge keeps its existing half-width settling for a slow short stroke", () => {
-    expect(timedStroke([[4, 0], [64, 600]], 1600)).toEqual([]);
+    expect(timedStroke([[4, 0], [64, 600]], 1600)).toEqual([true, false]);
   });
 
   test("a selection after the drawer moved leaves the stroke with it", () => {
@@ -715,11 +712,12 @@ describe("watchDrawerSwipe", () => {
       preventDefault: () => {}, stopPropagation: () => {},
     });
 
-    // Flick open from the left edge and lift: starts the release glide without calling setOpen yet.
+    // Flick open from the left edge: claims open state on threshold move and settles without duplicating setOpen.
     listeners.get("touchstart")!(event(4, 0));
     listeners.get("touchmove")!(event(150, 20));
+    expect(calls).toEqual([true]);
     listeners.get("touchend")!({ touches: [], timeStamp: 25 });
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([true]);
     expect(drawer.style["transform"]).toBe("translate3d(0, 0, 0)");
 
     // Mid-glide (drawer is 220px visible, left = -80): catch it and drag left to close.
@@ -730,12 +728,14 @@ describe("watchDrawerSwipe", () => {
     expect(drawer.style["transform"]).toBe("translate3d(-120.00px, 0, 0)");
     listeners.get("touchmove")!(event(40, 110));
     expect(drawer.style["transform"]).toBe("translate3d(-260.00px, 0, 0)");
+    expect(calls).toEqual([true, false]);
     listeners.get("touchend")!({ touches: [], timeStamp: 120 });
+    expect(calls).toEqual([true, false]);
     expect(drawer.style["transform"]).toBe("translate3d(-100%, 0, 0)");
 
-    // Complete the close transition.
+    // Complete the close transition without duplicating setOpen.
     for (const fn of [...transitionListeners]) fn({ target: drawer } as unknown as Event);
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([true, false]);
     expect(drawer.style["transform"]).toBe("");
 
     stop();
@@ -767,7 +767,9 @@ describe("watchDrawerSwipe", () => {
 
     listeners.get("touchstart")!(event(4, 0));
     listeners.get("touchmove")!(event(180, 20));
+    expect(calls).toEqual([true]);
     listeners.get("touchend")!({ touches: [], timeStamp: 25 });
+    expect(calls).toEqual([true]);
     // Catch mid-glide and lift without moving.
     listeners.get("touchstart")!(event(200, 60));
     expect(drawer.style["transform"]).toBe("translate3d(-100.00px, 0, 0)");
@@ -837,32 +839,37 @@ describe("watchDrawerSwipe", () => {
     doc["getElementById"] = (id: string) => (id === "workspace-drawer" ? drawer : null);
     doc["querySelector"] = (selector: string) => (selector === ".scrim" ? scrim : null);
 
+    let reactOpen = false;
     const calls: boolean[] = [];
-    const stop = watchDrawerSwipe(() => false, (next) => calls.push(next));
+    const stop = watchDrawerSwipe(() => reactOpen, (next) => { calls.push(next); reactOpen = next; });
     const event = (x: number, timeStamp: number, target: unknown = null) => ({
       touches: [{ clientX: x, clientY: 400 }], target, timeStamp,
       preventDefault: () => {}, stopPropagation: () => {},
     });
 
-    // Flick closed drawer open, then tap the scrim mid-glide.
+    // Flick closed drawer open, then tap the scrim mid-glide: claims true on move, reverses to false on scrim tap.
     listeners.get("touchstart")!(event(4, 0));
     listeners.get("touchmove")!(event(180, 20));
+    expect(calls).toEqual([true]);
     listeners.get("touchend")!({ type: "touchend", touches: [], timeStamp: 25, target: null });
+    expect(calls).toEqual([true]);
     listeners.get("touchstart")!(event(350, 60, scrim));
     listeners.get("touchend")!({ type: "touchend", touches: [], timeStamp: 80, target: scrim });
+    expect(calls).toEqual([true, false]);
     expect(drawer.style["transform"]).toBe("translate3d(-100%, 0, 0)");
     for (const fn of [...transitionListeners]) fn({ target: drawer } as unknown as Event);
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([true, false]);
 
     // Flick closed drawer open again, then explicitly close via cancelDrawerSwipeSettle(false).
     listeners.get("touchstart")!(event(4, 200));
     listeners.get("touchmove")!(event(180, 220));
     listeners.get("touchend")!({ type: "touchend", touches: [], timeStamp: 225, target: null });
+    expect(calls).toEqual([true, false, true]);
     expect(transitionListeners.size).toBe(1);
     cancelDrawerSwipeSettle(false);
     expect(transitionListeners.size).toBe(0);
     expect(drawer.style["transform"]).toBe("");
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([true, false, true]);
 
     stop();
     delete doc["getElementById"];

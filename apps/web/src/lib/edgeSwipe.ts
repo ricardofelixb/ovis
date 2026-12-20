@@ -78,14 +78,6 @@ function selecting(): boolean {
   return selection !== null && !selection.isCollapsed;
 }
 
-/**
- * Whether a stroke beginning on `target` may be an edge swipe: nothing modal is up, and the finger is not on a
- * field, a selection, or (unless the drawer is `open`) something scrolled aside that a swipe right scrolls back.
- */
-export function strokeFree(target: EventTarget | null, open: boolean): boolean {
-  return document.querySelector(MODAL) === null && (open || !scrolledAside(target)) && !editable(target) && !selecting();
-}
-
 /** Native scrolling or a terminal grid pan that already started keeps the gesture. */
 function scrollOrigins(target: EventTarget | null): { node: HTMLElement; top: number; left: number; maxTop: number; depth: number; x: boolean; y: boolean }[] {
   const origins: ReturnType<typeof scrollOrigins> = [];
@@ -117,7 +109,7 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
   let done = false;
   let state = false;
   let follow: { drawer: HTMLElement; scrim: HTMLElement | null; width: number; baseShown: number; originDx: number; shown: number; x: number; at: number; speed: number } | null = null;
-  let pendingSettle: { drawer: HTMLElement; scrim: HTMLElement | null; width: number; targetOpen: boolean; committed: boolean; abort: (mode: "finish" | "hold" | "discard") => void } | null = null;
+  let pendingSettle: { drawer: HTMLElement; scrim: HTMLElement | null; width: number; targetOpen: boolean; abort: (mode: "finish" | "hold" | "discard") => void } | null = null;
   let caughtSettle: { drawer: HTMLElement; scrim: HTMLElement | null; width: number; shown: number; targetOpen: boolean } | null = null;
   let prewarmedDrawer: HTMLElement | null = null;
   let touchOrigin: EventTarget | undefined;
@@ -186,7 +178,7 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
       clearInline(caught.drawer, caught.scrim);
     }
   };
-  /** Commits React drawer state and clears inline overrides only once `.is-open` matches `open`. */
+  /** Commits React drawer state (if not already committed) and clears inline overrides once `.is-open` matches `open`. */
   const commitAndClear = (drawer: HTMLElement, scrim: HTMLElement | null, width: number, open: boolean, commitOpen: boolean): void => {
     if (commitOpen) { state = open; setOpen(open); }
     const waitNeeded = typeof drawer.classList?.contains === "function"
@@ -218,10 +210,10 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
       }
       raf = requestAnimationFrame(waitCommit);
     };
-    pendingSettle = { drawer, scrim, width, targetOpen: open, committed: true, abort: stop };
+    pendingSettle = { drawer, scrim, width, targetOpen: open, abort: stop };
     raf = requestAnimationFrame(waitCommit);
   };
-  /** Runs the GPU release glide from `shown` to `open`, then commits React state once it lands. */
+  /** Runs the GPU release glide from `shown` to `open`, committing React state immediately on lift. */
   const startSettle = (drawer: HTMLElement, scrim: HTMLElement | null, width: number, shown: number, open: boolean, speed: number): void => {
     const remaining = open ? width - shown : shown;
     const ms = prefersReducedMotion() || typeof drawer.addEventListener !== "function" ? 0 : drawerSettleMs(remaining, speed);
@@ -248,14 +240,15 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
       drawer.removeEventListener("transitionend", onTransitionEnd);
       if (mode === "hold") return;
       if (mode === "discard" || !narrow.matches) { clearInline(drawer, scrim); return; }
-      commitAndClear(drawer, scrim, width, open, commitOpen);
+      commitAndClear(drawer, scrim, width, open, false);
     };
     const onTransitionEnd = (e: Event): void => {
       if (e.target === drawer) finish("finish");
     };
     const timer = globalThis.setTimeout(() => finish("finish"), ms + 60);
     drawer.addEventListener("transitionend", onTransitionEnd);
-    pendingSettle = { drawer, scrim, width, targetOpen: open, committed: false, abort: finish };
+    pendingSettle = { drawer, scrim, width, targetOpen: open, abort: finish };
+    if (commitOpen) { state = open; setOpen(open); }
   };
   const onStart = (event: TouchEvent): void => {
     clearTouchOrigin();
@@ -265,19 +258,23 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
     // it began on left the page and took its touches with it). End it first so any settle it starts
     // is captured by the hold path right below instead of racing with the new stroke.
     const endedFollow = follow !== null ? onEnd() : undefined;
-    let caught: { drawer: HTMLElement; scrim: HTMLElement | null; width: number; shown: number; targetOpen: boolean; committed: boolean } | null = null;
+    let caught: { drawer: HTMLElement; scrim: HTMLElement | null; width: number; shown: number; targetOpen: boolean } | null = null;
     if (pendingSettle !== null) {
       const active = pendingSettle;
       pendingSettle = null;
       const rect = active.drawer.getBoundingClientRect();
       const width = rect.width > 0 ? rect.width : active.width;
       const shown = width > 0 ? Math.min(width, Math.max(0, width + rect.left)) : (active.targetOpen ? width : 0);
-      active.abort("hold");
-      caught = { drawer: active.drawer, scrim: active.scrim, width, shown, targetOpen: active.targetOpen, committed: active.committed };
+      const remaining = active.targetOpen ? width - shown : shown;
+      if (remaining <= 1) {
+        active.abort("finish");
+      } else {
+        active.abort("hold");
+        caught = { drawer: active.drawer, scrim: active.scrim, width, shown, targetOpen: active.targetOpen };
+      }
     } else if (caughtSettle !== null) {
-      const prev = caughtSettle;
+      caught = caughtSettle;
       caughtSettle = null;
-      caught = { ...prev, committed: state === prev.targetOpen };
     }
     const touch = event.touches[0];
     const open = caught !== null ? caught.targetOpen : (endedFollow !== undefined ? endedFollow : isOpen());
@@ -289,7 +286,7 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
         pageX: window.scrollX ?? 0, pageY: window.scrollY ?? 0 } : null;
     claimed = false;
     done = false;
-    state = caught !== null ? (caught.committed ? caught.targetOpen : isOpen()) : open;
+    state = open;
     follow = null;
     if (caught !== null) {
       if (start === null) {
@@ -386,13 +383,8 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
           lockScroll(start.scrolls);
           claimTouchStroke(start.path);
         }
-        // Only trigger React state mid-drag when no DOM drawer is available to track directly;
-        // otherwise defer setOpen to onEnd so a heavy React rerender never stalls the drag.
-        const hasDrawer = (document.getElementById?.("workspace-drawer") ?? null) !== null;
-        if (!hasDrawer) {
-          state = verdict === "open";
-          setOpen(state);
-        }
+        state = verdict === "open";
+        setOpen(state);
         done = true;
       }
       track(touch.clientX - start.x, touch.clientX, event.timeStamp);

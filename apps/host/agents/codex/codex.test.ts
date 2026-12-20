@@ -448,6 +448,47 @@ describe("Codex queued questions (request_user_input_async)", () => {
     expect((await unansweredCodexQuestions(path)).map((question) => question.title)).toEqual(["First?", "Second?"]);
   });
 
+  it("does not return a stale in-flight scan when a reply is appended before a concurrent caller starts", async () => {
+    dir = mkdtempSync(join(tmpdir(), "ovis-codex-questions-"));
+    const path = join(dir, "rollout.jsonl");
+    writeFileSync(path, `${jsonl(message("user", "go"), ask("call_x", [{ title: "First?", options: ["a"] }]))}\n`);
+    let pause!: () => void;
+    let entered!: () => void;
+    const paused = new Promise<void>((resolve) => { pause = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const realFile = Bun.file.bind(Bun);
+    let intercepted = false;
+    const fileSpy = spyOn(Bun, "file").mockImplementation(((...args: Parameters<typeof Bun.file>) => {
+      const file = realFile(...args);
+      if (!intercepted && (args[0] as unknown) === path) {
+        intercepted = true;
+        const realSlice = file.slice.bind(file);
+        file.slice = ((...sliceArgs: Parameters<typeof file.slice>) => {
+          const sliced = realSlice(...sliceArgs);
+          const realArrayBuffer = sliced.arrayBuffer.bind(sliced);
+          sliced.arrayBuffer = async () => {
+            entered();
+            await paused;
+            return realArrayBuffer();
+          };
+          return sliced;
+        }) as typeof file.slice;
+      }
+      return file;
+    }) as typeof Bun.file);
+    try {
+      const first = unansweredCodexQuestions(path);
+      await started;
+      appendFileSync(path, `${jsonl(reply({ callId: "call_x", index: 0, question: "First?", answer: "a" }))}\n`);
+      const second = unansweredCodexQuestions(path);
+      pause();
+      expect((await first).map((question) => question.key)).toEqual(["call_x:0"]);
+      expect(await second).toEqual([]);
+    } finally {
+      fileSpy.mockRestore();
+    }
+  });
+
   it("lists the questions still unanswered, reading only what the rollout appends", async () => {
     dir = mkdtempSync(join(tmpdir(), "ovis-codex-questions-"));
     const path = join(dir, "rollout.jsonl");
@@ -1289,15 +1330,17 @@ describe("Codex rollout resolution", () => {
 
   it("reads short answers in bounded time however many links a large answer has", () => {
     const screen = Array.from({ length: 400 }, () => "q".repeat(120)).join("\n");
-    // 40,000 links against an answer as long with one: about 4 times the CPU time as written, over
-    // 200 when the work per link grows with the links before it (an unshift)
+    // 40,000 links against an answer as long with one: about 5 times the CPU time as written on
+    // Bun 1.4 and about 11 on Bun 1.5, which runs the one-link answer twice as fast and the other
+    // as before (one PC, 2026-12-20); CI runners on Bun 1.5 read 20 to 27. Over 200 when the work
+    // per link grows with the links before it (an unshift)
     const { result, ratio } = cpuRatio((links: boolean) => {
       const huge = answered(links ? "[abcdefghijklmnop](/a)".repeat(40_000) : `${"[abcdefghijklmnop] /a)".repeat(39_999)}[abcdefghijklmnop](/a)`);
       const candidates = Array.from({ length: 8 }, (_, index) => ({ path: `large-${index}`, text: huge }));
       return () => matchShortCodexAnswers(screen, candidates);
     }, false, true);
     expect(result).toBeNull();
-    expect(ratio).toBeLessThan(20);
+    expect(ratio).toBeLessThan(60);
   }, 30_000);
 
   it("does not bind using user context, tool output or a previous session above the welcome card", () => {

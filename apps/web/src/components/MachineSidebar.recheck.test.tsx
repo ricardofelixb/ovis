@@ -6,7 +6,7 @@ import type { Machine } from "../../../../packages/protocol/machines.ts";
 import type { AppActions } from "../lib/actions.ts";
 import { SettingsProvider } from "../lib/settings.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
-import { HostedPcLink } from "./MachineHeader.tsx";
+import { ExternalLink } from "../lib/externalLink.ts";
 import { PagePcs } from "./PagePcs.tsx";
 import { MachineActionBanner, MachineSidebar } from "./MachineSidebar.tsx";
 import { RECHECK_HOLD_MS } from "./MachineOffLine.tsx";
@@ -26,7 +26,6 @@ const sshPc = (patch: Partial<Machine>): Machine =>
   ({ id: "hh", kind: "ssh", name: "HostHatch", enabled: true, state: "reconnecting", snapshot: null, error: "ssh: connect to host hh.example port 22: Connection refused", action_required: null, remote_ovis: null, ...patch }) as unknown as Machine;
 
 let page: Page;
-let htmlElement: PropertyDescriptor | undefined;
 const dimensions = { offsetWidth: 200, offsetHeight: 100 };
 const savedDimensions = new Map<string, PropertyDescriptor | undefined>();
 // restored here, before the page goes: a spy left live is put back by a later file's mock.restore() as an own
@@ -45,8 +44,6 @@ beforeEach(() => {
     savedDimensions.set(key, Object.getOwnPropertyDescriptor(page.window.HTMLElement.prototype, key));
     Object.defineProperty(page.window.HTMLElement.prototype, key, { configurable: true, value });
   }
-  htmlElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
-  Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: page.window.HTMLElement });
 });
 
 afterEach(async () => {
@@ -59,8 +56,6 @@ afterEach(async () => {
     else Reflect.deleteProperty(page.window.HTMLElement.prototype, key);
   }
   savedDimensions.clear();
-  if (htmlElement) Object.defineProperty(globalThis, "HTMLElement", htmlElement);
-  else Reflect.deleteProperty(globalThis, "HTMLElement");
 });
 
 const mount = async (machines: Machine[], watching = false) => {
@@ -306,11 +301,11 @@ it("names the PC Remove PC asks about with the tail that tells it from another P
   expect(document.querySelector('[role="alertdialog"]')!.textContent).toStartWith("Remove PC Box · 29c6?");
 });
 
-it("leaves the hosted link's context menu and modified click to the browser", async () => {
+it("leaves a nested link's context menu and modified click to the browser", async () => {
   let opened = 0;
   function Header() {
     const handlers = usePressMenu(() => { opened++; });
-    return <header {...handlers}><HostedPcLink name="Desk" href="https://app.ovis.sh/" /></header>;
+    return <header {...handlers}><ExternalLink kind="ovis" href="https://app.ovis.sh/"><svg /></ExternalLink></header>;
   }
   await page.render(<SettingsProvider><Header /></SettingsProvider>);
   const target = page.one("a svg");

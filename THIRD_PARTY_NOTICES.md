@@ -25,9 +25,6 @@ The MIT license text below applies, with these copyright notices:
 - `base64-js` 1.5.1: `Copyright (c) 2014 Jameson Little`
 - `jsonc-parser` 3.3.1: `Copyright (c) Microsoft`
 
-It also bundles `tweetnacl` 1.0.3, which its authors released into the public domain (the
-Unlicense).
-
 ## NIST ACVP ML-KEM-768 test vectors
 
 `packages/crypto/fixtures/acvp-ml-kem-768.json` holds the ML-KEM-768 test cases of NIST's
@@ -145,7 +142,7 @@ None of them is in this repository.
 - [herdr-core](https://github.com/herdrdev/herdr-core) 0.1.23 (`hc`), under Apache-2.0, from
   `releases.herdr.dev`. Its `LICENSE` and `THIRD-PARTY-NOTICES` ship beside it, in the app's
   `resources/ovis/licenses/herdr-core/`.
-- [Bun](https://github.com/oven-sh/bun) 1.4.4, under MIT. Its `LICENSE.md` ships beside it, in
+- [Bun](https://github.com/oven-sh/bun) 1.5.0, under MIT. Its `LICENSE.md` ships beside it, in
   `resources/ovis/licenses/bun/`. Bun statically links JavaScriptCore and WebKit (LGPL-2) and the
   other libraries that file lists; the sources of the WebKit it links are at
   [oven-sh/WebKit](https://github.com/oven-sh/WebKit).

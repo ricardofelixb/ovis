@@ -129,6 +129,7 @@ export function createOvisClient(options: OvisClientOptions): OvisClient {
 
   const machines = createMachinesApi({
     transport,
+    fapMode: defaultFapMode,
     getFapLink,
     closeFapLink,
     trackEventStream: streams.track,
@@ -174,7 +175,7 @@ export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-
 export type { JobHandle, JobsApi } from "./jobs.ts";
 export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
 export type { TasksApi } from "./native-tasks.ts";
-export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
+export { taskNeedsAttention, type BackgroundTaskStart, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type {
   LiveSession, ModelChangeOptions, SessionHandle, SessionReadOptions, SelfOptions, SpawnSessionOptions, SpawnedSession, SessionSendOptions, SessionsApi,
   CancelDelegationOptions, DelegateOptions, Delegation, DelegationState, DelegationsOptions,
@@ -417,3 +418,6 @@ export type { SessionTarget } from "../protocol/live-session.ts";
 export { OvisChannel, type OvisChannelHandlers, type OvisFrameHandler } from "./channel.ts";
 export { keepEventSource, type OvisEventSourceHandlers, STREAM_REOPEN_MS, STREAM_REOPEN_MAX_MS } from "./event-source.ts";
 export type { PanePromptResponse, PromptAnswer } from "../protocol/pane-prompt.ts";
+
+export { createWorkerPlan, type WorkerDestination, type WorkerProgress, type WorkerStep } from "./worker-plan.ts";
+export { chooseWorker, type WorkerChoice } from "./worker-choice.ts";

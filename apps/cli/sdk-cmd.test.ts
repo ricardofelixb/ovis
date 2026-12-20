@@ -367,12 +367,38 @@ describe("ovis sdk CLI", () => {
     });
     const start = { from: "w:p", key: "test", agent: "agy", prompt: "check" };
     expect((await runCaptured(["call", "tasks.start", "--input", JSON.stringify(start)], { createClient })).code).toBe(0);
+    const assign = { ...start, key: "reuse", to: "w:q", target: { machineId: "local", paneId: "w:q", binding: "current" } };
+    expect((await runCaptured(["call", "tasks.assign", "--input", JSON.stringify(assign)], { createClient })).code).toBe(0);
     expect((await runCaptured(["call", "tasks.wait", "--id", "x", "--wait-ms", "1200"], { createClient })).code).toBe(0);
     expect((await runCaptured(["call", "machines.exec", "--machine-id", "builder", "--cwd", "/app", "--argv", '["git","status"]'], { createClient })).code).toBe(0);
     expect(calls).toEqual([
       { path: "/api/native-tasks/start", input: start },
+      { path: "/api/native-tasks/assign", input: { ...assign, target: "current" } },
       { path: "/api/native-tasks?id=x&wait_ms=1200" },
       { path: "/api/machines/builder/commands/exec", input: { cwd: "/app", argv: ["git", "status"] } },
+    ]);
+  });
+
+  it("requires the background command, surface and permission and routes FAP interrupts separately", async () => {
+    const calls: { path: string; body: unknown }[] = [];
+    const createClient = makeFakeFetchClient((url, init) => {
+      calls.push({ path: new URL(url).pathname, body: JSON.parse(typeof init?.body === "string" ? init.body : "") });
+      return Response.json({ id: "task", backend: "fap", state: "opening" });
+    });
+    const parentId = crypto.randomUUID();
+    const input = { from: "w:p", agent: "agy-acp", key: "review", prompt: "check", parentId };
+    const flags = ["--input", JSON.stringify(input), "--surface", "acp-v1", "--permission", "read-only"];
+    expect((await runCaptured(["call", "tasks.background", "--input", JSON.stringify(input)], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.background", ...flags, "--read-only"], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.start", ...flags], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.background", ...flags], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.interrupt", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p", "--read-only"], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
+    expect(calls).toEqual([
+      { path: "/api/native-tasks/background", body: { ...input, backend: "fap", surface: "acp-v1", permission: "read-only" } },
+      { path: "/api/native-tasks/cancel", body: { id: "task", by: "w:p", backend: "fap" } },
+      { path: "/api/native-tasks/release", body: { id: "task", by: "w:p", backend: "fap" } },
     ]);
   });
 
