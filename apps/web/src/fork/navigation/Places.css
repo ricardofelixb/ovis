@@ -1,0 +1,15 @@
+.fork-workspace-list {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.fork-workspace-list > .sidebar-shell { flex: 1; height: auto; background: var(--bg-nav); }
+
+.sidebar-footer-row > .fork-place-button {
+  flex: 0 0 auto;
+  width: var(--side-box);
+  padding: 0;
+}

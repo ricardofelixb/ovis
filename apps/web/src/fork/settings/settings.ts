@@ -3,10 +3,6 @@ import { SPEECH_DEFAULT_VOICE, SPEECH_VOICES, type SpeechVoice } from "../../../
 
 import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../../lib/keyBar.ts";
 
-/** How the wide app moves between its places: upstream's inbox rail and sidebar row, or the rail in both. */
-export const NAVIGATIONS = ["upstream", "rail"] as const;
-export type Navigation = typeof NAVIGATIONS[number];
-
 export const REPLY_ANIMATIONS = ["paragraph", "word"] as const;
 export type ReplyAnimation = typeof REPLY_ANIMATIONS[number];
 
@@ -25,7 +21,6 @@ export interface ForkSettings {
   piLiveVoice: boolean;
   replyAnimation: ReplyAnimation;
   computerView: boolean;
-  navigation: Navigation;
   readAloud: boolean;
   /** The agents (sidebarPinKey) that read their new replies aloud on this device (voice/speakReplies.tsx). */
   speakingAgents: string[];
@@ -39,7 +34,7 @@ export const FORK_DEFAULTS: ForkSettings = {
   squareCorners: false, moreViewToggle: false,
   foldSubAgents: false, hideBrand: false,
   piLiveVoice: false, replyAnimation: "paragraph",
-  computerView: false, navigation: "upstream", readAloud: false, speakingAgents: [],
+  computerView: false, readAloud: false, speakingAgents: [],
   muteSubAgents: true, notes: false,
 };
 
@@ -52,24 +47,15 @@ export const FORK_SCOPE = {
 export function sanitizeForkSettings(record: Record<string, unknown>): ForkSettings {
   const settings = { ...FORK_DEFAULTS };
   for (const key of Object.keys(FORK_DEFAULTS) as (keyof ForkSettings)[]) {
-    if (key === "speechVoice" || key === "liveVoice" || key === "navigation" || key === "replyAnimation" || key === "speakingAgents") continue;
+    if (key === "speechVoice" || key === "liveVoice" || key === "replyAnimation" || key === "speakingAgents") continue;
     settings[key] = typeof record[key] === "boolean" ? record[key] : FORK_DEFAULTS[key];
   }
   const keys = (list: unknown): string[] => Array.isArray(list) ? [...new Set(list.filter((key): key is string => typeof key === "string" && key.length > 0))] : [];
   settings.speakingAgents = keys(record["speakingAgents"]);
   settings.speechVoice = SPEECH_VOICES.find((voice) => voice === record["speechVoice"]) ?? FORK_DEFAULTS.speechVoice;
   settings.liveVoice = isPiVoice(record["liveVoice"]) ? record["liveVoice"] : FORK_DEFAULTS.liveVoice;
-  settings.navigation = NAVIGATIONS.find((navigation) => navigation === withNavigation(record)["navigation"]) ?? FORK_DEFAULTS.navigation;
   settings.replyAnimation = REPLY_ANIMATIONS.find((mode) => mode === record["replyAnimation"]) ?? FORK_DEFAULTS.replyAnimation;
   return settings;
-}
-
-/** Inbox footer was a switch before Navigation, and Footer a Navigation choice until it was dropped: both are the rail now. */
-function withNavigation(record: Record<string, unknown>): Record<string, unknown> {
-  if (record["navigation"] === "footer") return { ...record, navigation: "rail" };
-  if (Object.hasOwn(record, "navigation") || typeof record["inboxFooter"] !== "boolean") return record;
-  const { inboxFooter, ...rest } = record;
-  return { ...rest, navigation: inboxFooter ? "rail" : "upstream" };
 }
 
 /** Only fork releases wrote these fields. Do not mistake an upstream record for a fork install. */
@@ -82,7 +68,7 @@ export function migrateForkSettings(raw: unknown): unknown {
   // Once a new setting is explicit it always wins, including false and a reset to upstream defaults.
   return { ...keyBarDefaults, squareCorners: true, moreViewToggle: true,
     foldSubAgents: true, hideBrand: true,
-    piLiveVoice: true, computerView: true, navigation: "rail", readAloud: true, notes: true, ...withNavigation(record) };
+    piLiveVoice: true, computerView: true, readAloud: true, notes: true, ...record };
 }
 
 /** Kept apart from the main record: an older upstream tab must not erase fork choices on save. */
@@ -90,7 +76,7 @@ const STORAGE_KEY = "ovis:fork-settings";
 export function loadForkSettings(fallback: ForkSettings): ForkSettings {
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
-    return typeof raw === "object" && raw !== null ? sanitizeForkSettings({ ...fallback, ...withNavigation(raw as Record<string, unknown>) }) : fallback;
+    return typeof raw === "object" && raw !== null ? sanitizeForkSettings({ ...fallback, ...raw }) : fallback;
   } catch { return fallback; }
 }
 
@@ -101,6 +87,6 @@ export function saveForkSettings(settings: ForkSettings): void {
 /** Attributes own all fork CSS; switching a feature off removes its styling immediately. */
 export function applyForkSettings(settings: ForkSettings, root: HTMLElement): void {
   for (const key of Object.keys(FORK_DEFAULTS) as (keyof ForkSettings)[]) {
-    if (typeof settings[key] === "boolean" || key === "navigation") root.dataset[`fork${key.charAt(0).toUpperCase()}${key.slice(1)}`] = String(settings[key]);
+    if (typeof settings[key] === "boolean") root.dataset[`fork${key.charAt(0).toUpperCase()}${key.slice(1)}`] = String(settings[key]);
   }
 }

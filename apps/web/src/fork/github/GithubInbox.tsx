@@ -142,7 +142,7 @@ function useKeptSet(key: string): [ReadonlySet<string>, (id: string) => void] {
     none), changes asked for under its title, and a draft's title dimmed. */
 const checkMarks = { failing: [CircleX, "failing"], pending: [CircleDot, "pending"] } as const;
 
-/** `back`: the wide head's leading Workspace list button, when the navigation has no rail. */
+/** `back`: the Workspace list button in the wide header. */
 export function GithubInbox({ wide, back, onOpenItem }: ViewProps & { back?: ReactNode; onOpenItem?: ((this: void) => void) | undefined }) {
   const t = useT();
   const open = useOpenPull();

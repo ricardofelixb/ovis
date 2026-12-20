@@ -5,10 +5,10 @@ import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, BellOff, ListTree, Monitor, Notebook, PanelLeft, PanelTopClose, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, BellOff, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
 import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
-import { NAVIGATIONS, REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
+import { REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
 import { FORK_TABS, forkPageLabel, forkPageNote, forkTab, onForkTab, pickForkTab, type ForkTab } from "./page.ts";
 
 /** Settings → Fork: the rows only this fork has, by what they change, kept apart from SettingsDialog.tsx. */
@@ -31,10 +31,6 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
       <Segmented label={forkPageLabel(t)} value={tab} onChange={pickForkTab} options={FORK_TABS.map((group) => ({ value: group, label: tabName(group) }))} />
     </div>}
     {shows("fork-places") && <SettingsGroup title={t("Places|fork")} section="fork-places">
-      <SettingsRow icon={PanelLeft} label={t("Navigation|fork")} description={t("Show a rail beside the workspace list on wide screens, with shortcuts to Pull requests and Notes when enabled. Phones use the workspace drawer.")} wide reset={["navigation"]}>
-        <Segmented label={t("Navigation|fork")} value={settings.navigation} onChange={(navigation) => update({ navigation })}
-          options={NAVIGATIONS.map((navigation) => ({ value: navigation, label: t(navigation === "upstream" ? "Default|fork" : "Rail|fork") }))} />
-      </SettingsRow>
       {toggle("notes", t("Notes"), Notebook, t("Markdown notes in ~/Notes on this PC, for you and your agents."))}
     </SettingsGroup>}
     {shows("fork-chat") && <SettingsGroup title={t("Chat")} section="fork-chat">

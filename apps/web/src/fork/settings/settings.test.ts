@@ -69,21 +69,16 @@ describe("fork settings compatibility", () => {
     ]);
   });
 
-  it("carries the Inbox footer switch and the removed Footer over to Navigation's Rail", () => {
-    expect(loadSettings().navigation).toBe("upstream");
-    records.set("ovis:settings", JSON.stringify({ speechVoice: "george" }));
-    expect(loadSettings().navigation).toBe("rail");
-    records.set("ovis:fork-settings", JSON.stringify({ navigation: "footer" }));
-    expect(loadSettings().navigation).toBe("rail");
-    records.set("ovis:fork-settings", JSON.stringify({ inboxFooter: false }));
-    expect(loadSettings().navigation).toBe("upstream");
-    records.set("ovis:fork-settings", JSON.stringify({ inboxFooter: false, navigation: "rail" }));
-    expect(loadSettings().navigation).toBe("rail");
-    records.delete("ovis:fork-settings");
-    records.set("ovis:settings", JSON.stringify({ language: "en", inboxFooter: true }));
-    expect(loadSettings().navigation).toBe("rail");
-    records.set("ovis:settings", JSON.stringify({ language: "en", navigation: "footer" }));
-    expect(loadSettings().navigation).toBe("rail");
+  it.each([{ navigation: "rail" }, { navigation: "footer" }, { inboxFooter: true }])("ignores retired Places settings and drops them on save: %j", (retired) => {
+    records.set("ovis:settings", JSON.stringify({ speechVoice: "george", ...retired }));
+    records.set("ovis:fork-settings", JSON.stringify({ notes: false, ...retired }));
+    const settings = loadSettings();
+    expect(settings.notes).toBe(false);
+    expect(saveSettings(settings)).toBe(true);
+    for (const record of [settings, JSON.parse(records.get("ovis:settings")!), JSON.parse(records.get("ovis:fork-settings")!)]) {
+      expect(record).not.toHaveProperty("navigation");
+      expect(record).not.toHaveProperty("inboxFooter");
+    }
   });
 
   it("ignores a saved Pi model picker, Composer extras, Context circle or Animated replies choice and keeps the rest", () => {

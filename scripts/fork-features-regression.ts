@@ -110,7 +110,6 @@ async function checkGithub(page: Page, url: string, enabled: boolean) {
   await checkPullRequestsOverview(page);
   await github.click();
   await page.getByRole("region", { name: "Review requested", exact: true }).waitFor();
-  if (await drawer.locator(".fork-rail").count()) assert.equal(await github.getAttribute("aria-current"), "page");
   const view = page.locator(".fork-github");
   await view.locator(".fork-github-summary").filter({ hasText: "Remote PR" }).click();
   let detail = page.locator(".fork-github-pull");
@@ -228,13 +227,6 @@ await withDemoBrowser({
       }
       if (!legacy) await checkGithub(page, url, false);
       await checkGithub(page, url, true);
-      if (legacy) {
-        await page.evaluate(() => {
-          localStorage.setItem("ovis:fork-settings", JSON.stringify({ navigation: "upstream" }));
-          localStorage.removeItem("ovis:fork-github-repo");
-        });
-        await checkGithub(page, url, true);
-      }
       assert.deepEqual(errors, []);
       console.log(`PASS ${legacy ? "migrated fork" : "upstream defaults"}: read aloud, Computer, pull requests, GitHub inbox and Pi voice`);
     } finally { await context.close(); }
