@@ -73,6 +73,17 @@ test("identical answers require distinct verified turns, not just another workin
   expect(audio).toEqual(["Again.", "Again."]);
 });
 
+test("Codex status words are valid prose outside a status row", () => {
+  const body = "• Checking.\n\n    ▸ Ran 3 commands\n\n▸ Worked for 2s\n\n• Thinking about on/off\n\n  • 🔇 Off";
+  expect(visibleAnswer(screen(body))?.text).toBe("Thinking about on/off\n\n• 🔇 Off");
+  for (const sentence of ["Working with files is easier now.", "Error handling is fixed.", "Edited the docs.", "Failed tests now pass."]) {
+    expect(visibleAnswer(screen(`• ${sentence}`))?.text).toBe(sentence);
+  }
+  for (const status of [timer, "• Thinking (hidden)", "• Error: private", "• Worked for 4s • 1:18 PM"]) {
+    expect(visibleAnswer(screen(status))).toBeNull();
+  }
+});
+
 test("Codex tool panels are neither progress nor final answers", () => {
   for (const panel of ["Added private.ts (+1 -0)", "Deleted private.ts (+0 -1)", "Edited private.ts (+2 -3)",
     "Updated Plan\n  ✓ Write tests", "Messages to be submitted after next tool call (press esc to interrupt)", "WAITING"]) {
