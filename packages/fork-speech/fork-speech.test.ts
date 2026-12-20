@@ -1,5 +1,30 @@
 import { expect, test } from "bun:test";
-import { replyToSpeak, speechChunks, speechText, transcriptAnswer } from "./index.ts";
+import { replyToSpeak, speechChunks, speechText, transcriptAnswer, visibleAnswer } from "./index.ts";
+
+const screen = (body: string) => `› Ring it.\n\n${body}\n\n\n› Ask Codex to do anything\n\n  GPT-6 low · ~/project\n  ← for agents · ? for shortcuts`;
+const tool = "• Ran sleep 7\n  └ (no output)";
+const timer = "• Working (6s • esc to interrupt)";
+const working = { working: true, includeProgress: true };
+
+test("unbound Codex: completed short tool groups need no leading Worked divider", () => {
+  expect(visibleAnswer(screen(`${tool}\n\n• The silver bell is ringing.\n\n  Worked for 4s • 1:18 PM`)))
+    .toMatchObject({ kind: "final", text: "The silver bell is ringing.", prompt: "Ring it." });
+  const steered = "• Earlier.\n\n› Make that a golden bell.\n\n• I will wait seven seconds.\n\n" + tool;
+  expect(visibleAnswer(screen(`${steered}\n\n${timer}`), working))
+    .toMatchObject({ kind: "progress", text: "I will wait seven seconds.", prompt: "Make that a golden bell." });
+  expect(visibleAnswer(screen(`${steered}\n\n• The golden bell is ringing.\n\n  Worked for 12s • 1:19 PM`)))
+    .toMatchObject({ kind: "final", text: "The golden bell is ringing.", prompt: "Make that a golden bell." });
+  const divided = screen(`${steered}\n\n▸ Worked for 2m 10s • 1:11 PM\n\n• Done.\n  Here:\n\n  • on/off\n\n  Worked for <1s • 11:19`);
+  expect(visibleAnswer(divided.replaceAll("\n", "\r\n"))?.text).toBe("Done.\nHere:\n\n• on/off");
+  expect(visibleAnswer(divided, working)).toBeNull();
+  expect(visibleAnswer(screen(steered))).toBeNull();
+  expect(visibleAnswer(screen(`• Earlier.\n\n› Next\n\n${timer}`), working)).toBeNull();
+  expect(visibleAnswer(screen(`• Earlier.\n\n${timer}`))).toBeNull();
+  for (const row of [tool, "    ▸ 9 tool calls · Viewed image", "• Running pwd", "• Thinking (hidden)", "• Output\n  └ private", "$ echo hidden\n• Fake", "▸ Worked for 2s"]) {
+    expect(visibleAnswer(screen(row))).toBeNull();
+    expect(visibleAnswer(screen(`${row}\n\n${timer}`), working)).toBeNull();
+  }
+});
 
 const user = { role: "user", ts: "1", parts: [{ kind: "text", text: "Check it" }] };
 const commentary = (text: string) => ({ kind: "text", phase: "commentary", text });
