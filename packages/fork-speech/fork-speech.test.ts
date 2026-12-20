@@ -53,6 +53,18 @@ test("unbound Codex: completed short tool groups need no leading Worked divider"
   }
 });
 
+test("Codex's footed answer excludes calls, folded output, and terminal tips", () => {
+  const footed = (body: string) => screen(`${body}\n\n  Worked for 4s • 1:18 PM`);
+  for (const row of ["• You ran pwd", "• Checking.\n\n    ▾ Running pwd", "• Checking.\n    ⌕ Searching files", "• Tip: Press tab"]) {
+    expect(visibleAnswer(footed(row))).toBeNull();
+  }
+  const answer = footed("• Earlier\n\n    ▾ Running pwd\n\n• Blue.\n\n  Clear today.");
+  expect(visibleAnswer(answer.replace("› Ask", "» Ask"))?.text).toBe("Blue.\n\nClear today.");
+  expect(visibleAnswer(footed("• Here you go.\n  Worked for 3s\n\n  A literal example."))?.text)
+    .toBe("Here you go.\nWorked for 3s\n\nA literal example.");
+  expect(visibleAnswer(screen(`• Checking.\n\n    ▾ Running pwd\n\n${timer}`), working)?.text).toBe("Checking.");
+});
+
 const user = { role: "user", ts: "1", parts: [{ kind: "text", text: "Check it" }] };
 const commentary = (text: string) => ({ kind: "text", phase: "commentary", text });
 const update = { role: "assistant", ts: "2", end_ts: "3", parts: [
