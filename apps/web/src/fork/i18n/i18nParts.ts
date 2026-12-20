@@ -5,7 +5,7 @@ const OWNERS: Record<string, string> = {
   "Start live voice": "composer",
 };
 // Extracted components also use these upstream labels, so they are no longer private to one part.
-const SHARED = ["No microphone found", "Draft", "No agents running", "Comment", "{count} comments", "This change can't be shown.", "Checks", "Merged", "Outdated", "Pull request", "Rebase and merge", "Squash and merge", "Open", "More for {title}"];
+const SHARED = ["No microphone found", "Draft", "Comment", "{count} comments", "This change can't be shown.", "Checks", "Merged", "Outdated", "Pull request", "Rebase and merge", "Squash and merge", "Open", "More for {title}"];
 
 /** Extend upstream dictionaries without changing their files or their ownership tests. */
 export function withForkI18n<T extends Parts>(parts: T, fork: Record<string, string>): T {

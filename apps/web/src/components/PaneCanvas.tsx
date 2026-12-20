@@ -32,6 +32,7 @@ import { usePaneLocked } from "../lib/paneLocks.ts";
 import { sidebarPinKey } from "../lib/sidebarPins.ts";
 import { pinnedTabIds } from "../lib/tabPins.ts";
 import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import { displayPaneTitle } from "./SidebarParts.tsx";
 import { forkHideItem } from "../fork/hidden/hideItem.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
@@ -40,8 +41,6 @@ import { Button } from "./ui/Button.tsx";
 import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "./ui/Dialog.tsx";
 import { cn } from "./ui/cn.ts";
 import "./PaneCanvas.css";
-import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
-import { paneStatus } from "../lib/status.ts";
 
 const MENU_TARGET =
   "pane-frame-menu-target block overflow-hidden text-text text-meta font-medium text-ellipsis whitespace-nowrap [.row-sheet-head_&]:text-text-strong [.row-sheet-head_&]:text-md [.row-sheet-head_&]:font-semibold";
@@ -523,7 +522,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
     return {
       panes: own.length < 2 ? [] : own.map((item): RowMenuItem => ({
         id: `pane:${item.pane_id}`, label: displayPaneTitle(item), icon: Terminal,
-        glyph: item.agent ? <AgentAvatar agent={item.agent} size={16} paneId={item.pane_id} status={paneStatus(item)} /> : undefined,
+        glyph: item.agent ? <AgentMark agent={item.agent} size={16} /> : undefined,
         current: item.pane_id === selectedPaneId, run: () => onSelect(item.pane_id),
       })),
       tab: [
@@ -933,7 +932,7 @@ export function PaneCanvas({ snapshot, pane, selectedPaneId, onSelect, onChanged
       header={<span className={MENU_TARGET}>{t("Bring a pane right of {name}", { name: displayPaneTitle(bringing.target) })}</span>}
       items={broughtFrom(bringing.target).map((item): RowMenuItem => ({
         id: `bring:${item.pane_id}`, label: displayPaneTitle(item), hint: placeOf(item, bringing.target), icon: Terminal,
-        glyph: item.agent ? <AgentAvatar agent={item.agent} size={16} paneId={item.pane_id} status={paneStatus(item)} /> : undefined, run: () => bring(item, bringing.target),
+        glyph: item.agent ? <AgentMark agent={item.agent} size={16} /> : undefined, run: () => bring(item, bringing.target),
       }))} />}
     {closingTab && shownClosingTab && <ConfirmDialog title={t("Close tab {name}?", { name: tabLabel(shownClosingTab, t, 1) })}
       body={t("Closes {name}. It is the last tab of {workspace}: the workspace closes with it, and the agents and shells in it stop.", { name: closingTabWhat, workspace: snapshot?.workspaces.find((entry) => entry.workspace_id === shownClosingTab.workspace_id)?.label ?? "" })}

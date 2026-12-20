@@ -134,14 +134,6 @@ export function useSpeechStatus(id: string): SpeechStatus {
   return useSyncExternalStore(subscribe, () => (playback.id === id ? playback.status : "idle"), () => "idle");
 }
 
-/**
- * Whether agent `key` (its sidebar key) is heard now: a reply it reads by itself plays, not loading, paused or failed.
- * A tapped reply has no agent: its id names a pane but not its PC.
- */
-export function useSpeaking(key: string): boolean {
-  return useSyncExternalStore(subscribe, () => key !== "" && owner === key && playback.status === "playing", () => false);
-}
-
 /** A running context holds the phone's audio output (and a wakelock) open, so it is let go while nothing is read. `speak` resumes it from the tap. */
 function rest(): void {
   void context?.suspend().catch(() => undefined);

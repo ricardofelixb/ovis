@@ -190,7 +190,6 @@ run_script scripts/fork-hidden-demo-regression.ts
 run_script scripts/fork-tab-alignment-demo-regression.ts
 run_script scripts/fork-grouped-tabs-demo-regression.ts
 run_script scripts/fork-rail-demo-regression.ts
-run_script scripts/pixel-office-demo-regression.ts
 run_script scripts/split-view-regression.ts
 run_script scripts/chat-size-regression.ts
 run_script scripts/phone-safe-area-demo-regression.ts

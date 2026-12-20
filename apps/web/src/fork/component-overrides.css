@@ -54,6 +54,28 @@
 .agent-item[data-depth="1"] .agent-row { padding-inline-start: calc(var(--side-box) / 2 + var(--tree-step)); }
 .agent-item[data-depth="2"] .agent-row { padding-inline-start: calc(var(--side-box) / 2 + 2 * var(--tree-step)); }
 
+/* Hidden agents list (fork/hidden/HiddenAgents.tsx) */
+.fork-hidden-agents { margin: 0; padding: 0; list-style: none; }
+.fork-hidden-agents .agent-background-toggle,
+.fork-hidden-agents .agent-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--side-row);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: transparent;
+  text-align: start;
+}
+.fork-hidden-agents .agent-background-toggle { width: 100%; color: var(--text-dim); font-size: var(--fs-meta); }
+.fork-hidden-agents .agent-item { position: relative; display: flex; align-items: center; padding-inline-end: var(--space-6); }
+.fork-hidden-agents .agent-item.is-offline { opacity: 0.5; }
+.fork-hidden-agents .agent-row { flex: 1 1 auto; }
+.agents-sidebar:not(.is-one-line) .fork-hidden-agents .agent-row { display: grid; min-height: var(--side-row-2); }
+.fork-hidden-agents .agent-actions { display: flex; flex: none; }
+
 /* src/components/AgentsSettings.css */
 [data-fork-square-corners="true"] .agents-state.is-ok::before,
 [data-fork-square-corners="true"] .agents-state.is-warn::before,

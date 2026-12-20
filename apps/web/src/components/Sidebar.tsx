@@ -12,7 +12,8 @@ import { useAppLayout, useMachineApi, useMachineId, useReorderCoordinator } from
 import { PanePressContext } from "../lib/paneSubmitContext.ts";
 import { usePaneLocked } from "../lib/paneLocks.ts";
 import type { AppActions } from "../lib/actions.ts";
-import { paneStatus, rollupStatus } from "../lib/status.ts";
+import { rollupStatus } from "../lib/status.ts";
+import { AgentMark } from "./AgentMark.tsx";
 import { WorkspaceFavicon } from "./WorkspaceFavicon.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { agentTabMenuItems, agentTabMoveItems } from "./agentTabMenu.ts";
@@ -46,8 +47,6 @@ import { PANE_DRAG_TYPE, paneDragData } from "../lib/split.ts";
 import { paneDrag } from "../lib/paneDrag.ts";
 import { publishWorkspaceRows, workspaceRows } from "../lib/adjacentTarget.ts";
 import { currentSidebarPins, pinnedGroupIds, pinnedWorkspaceIds, pruneWorkspacePins, reorderWorkspacePins, setSidebarPins, splitPinnedGroups, subscribeSidebarPins, toggleSidebarPin, workspacePinKey, type WorkspaceGroup } from "../lib/sidebarPins.ts";
-import { AgentAvatar } from "../fork/office/AgentAvatar.tsx";
-import { forkWorktreeMark } from "../fork/office/worktreeMark.ts";
 import { useForkTree, type ForkTreeAgent } from "../fork/sidebar/useForkTree.tsx";
 import { worktreeCollapsedKey, storedWorktreeCollapsed, agentsFoldKey, storedAgentsFolded, backgroundFoldKey, storedBackgroundFolded, displayPaneTitle, RestoreErrorBadge, StatusBadge, BackgroundBadge, PlanBadge, ContextBadge, compactWorktreeName, sameName, compactBranch, onRowContextMenu } from "./SidebarParts.tsx";
 import { paneAfterClose } from "../lib/paneAfterClose.ts";
@@ -116,14 +115,13 @@ export interface SidebarProps {
 
 export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, selectedPaneId, actions, watching = false, agentOwnItems }: SidebarProps) {
   const t = useT();
-  const { twoLine, agentTree, backgroundApart, autoTabNames, sidebarContext, office } = useSettingsSelector(
+  const { twoLine, agentTree, backgroundApart, autoTabNames, sidebarContext } = useSettingsSelector(
     (s) => ({
       twoLine: s.sidebarRows === "two",
       agentTree: showsWorkspaceTree(s),
       backgroundApart: s.sidebarBackgroundWorkspaces,
       autoTabNames: s.autoTabNames,
       sidebarContext: s.sidebarContext,
-      office: s.agentsView === "office",
     }),
     shallowEqual,
   );
@@ -359,10 +357,10 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
   };
 
   const rowMark = (pane: PaneInfo, linked: boolean) => {
-    const mark = forkWorktreeMark(paneMark(agentByPane.get(pane.pane_id)), office, linked);
+    const mark = paneMark(agentByPane.get(pane.pane_id));
     return (
       <span className="sidebar-mark" aria-hidden="true">
-        {mark !== null ? <AgentAvatar agent={mark} size={18} paneId={pane.pane_id} status={paneStatus(pane)} /> : linked ? <GitBranch /> : <Terminal />}
+        {mark !== null ? <AgentMark agent={mark} size={18} /> : linked ? <GitBranch /> : <Terminal />}
       </span>
     );
   };
@@ -786,7 +784,7 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
         onPointerDown={(event) => { if (event.button === 0 && !event.ctrlKey && !selected && pane.agent != null) immediatePanePrefetch(pressPane, machineId, pane.pane_id); }}
         onClick={() => actions.selectPane(pane.pane_id)}
       >
-        <span className={cn("sidebar-mark", selected && "text-text", context && FILTER_DIM_MARK)} aria-hidden="true">{mark !== null ? <AgentAvatar agent={mark} size={18} paneId={pane.pane_id} status={paneStatus(pane)} /> : <Terminal />}</span>
+        <span className={cn("sidebar-mark", selected && "text-text", context && FILTER_DIM_MARK)} aria-hidden="true">{mark !== null ? <AgentMark agent={mark} size={18} /> : <Terminal />}</span>
         {kind && kind !== title && <span className="visually-hidden">{kind}: </span>}
         <span className={cn("workspace-agent-title flex-[0_1_auto] min-w-[calc(4*var(--space-4))] overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", entry.forkTree?.["data-depth"] ? "text-sm" : "text-md", selected ? "text-text-strong font-[var(--fw-selected)]" : "text-text-dim", context && FILTER_DIM_TEXT)}>{title}</span>
         {forkTree.count(entry)}

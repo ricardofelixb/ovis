@@ -1,8 +1,7 @@
 /**
  * Speak replies: an agent switched on from its row's menu reads each reply it ends aloud by itself, on this device
- * only, through the read-aloud queue (speech.ts). Every agent starts silent and a sub-agent inherits nothing. Speak
- * everyone (the office's speaker button) makes the top agents speak, and the row's switch then mutes one: each meaning keeps
- * its own list. A sub-agent stays quiet then, unless its own switch turns it on. Job runners (ovis.view=work) are in no snapshot (server/herdr-core/snapshot.ts), so none ever speaks.
+ * only, through the read-aloud queue (speech.ts). Every agent starts silent and a sub-agent inherits nothing. Job
+ * runners (ovis.view=work) are in no snapshot (packages/hc/snapshot.ts), so none ever speaks.
  */
 import { useEffect, useRef } from "react";
 import { Volume2, VolumeX } from "lucide-react";
@@ -19,40 +18,23 @@ import { turnSegments } from "../../lib/workBlocks.ts";
 import type { ForkSettings } from "../settings/settings.ts";
 import { dropSpeech, dropSpeechUnless, queueSpeech, stopSpeech, unlockSpeech } from "./speech.ts";
 
-type Speaking = Pick<ForkSettings, "readAloud" | "speakingAgents" | "speakEveryone" | "mutedAgents">;
+type Speaking = Pick<ForkSettings, "readAloud" | "speakingAgents">;
 type Update = ReturnType<typeof useSettings>["update"];
 
-// the sub-agents (a pane another agent started) the mounted watcher (useSpeakReplies) last saw
-let subAgents: ReadonlySet<string> = new Set();
-/** Whether the switch of agent `key` mutes it (Speak everyone on, a top agent) rather than turning it on. */
-const muting = (settings: Speaking, key: string): boolean => settings.speakEveryone && !subAgents.has(key);
 const speaks = (settings: Speaking, key: string): boolean =>
-  settings.readAloud && (muting(settings, key) ? !settings.mutedAgents.includes(key) : settings.speakingAgents.includes(key));
+  settings.readAloud && settings.speakingAgents.includes(key);
 
-// the agents talked to in the office's talk mode (office/talk.tsx): they speak while it is open, their switch untouched
-const talking = new Set<string>();
-// the mounted watcher's (useSpeakReplies) letting go of the turns of agents that no longer speak
-let forsakeTurns = (): void => {};
-/** Agent `key` speaks its replies while talk mode is open; `null` closes it, stopping the replies only it asked for. */
-export function talkTo(key: string | null, settings: Speaking): void {
-  if (key !== null) { talking.add(key); return; }
-  for (const held of talking) if (!speaks(settings, held)) dropSpeech(held);
-  talking.clear();
-  forsakeTurns();
-}
-const speaksNow = (settings: Speaking, key: string): boolean => speaks(settings, key) || (settings.readAloud && talking.has(key));
-
-/** An agent row menu's Speak replies switch (AgentSidebar's menu, which the office's desks open too): only with Read aloud on. */
+/** An agent row menu's Speak replies switch (AgentSidebar's menu): only with Read aloud on. */
 export function forkSpeakRepliesItem(key: string, settings: Speaking, update: Update, t: Translate): RowMenuItem[] {
   if (!settings.readAloud) return [];
-  const on = speaks(settings, key), everyone = muting(settings, key);
+  const on = speaks(settings, key);
   const flip = (keys: string[]): string[] => keys.includes(key) ? keys.filter((held) => held !== key) : [...keys, key];
   return [{
-    id: "speak-replies", label: !on ? t("Speak replies") : everyone ? t("Mute replies") : t("Stop speaking replies"), icon: on ? VolumeX : Volume2, checked: on,
+    id: "speak-replies", label: on ? t("Stop speaking replies") : t("Speak replies"), icon: on ? VolumeX : Volume2, checked: on,
     run: () => {
       // the tap is what lets later replies play with none (iOS)
       if (!on) unlockSpeech();
-      update((current) => everyone ? { mutedAgents: flip(current.mutedAgents) } : { speakingAgents: flip(current.speakingAgents) });
+      update((current) => ({ speakingAgents: flip(current.speakingAgents) }));
     },
   }];
 }
@@ -63,11 +45,6 @@ export function ForkSpeaksMark({ pinKey }: { pinKey: string | undefined }) {
   const { settings } = useSettings();
   if (pinKey === undefined || !speaks(settings, pinKey)) return null;
   return <span className="agent-muted" title={t("Speaks replies")}><Volume2 aria-hidden="true" /><span className="visually-hidden">{t("Speaks replies")}</span></span>;
-}
-
-/** Whether the office's desk of `key` wears the speaker. */
-export function useSpeaksReplies(key: string): boolean {
-  return speaks(useSettings().settings, key);
 }
 
 /**
@@ -89,20 +66,6 @@ interface Pane { machineId: string; paneId: string; key: string }
  */
 interface Slot { pane: Pane; current: () => boolean; reply?: { id: string; text: string } | null }
 
-/** The office's Speak everyone switch, next to the talk mode toggle: every agent but the muted ones reads its replies aloud. */
-export function SpeakEveryoneButton() {
-  const t = useT();
-  const { settings: { speakEveryone }, update } = useSettings();
-  const label = speakEveryone ? t("Stop speaking everyone's replies") : t("Speak everyone's replies");
-  return <button type="button" className="icon-button fork-office-speak-everyone" aria-label={label} title={label} aria-pressed={speakEveryone} onClick={() => {
-    // the tap is what lets later replies play with none (iOS)
-    if (!speakEveryone) unlockSpeech();
-    update({ speakEveryone: !speakEveryone });
-  }}>
-    {speakEveryone ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-  </button>;
-}
-
 /** Whether `element` shows on the screen: in the window, in every box around it that clips, and on top at its middle. */
 function onScreen(element: Element): boolean {
   let { left, top, right, bottom } = element.getBoundingClientRect();
@@ -113,30 +76,26 @@ function onScreen(element: Element): boolean {
     left = Math.max(left, box.left); top = Math.max(top, box.top); right = Math.min(right, box.right); bottom = Math.min(bottom, box.bottom);
   }
   if (right <= left || bottom <= top) return false;
-  // nothing lies over it there, such as the office's full-screen talk mode
   const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
   return hit !== null && element.contains(hit);
 }
 
 /**
  * Whether the listener sees who speaks: the page is in front, and the agent's chat shows (not its terminal, nor a
- * command peeked at over it), or its pet in the office: its desk's, or a sub-agent's own at its top agent's desk, not one
- * behind the desk's +N. A desk on another floor of the office is not drawn, a scrolled-away one is clipped.
+ * command peeked at over it).
  */
-function inSight({ machineId, paneId, key }: Pane): boolean {
+function inSight({ machineId, paneId }: Pane): boolean {
   if (document.hidden || !document.hasFocus()) return false;
-  const shows = (selector: string, match: (element: Element) => boolean): boolean => [...document.querySelectorAll(selector)].some((element) => match(element) && onScreen(element));
   const owner = paneStorageId(machineId, paneId);
-  return shows(".terminal-stack.is-chat:not(.is-peek)", (stack) => stack.getAttribute("data-pane-owner") === owner)
-    || shows(".fork-office-desk[data-pane]", (desk) => desk.getAttribute("data-machine") === machineId && desk.getAttribute("data-pane") === paneId)
-    || shows(".fork-office-intern[data-key]", (pet) => pet.getAttribute("data-key") === key);
+  return [...document.querySelectorAll(".terminal-stack.is-chat:not(.is-peek)")]
+    .some((stack) => stack.getAttribute("data-pane-owner") === owner && onScreen(stack));
 }
 
 /** "Hey, it's Claude Code from ovis.": who speaks, when the listener cannot see it. In English, as the voice speaks only English. */
 function introOf(machines: readonly Machine[], pane: Pane): string | null {
   const snapshot = machines.find((machine) => machine.id === pane.machineId)?.snapshot;
   const found = snapshot?.panes.find((candidate) => candidate.pane_id === pane.paneId);
-  if (found?.agent == null || talking.has(pane.key) || inSight(pane)) return null;
+  if (found?.agent == null || inSight(pane)) return null;
   const workspace = snapshot?.workspaces.find((place) => place.workspace_id === found.workspace_id)?.label;
   return workspace ? `Hey, it's ${agentDisplayName(found.agent)} from ${workspace}.` : `Hey, it's ${agentDisplayName(found.agent)}.`;
 }
@@ -168,12 +127,12 @@ const READ_AGAIN_MS = 1500;
 /** Speaks the replies of the agents switched on from the turn ends this page sees. Mounted once (useForkApp). */
 export function useSpeakReplies(machines: readonly Machine[]): void {
   const { settings, update } = useSettings();
-  const { readAloud, speakingAgents, speakEveryone, mutedAgents } = settings;
+  const { readAloud, speakingAgents } = settings;
   const hidden = useHiddenMachines();
   const now = useRef({ settings, machines, turns: new Map<string, number>(), spoken: new Map<string, string>(), line: [] as Slot[] });
   now.current.settings = settings;
   now.current.machines = machines;
-  const wanted = (key: string): boolean => speaksNow(now.current.settings, key);
+  const wanted = (key: string): boolean => speaks(now.current.settings, key);
   const seen = useRef(new Map<string, string>());
   // the head of the line goes to the read-aloud queue while its reply is read, in the order turns ended; a dropped turn
   // leaves its place at once, so the replies behind it never wait for its transcript
@@ -186,7 +145,6 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
   };
 
   useEffect(() => {
-    subAgents = new Set(machines.flatMap((machine) => machine.snapshot?.panes.filter((pane) => pane.parent_pane_id !== undefined).map((pane) => sidebarPinKey(machine.id, pane.pane_id)) ?? []));
     const observed = observeTurns(seen.current, machines);
     seen.current = observed.seen;
     const { turns, spoken, line } = now.current;
@@ -224,25 +182,18 @@ export function useSpeakReplies(machines: readonly Machine[]): void {
   }, [machines]);
 
   // a turn lined up or being read for an agent that stopped speaking is over: switched on again, it speaks its next one
-  const forsake = (): void => {
+  useEffect(() => {
+    if (!readAloud) stopSpeech(); else dropSpeechUnless(wanted);
     const { turns, line } = now.current;
     for (const key of new Set(line.map(({ pane }) => pane.key))) if (!wanted(key)) turns.set(key, (turns.get(key) ?? 0) + 1);
     drain();
-  };
-  useEffect(() => {
-    forsakeTurns = forsake;
-    return () => { forsakeTurns = () => {}; };
-  }, []);
-  useEffect(() => {
-    if (!readAloud) stopSpeech(); else dropSpeechUnless(wanted);
-    forsake();
-  }, [readAloud, speakEveryone, speakingAgents, mutedAgents]);
+  }, [readAloud, speakingAgents]);
 
   // a gone pane's key leaves, so a pane that later takes its id starts as the others; a PC loading or hidden here is not judged
   useEffect(() => {
-    if (speakingAgents.length === 0 && mutedAgents.length === 0) return;
+    if (speakingAgents.length === 0) return;
     const live = new Set(machines.flatMap((machine) => machine.snapshot?.panes.map((pane) => sidebarPinKey(machine.id, pane.pane_id)) ?? []));
-    const on = pruneSidebarPins(speakingAgents, live, machines, hidden), muted = pruneSidebarPins(mutedAgents, live, machines, hidden);
-    if (on.length < speakingAgents.length || muted.length < mutedAgents.length) update({ speakingAgents: on, mutedAgents: muted });
-  }, [machines, hidden, speakingAgents, mutedAgents]);
+    const on = pruneSidebarPins(speakingAgents, live, machines, hidden);
+    if (on.length < speakingAgents.length) update({ speakingAgents: on });
+  }, [machines, hidden, speakingAgents]);
 }

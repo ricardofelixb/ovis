@@ -11,7 +11,7 @@ import { isMacPlatform, isVoiceShortcut } from "../lib/shortcuts.ts";
 import { applyDictation, useVoiceInput, type InsertedSpan, type VoiceError, type VoiceInput, type VoiceText, type VoiceUnavailable } from "../lib/voice.ts";
 import { VOICE_MAX_SECONDS, type VoiceMode } from "../../../../packages/protocol/voice.ts";
 
-export function errorNote(t: Translate, error: VoiceError | VoiceUnavailable): string | null {
+function errorNote(t: Translate, error: VoiceError | VoiceUnavailable): string | null {
   switch (error) {
     case "insecure": return t("Voice input needs HTTPS");
     case "permission": return t("Microphone access was denied; allow it in the browser's site settings (the icon beside the address bar), or type your message instead.");
