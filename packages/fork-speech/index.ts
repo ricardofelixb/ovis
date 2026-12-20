@@ -141,21 +141,18 @@ export function watchReplies<P extends Pane>(reader: Reader<P>) {
     for (const key of pending.keys()) if (!reader.wanted(key)) pending.delete(key);
     drain();
   }
+  function cancel(key: string, began: boolean) {
+    pending.delete(key);
+    if (updates.delete(key) || began) reader.drop(key);
+  }
   async function observe(panes: readonly P[]) {
     const next = new Map(panes.map(p => [p.key, p]));
     const reads: Promise<void>[] = [];
-    for (const key of seen.keys()) if (!next.has(key)) {
-      pending.delete(key);
-      if (updates.delete(key)) reader.drop(key);
-    }
+    for (const key of seen.keys()) if (!next.has(key)) cancel(key, false);
     for (const pane of panes) {
       const { key, status } = pane, before = seen.get(key);
       const working = status === "working", was = before?.status === "working";
-      const began = before && (before.turn !== pane.turn || (working && !was));
-      if (began || (was && !working)) {
-        pending.delete(key);
-        if (updates.delete(key) || began) reader.drop(key);
-      }
+      if (before && (before.turn !== pane.turn || working !== was)) cancel(key, working || before.turn !== pane.turn);
       if (!reader.wanted(key)) continue;
       if (working && reader.includeProgress && !pending.has(key)) reads.push(read({ pane, progress: true }));
       if (was && (status === "idle" || status === "done")) reads.push(read({ pane, progress: false }));
