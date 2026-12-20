@@ -62,6 +62,20 @@ const tool = "• Ran sleep 7\n  └ (no output)";
 const timer = "• Working (6s • esc to interrupt)";
 const working = { working: true, includeProgress: true };
 
+test("reconnecting retries a stale final unless a distinct turn was verified", async () => {
+  const audio: string[] = [];
+  const watcher = watchReplies({ wanted: () => true, drop() {}, wait: async () => {},
+    async read(pane, attempt) {
+      const text = pane.turn ? "again" : attempt ? "new" : "old";
+      return { kind: "final", id: text, text };
+    }, enqueue(_, reply) { audio.push(reply.text); } });
+  for (const proof of [{}, {}, { turn: 1 }, { turn: 1 }, { turn: 2 }]) {
+    await watcher.observe([]);
+    for (const status of ["working", "done"]) await watcher.observe([{ key: "a", status, ...proof }]);
+  }
+  expect(audio).toEqual(["old", "new", "again", "again"]);
+});
+
 test("identical answers require distinct verified turns, not just another working edge", async () => {
   const reply = visibleAnswer(screen("• Again.\n\n  Worked for 3s"))!;
   const audio: string[] = [];
