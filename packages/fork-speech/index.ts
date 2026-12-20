@@ -98,7 +98,7 @@ interface Reader<P> extends Options {
 export function watchReplies<P extends Pane>(reader: Reader<P>) {
   type Slot = { pane: P; progress: boolean; reply?: Reply | null };
   const pending = new Map<string, Slot>(), line: Slot[] = [];
-  const spoken = new Map<string, string>(), updates = new Map<string, Set<string>>();
+  const spoken = new Map<string, { id: string; turn: Pane["turn"] }>(), updates = new Map<string, Set<string>>();
   let seen = new Map<string, P>();
   const current = (slot: Slot) => pending.get(slot.pane.key) === slot && reader.wanted(slot.pane.key);
   // Reserve final order at the status edge, not when a late transcript arrives.
@@ -128,8 +128,9 @@ export function watchReplies<P extends Pane>(reader: Reader<P>) {
         reader.enqueue(pane, reply);
         break;
       }
-      if (spoken.get(key) === reply.id) continue;
-      spoken.set(key, reply.id);
+      const last = spoken.get(key);
+      if (last?.id === reply.id && (last.turn === undefined || pane.turn === undefined || last.turn === pane.turn)) continue;
+      spoken.set(key, { id: reply.id, turn: pane.turn });
       slot.reply = reply;
       break;
     }
@@ -145,14 +146,12 @@ export function watchReplies<P extends Pane>(reader: Reader<P>) {
     const reads: Promise<void>[] = [];
     for (const key of seen.keys()) if (!next.has(key)) {
       pending.delete(key);
-      spoken.delete(key);
       if (updates.delete(key)) reader.drop(key);
     }
     for (const pane of panes) {
       const { key, status } = pane, before = seen.get(key);
       const working = status === "working", was = before?.status === "working";
       const began = before && (before.turn !== pane.turn || (working && !was));
-      if (before?.turn !== undefined && pane.turn !== undefined && before.turn !== pane.turn) spoken.delete(key);
       if (began || (was && !working)) {
         pending.delete(key);
         if (updates.delete(key) || began) reader.drop(key);
