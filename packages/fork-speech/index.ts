@@ -57,6 +57,37 @@ export function transcriptAnswer(turns: readonly Turn[], options: Options = {}) 
   return { kind, text, id: JSON.stringify([user?.ts, turn.ts, kind, text]), prompt, promptTime: user?.ts, answerTime: turn.end_ts ?? turn.ts } as const;
 }
 
+/** Playback calls done on completion or failure. A cancelled item's callback is harmless. */
+export function speechQueue<T extends { owner: string; id: string }>(output: {
+  play(item: T, done: () => void): void; stop(): void; rest?(): void;
+}) {
+  let waiting: T[] = [], active: T | undefined;
+  let session = 0;
+  function next() {
+    const mine = ++session;
+    active = waiting.shift();
+    if (!active) { output.rest?.(); return; }
+    output.play(active, () => { if (mine === session) next(); });
+  }
+  function push(item: T) {
+    const same = (other: T) => other.id === item.id && (other.owner === item.owner || !other.owner);
+    if ((active && same(active)) || waiting.some(same)) return;
+    waiting.push(item);
+    if (!active) next();
+  }
+  function dropUnless(keep: (owner: string) => boolean) {
+    waiting = waiting.filter(item => keep(item.owner));
+    if (active && !keep(active.owner)) { session++; output.stop(); next(); }
+  }
+  function clear() {
+    session++;
+    waiting = [];
+    active = undefined;
+    output.stop();
+  }
+  return { push, drop: (owner: string) => dropUnless(key => key !== owner), dropUnless, clear };
+}
+
 type Pane = { key: string; status: string; turn?: string | number };
 interface Reader<P> extends Options {
   wanted(key: string): boolean;

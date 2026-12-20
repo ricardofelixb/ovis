@@ -9,7 +9,7 @@
 import { useSyncExternalStore } from "react";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "../../../../../packages/protocol/speech.ts";
 
-import { speechChunks, speechText } from "../../../../../packages/fork-speech/index.ts";
+import { speechChunks, speechQueue, speechText } from "../../../../../packages/fork-speech/index.ts";
 export { speechChunks, speechText };
 
 /** Stretches the server makes ahead of the one playing. It makes them one at a time, so more only wait in line. */
@@ -63,7 +63,13 @@ let playback: Playback = { id: "", status: "idle" };
 /** The agent (its sidebar key) whose reply is or was last read by itself; "" for a tapped one or after a Stop. */
 let owner = "";
 /** Replies of agents that speak their replies (voice/speakReplies.ts) that ended while another was read. */
-let queue: { owner: string; id: string; markdown: string; voice: SpeechVoice; intro?: Intro }[] = [];
+const queue = speechQueue<{ owner: string; id: string; markdown: string; voice: SpeechVoice; intro?: Intro | undefined }>({
+  play(item, done) {
+    const text = introduced(item.owner === owner ? undefined : item.intro, item.markdown);
+    play(item.id, text, item.voice, item.owner, done);
+  },
+  stop: halt, rest,
+});
 /** Who speaks, said before a reply when the listener cannot see it; null when they can. Asked as the reply starts. */
 export type Intro = () => string | null;
 let session = 0;
@@ -101,19 +107,10 @@ function rest(): void {
 export const speechBusy = (): boolean => playback.status === "loading" || playback.status === "playing" || playback.status === "paused";
 
 export function stopSpeech(): void {
-  queue = [];
+  queue.clear();
   // after a Stop the next reply says again who speaks
   owner = "";
-  halt();
   rest();
-}
-
-/** Reads the next queued reply, or lets the audio rest when none waits. */
-function next(): void {
-  const item = queue.shift();
-  // the reply just before was the same agent's: the listener knows who goes on
-  if (item) play(item.id, introduced(item.owner === owner ? undefined : item.intro, item.markdown), item.voice, item.owner);
-  else rest();
 }
 
 const introduced = (intro: Intro | undefined, markdown: string): string => {
@@ -126,22 +123,15 @@ const introduced = (intro: Intro | undefined, markdown: string): string => {
  * browser that keeps audio for a gesture may refuse it: it then shows as failed, quietly, and the next one is tried.
  */
 export function queueSpeech(from: string, id: string, markdown: string, voice: SpeechVoice, intro?: Intro): void {
-  if ((playback.id === id && playback.status !== "failed") || queue.some((item) => item.id === id)) return;
-  if (playback.status === "idle" || playback.status === "failed") play(id, introduced(from === owner ? undefined : intro, markdown), voice, from);
-  else queue.push({ owner: from, id, markdown, voice, ...(intro ? { intro } : {}) });
+  queue.push({ owner: from, id, markdown, voice, intro });
 }
 
 /** Stops the reply agent `from` is speaking and drops its queued ones: it works again, or speaks no more. */
-export function dropSpeech(from: string): void {
-  queue = queue.filter((item) => item.owner !== from);
-  if (owner !== from || playback.status === "idle") return;
-  halt();
-  next();
-}
+export const dropSpeech = queue.drop;
 
 /** Drops the replies of every agent `keep` turns away: it speaks no more. A tapped reply stays. */
 export function dropSpeechUnless(keep: (from: string) => boolean): void {
-  for (const from of new Set([owner, ...queue.map((item) => item.owner)])) if (from !== "" && !keep(from)) dropSpeech(from);
+  queue.dropUnless(from => from === "" || keep(from));
 }
 
 /** The one audio context, made at the engine's rate where the browser allows it. */
@@ -259,16 +249,16 @@ function schedule(buffer: AudioBuffer, at: number): Promise<void> {
  * only a user gesture start audio, so the AudioContext is made and resumed before anything is awaited.
  */
 export function speak(id: string, markdown: string, voice: SpeechVoice): void {
-  queue = [];
-  play(id, markdown, voice, "");
+  queue.clear();
+  queue.push({ id, markdown, voice, owner: "" });
 }
 
-function play(id: string, markdown: string, voice: SpeechVoice, from: string): void {
+function play(id: string, markdown: string, voice: SpeechVoice, from: string, done: () => void): void {
   halt();
   owner = from;
   const text = speechText(markdown);
   const chunks = speechChunks(text, undefined, SPEECH_MAX_CHARS);
-  if (chunks.length === 0 || typeof AudioContext === "undefined") { if (from !== "") next(); return; }
+  if (chunks.length === 0 || typeof AudioContext === "undefined") { done(); return; }
   const takes = keptAudio(id, voice, text);
   const context = audio();
   void context.resume().catch(() => undefined);
@@ -302,9 +292,9 @@ function play(id: string, markdown: string, voice: SpeechVoice, from: string): v
         ask(index + AHEAD + 1);
       }
       await played;
-      if (mine === session) { set({ id: "", status: "idle" }); next(); }
+      if (mine === session) { set({ id: "", status: "idle" }); done(); }
     } catch {
-      if (mine === session) { set({ id, status: "failed" }); next(); }
+      if (mine === session) { set({ id, status: "failed" }); done(); }
     }
   })();
 }
