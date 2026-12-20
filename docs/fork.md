@@ -1,6 +1,31 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `407de707e6b378f3417ccff34acffd71c9808733`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `3fa0f64827d1602bb01c27c900cbe0871bced863`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 3fa0f6482
+
+| Conflict | Resolution |
+| --- | --- |
+| `.claude/skills/verify-status-collector/pins.json` | Regenerate for the shared lifecycle and focus parser, retaining the fork destination workspace on pane moves. |
+| `apps/host/agents/codex/codex-processes.ts`, `apps/host/agents/codex/codex-resume-argv.ts` | Use upstream's relocated local startup recognizer and its argument parsing. |
+| `apps/host/agents/pi/pi.ts` | Use upstream's fresh process binding and native busy-send path; retain Pi voice socket discovery and fork transcript records. |
+| `apps/host/herdr-core/core-wire-answers.ts` | Keep synthetic hidden workspace handling alongside upstream's new Codex startup module. |
+| `apps/host/herdr-core/machine-bridge.ts` | Use upstream's version floor and logout warning; retain SSH target and host, including on unsupported peers. |
+| `apps/host/routes/dispatch.ts` | Keep the fork route group alongside upstream's usage and service routes. |
+| `apps/host/runtime/capabilities.ts` | Use upstream's minimum versions and capabilities, and retain the typed fork runtime label for PC cards. |
+| `apps/host/services/machines/machine-routing.ts` | Keep Pi voice, pull request checkout and the streaming read timeout alongside upstream's workspace GitHub routes. |
+| `apps/host/services/machines/machines-setup.ts`, `apps/host/services/machines/windows-native.test.ts` | Keep the revisioned fork bundle and Windows manifest coverage; use upstream's direct Restart Manager query in place of the retired presence scan. |
+| `apps/web/src/App.tsx` | Use upstream's FAP surface and drawer motion alongside Computer, office, Places, hidden panes and the phone New workspace action. Keep the fork's guarded selection of newly created panes. |
+| `apps/web/src/components/ChatView.tsx` | Use upstream's scoped settings, including the fork's word animation, and keep the fork's footer and viewport anchoring. |
+| `apps/web/src/lib/edgeSwipe.test.ts`, `apps/web/src/lib/edgeSwipe.ts` | Use upstream's drawer settle behavior and regression suite. Remove the unused old stroke guard. |
+| `apps/web/src/lib/settings.test.ts` | Keep the fork's migration test alongside upstream's table-driven cases. |
+| `apps/web/src/lib/useSidebarLayout.ts` | Use upstream's drawer helpers and retain the separate Files browser width. |
+| `apps/web/src/lib/viewport.ts` | Restore iOS standalone height on resume with upstream's guard; retain fork keyboard focus, overlay and Android composer slide. |
+| `bun.lock` | Start from upstream's lock, then regenerate with Bun 1.5.0 for the fork's Notes dependencies. |
+| `packages/hc/snapshot.test.ts` | Keep hidden and work-only pane coverage alongside upstream's effective agent status and platform cases. |
+| `packages/protocol/protocol.ts` | Export upstream's native task and FAP types alongside the fork's pane fields and account-move types. |
+
+`0e6cc1f06` replaces the local Codex folder-trust backport from PR #7082. `2acd39e98` replaces the drawer, sheet and lightbox motion from PR #7016 and its follow-up. It commits the drawer state on touch end and fixes fixed-position sheet popovers. The separate Android keyboard slide is retained.
 
 ## Upstream sync to 407de707e
 
@@ -896,7 +921,6 @@ A file can contain more than one pile. The inventory below lists every upstream-
 | Generic runtime fixes | Receipt whitespace, hidden-page throttling, independent machine reconnect, source bridges, favicon discovery, terminal/IME fixes | These fix transport or data interpretation, not personal layout. Their coupled upstream integrations and tests are retained; see limits below. |
 | Copilot partial-log truncation within one timestamp tick | `apps/host/agents/copilot/copilot-store.ts`; existing regression in `apps/host/agents/copilot/copilot.test.ts` | Compare truncations against both complete-line and observed sizes. Coarse file timestamps can stay unchanged when a partial line is appended and removed. Generic upstream bug fix, no setting or test exclusion. |
 | This PC's runtime in the machines list | `apps/host/services/machines/machines.ts` `list()`; regression in `apps/host/services/machines/machines.test.ts` | Generic upstream bug fix, no setting. `GET /api/machines` named the runtime of every connected remote PC but none for this PC, whose entry never went through that loop, so a check on `Machine.runtime` (here `forkHideItem`'s herdr-core test) never passed for this PC's agents. `list()` now names the runtime this server serves (`capabilities().runtime`) on this PC's entry while it is connected, absent otherwise, as for a remote PC; the PC menu's Runtime note now shows for this PC too. Hook: one import and one line in `apps/host/services/machines/machines.ts`, the field's comment in `packages/protocol/machines.ts`. |
-| Local Codex startup recognition | `apps/host/herdr-core/core-wire-answers.ts`, `apps/host/platform/foreground-job.ts`, `apps/host/agents/codex/codex-processes.ts`, `apps/host/agents/codex/codex-resume-argv.ts`, `apps/host/dialogs/live.ts` | Exact backport of [upstream PR #7082](https://github.com/ovis-sh/ovis/pull/7082) (`ce40238`), no setting or wire change. On local Linux herdr-core, verified interactive Codex can appear in the roster and confirm launch before it reports a session. The live folder-trust footer uses the existing permission prompt; trust remains a user action and startup identity alone cannot bind a session or authorize chat input. Remote, noninteractive and unverified processes stay out of the fallback. Retire the backport when upstream includes the fix. |
 | Portable native improvements | Android call lifecycle, notification permissions and multi-window handling | Native-app contribution candidates. They are not Xiaomi-only changes. Native files were not rewritten by this refactor. |
 
 ### Preferences (pile B)

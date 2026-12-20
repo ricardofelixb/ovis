@@ -1,6 +1,8 @@
 import type { ForkPaneFields } from "./fork/pane.ts";
 import type { HerdrKeys } from "./herdr-keys.ts";
+export type { BackgroundTaskStart, NativeTask, TaskAssignRequest } from "./native-task.ts";
 export type { PcLinks } from "./pc-links.ts";
+export type { FapTerminalQuery, FapTerminalResult, FapTerminalTarget } from "./fap-terminal.ts";
 /**
  * Ovis's own HTTP/WebSocket contract, shared by the Bun server and the React client.
  *

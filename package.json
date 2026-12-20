@@ -35,7 +35,7 @@
     "server": "bun run apps/host/index.ts",
     "start": "bun run build && bun run apps/host/managed.ts",
     "typecheck": "bun scripts/typecheck.ts",
-    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/cli apps/desktop apps/host apps/mobile apps/push-relay apps/relay apps/telemetry apps/tui apps/web packages server scripts",
+    "lint": "bun scripts/ratchets/lint.ts --type-aware --deny-warnings apps/cli apps/desktop apps/host apps/mobile apps/push-relay apps/relay apps/telemetry apps/tui apps/web packages server scripts formal",
     "check": "bun scripts/check.ts",
     "postinstall": "bun scripts/install-stamp.ts",
     "test": "bun test",
@@ -76,13 +76,11 @@
     "qrcode-generator": "2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "shiki": "4.6.1",
-    "tweetnacl": "1.0.3",
     "web-push": "3.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/markdown-it": "14.2.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -90,24 +88,21 @@
     "@vitejs/plugin-react": "6.3.1",
     "fast-check": "4.11.0",
     "happy-dom": "21.0.4",
-    "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
     "playwright-core": "1.65.2",
     "tailwindcss": "4.3.5",
-    "typescript": "7.0.2",
-    "typescript-api": "npm:typescript@6.0.3",
+    "tweetnacl": "1.0.3",
+    "typescript": "7.1.2",
     "vite": "8.4.2"
   },
   "patchedDependencies": {
     "@capacitor/barcode-scanner@3.1.5": "apps/mobile/patches/@capacitor%2Fbarcode-scanner@3.1.5.patch",
     "@legendapp/list@3.9.4": "patches/@legendapp%2Flist@3.9.4.patch",
-    "@tanstack/highlight@1.2.12": "patches/@tanstack%2Fhighlight@1.2.12.patch",
-    "bun-types@1.4.5": "patches/bun-types@1.4.5.patch"
+    "@tanstack/highlight@1.2.12": "patches/@tanstack%2Fhighlight@1.2.12.patch"
   },
   "trustedDependencies": [
     "electron"
   ],
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "overrides": {
     "dompurify": "3.5.1",
     "katex": "0.19.1",

@@ -223,7 +223,7 @@ export interface Settings extends ForkSettings {
   usageCount: UsageCount;
   usageGlance: UsageGlance;
   usageSort: UsageSort;
-  /** connected PC id whose plan limits this server displays instead of its own; "" reads this PC */
+  /** `"*"` merges this PC with every connected PC; `""` reads only this PC; otherwise a PC's server_id or roster id */
   usageSource: string;
   defaultView: DefaultView;
   usageOrder: string[];
@@ -365,7 +365,7 @@ export const DEFAULT_SETTINGS: Settings = {
   usageCount: "left",
   usageGlance: "session",
   usageSort: "manual",
-  usageSource: "",
+  usageSource: "*",
   defaultView: "auto",
   usageOrder: [],
   usageHidden: [],
