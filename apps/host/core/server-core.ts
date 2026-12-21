@@ -77,13 +77,13 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
   let stopped = false;
   const nativeControl = process.platform === "win32" && capabilities().attach === "pty-cli" && options.terminalAttach === undefined
     ? (socket: string) => ping(socket).then(windowsControlBinary).catch(() => null) : undefined;
-  const { attachments, conversations, notifyConversation, notifyConversationDelta, reconcileOutput, closeAttachments, paneMoved, detachClaimed, dropClaims, releaseFit, sight, poke, drainOutput, terminalFrames } = createTerminalRegistry({ options, clients, stopped: () => stopped, terminalAttach, nativeControl, holdFor, heldRetry, retryFor, relookupFor, holdPending: (owner, paneId) => holdPending(owner, paneId), holdPendingPane: (paneId, fault) => holdPendingPane(paneId, fault), attached: (client, paneId) => attached(client, paneId), transcriptChanged: (paneId) => { void Promise.all([reconcilePiDeliveries(paneId), reconcileCodexDeliveries(paneId)]); }, inputReady: (paneId) => drainPending(paneId), end: (client, reason) => end(client, reason) });
+  const { attachments, conversations, notifyConversation, notifyConversationDelta, reconcileOutput, closeAttachments, paneMoved, detachClaimed, dropClaims, releaseFit, sight, poke, drainOutput, terminalFrames } = createTerminalRegistry({ options, clients, stopped: () => stopped, terminalAttach, nativeControl, holdFor, heldRetry, retryFor, relookupFor, holdPending: (owner, paneId) => holdPending(owner, paneId), holdPendingPane: (paneId, fault) => holdPendingPane(paneId, fault), attached: (client, paneId) => attached(client, paneId), transcriptChanged: (paneId) => { void Promise.all([reconcilePiDeliveries(paneId), reconcileCodexDeliveries(paneId), reconcileAgyDeliveries(paneId)]); }, inputReady: (paneId) => drainPending(paneId), end: (client, reason) => end(client, reason) });
   const stopConversationDeltas = onConversationDelta(notifyConversationDelta);
 
   const { serialize, laneBusy, settleAfterTyping, lastTyped, typedInto, personTyped, inputFrames } = createInputLane({ TYPED_SETTLE_MS, KEY_SETTLE_MS, clients, sight, poke, terminalAttach, terminalAttachKnown, captureLifetime: sessions.captureLifetime, mayType: (client) => mayType(client), authorizeSocket: (client) => authorizeSocket(client) });
 
   const { pending, holdPending, holdPendingPane, movePendingPane, drainPending, pendingFrames, queueFirstMessage, askFirstMessage,
-    attached, resumeQueued, closeConnection, stopPending, reconcilePiDeliveries, reconcileCodexDeliveries } = agents.delivery({
+    attached, resumeQueued, closeConnection, stopPending, reconcilePiDeliveries, reconcileCodexDeliveries, reconcileAgyDeliveries } = agents.delivery({
     clients, devices, attachments, sight, serialize, laneBusy, lastTyped, typedInto, terminalAttach,
     authorizeSocket: client => authorizeSocket(client),
     deliverySnapshot: () => status.deliverySnapshot(),
@@ -133,7 +133,7 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
     observed: (message) => delegations.observe(message), paneGone: (paneId) => delegations.paneGone(paneId) });
   // the hub's one herdr lifetime: a pane ID the herdr before used names no pane of the next one
   sessions.lifetime.onReplace(() => { watchedOpenCode = new OpenCodePromptState(); watchedOmp = new Map(); promptWatch.replaced(); delegations.runtimeReplaced(); });
-  const { push, alertWebhook, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, waitTimer, hookTurn, contextChanged } = status;
+  const { push, alertWebhook, currentHerdrLifetime, countVisit, machines, broadcastAll, logPushError, collector, hookTurn, contextChanged } = status;
   function batchUntilReadStarts(read: () => Promise<SessionSnapshot>) {
     let queued: Promise<SessionSnapshot> | undefined;
     return () => queued ??= setImmediate().then(() => {
@@ -248,13 +248,6 @@ export function createCore({ options, shellAgents, devices, preferences, usage, 
       promptWatch.stop();
       clearInterval(outputTimer);
       collector.stop();
-      status.omo.stop();
-      status.gjc.stop();
-      status.letta.stop();
-      status.claudeAgents.stop();
-      status.opencodeAgents.stop();
-      clearInterval(waitTimer);
-      status.plans.stop();
       const stoppingMachines = machines?.stop();
       beforeTerminals();
       for (const client of clients) killWatches(client);

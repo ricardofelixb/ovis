@@ -4,6 +4,7 @@
  * records, so both clients show a terminal's state by one rule.
  */
 
+import { isAgentAtRest } from "../protocol/agent-status.ts";
 import type { AgentStatus } from "../protocol/runtime-api.ts";
 import type { CoreStatusTime } from "../protocol/protocol.ts";
 import { titleStatus } from "./agent-identity.ts";
@@ -112,12 +113,18 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
    */
   type Known = { status: HcStatus | null; time?: CoreStatusTime | undefined; front: HcForeground | null; cwd: string | undefined; argv: string[] | undefined; pid: number | null; title: string | null; turn: number; first: number; labels: Record<string, string>; shown: AgentStatus };
   const known = new Map<string, Known>();
+  /** Facts visible only in a snapshot, including the initial record of a new or restarted terminal. */
+  const reported = new Map<string, string>();
+  const forget = (id: string | undefined) => {
+    if (id) { known.delete(id); reported.delete(id); }
+  };
   /** the agent a terminal runs, read as the snapshot reads it (snapshot.ts `agentOf`) */
   const agentNow = (status: HcStatus | null, entry: Known | undefined) => agentOf({ status, foreground: entry?.front ?? null, cwd: entry?.cwd, argv: entry?.argv, pid: entry?.pid }, host);
   let early: HcEvent[] | null = [];
   const remember = (record: unknown) => {
     if (!isRecord(record) || typeof record["address"] !== "string") return;
-    const { status, time } = shownReport(record["status"], record["records"], record["status_ms"]);
+    const { raw, status, time } = shownReport(record["status"], record["records"], record["status_ms"]);
+    reported.set(record["address"], shownFacts(raw));
     const turn = typeof record["turn"] === "number" ? record["turn"] : 0;
     const labels = labelsOf(record["labels"]);
     const first = firstTurn({ address: record["address"], turn });
@@ -136,8 +143,6 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
     entry.shown = shown;
     return [told(paneId, entry.status, shown)];
   };
-  /** what each terminal's last report said beyond its state (kind, message, progress), which only a snapshot carries */
-  const reported = new Map<string, string>();
   /** a background terminal (ovis.view=work) is in no snapshot, so no event about it is told either (a terminal removed or labelled so by this very event counts too) */
   const background = (paneId: string | undefined): boolean => paneId !== undefined && backgroundTerminal(known.get(paneId)?.labels);
   const event = (next: HcEvent): CoreChange[] => {
@@ -167,7 +172,7 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
         const shown = shownStatusOf(status, entry.turn, entry.labels, entry.first);
         // a turn ends with this status, then the `turn` event that counts it: whether it is done
         // is decided there (herdr-app docs/labels.md)
-        if (was === "working" && (shown === "idle" || shown === "done")) return changes;
+        if (was === "working" && isAgentAtRest(shown)) return changes;
         entry.shown = shown;
         return [...changes, told(paneId, status, shown)];
       }
@@ -182,6 +187,7 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
         remember(event.data);
         return [changed("created", paneId)];
       case "finished":
+        forget(paneId);
         // herdr says pane_exited only for a program that ended by itself; a pane someone closed is
         // pane_closed alone, so it raises no "terminal ended" alert. hc's `killed` is a
         // terminal.kill (the Herdr app closing a tab, Ovis's pane.close, `hc kill`); a signal sent
@@ -191,12 +197,17 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
         if (event.data?.["reason"] !== "killed") return [changed("exited", paneId), changed("closed", paneId)];
         return [changed("closed", paneId)];
       case "removed":
-        if (paneId) { known.delete(paneId); reported.delete(paneId); }
+        forget(paneId);
         return [changed("closed", paneId)];
       case "lost":
+        forget(paneId);
         // a kept terminal comes back in place (`restarted`); a lost holder is still told once for the PC
         return event.data?.["reason"] === HOLDER_LOST ? [changed("updated", paneId), { type: "holder_lost" }] : [changed("updated", paneId)];
       case "restarted":
+        // A kept terminal gets a new process under the same address. Its
+        // foreground, labels and raw status all come from the restart record.
+        forget(paneId);
+        if (event.data?.["address"] === paneId) remember(event.data);
         return [changed("updated", paneId)];
       case "labels": {
         const entry = paneId ? known.get(paneId) : undefined;
@@ -234,13 +245,9 @@ export function coreModel({ firstTurn, host, observeSeen, noteSession }: CoreMod
     }
   };
   const seed = (terminals: unknown): CoreChange[] => {
-    // what each terminal reported as the stream starts: a first event that drops a message or progress is a change
-    const here = (Array.isArray(terminals) ? terminals : []).filter((terminal) => !isRecord(terminal) || typeof terminal["address"] !== "string" || !onOtherMachine(terminal["address"]));
-    for (const terminal of here) {
-      if (!isRecord(terminal) || typeof terminal["address"] !== "string" || reported.has(terminal["address"])) continue;
-      reported.set(terminal["address"], shownFacts(shownReport(terminal["status"], terminal["records"], undefined).raw));
+    for (const record of Array.isArray(terminals) ? terminals : []) {
+      if (isRecord(record) && typeof record.address === "string" && !onOtherMachine(record.address)) remember(record);
     }
-    for (const record of here) remember(record);
     const waiting = early ?? [];
     early = null;
     return waiting.flatMap((next) => event(next));
