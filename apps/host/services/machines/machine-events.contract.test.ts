@@ -1,10 +1,11 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ServerMessage, STREAM_COOKIE_PREFIX } from "../../../../packages/protocol/protocol.ts";
 import { DEVICE_COOKIE } from "../access/auth.ts";
 import { createServer } from "../../index.ts";
+import * as herdr from "../../herdr/client.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
 import { withHeaders } from "../../platform/websocket.test-helpers.ts";
 import type { Machine, MachineEvent } from "../../../../packages/protocol/machines.ts";
@@ -253,6 +254,9 @@ it("tells a pairing to every machine-event socket but the asking browser's and o
   const guard = { "x-herdr-machine": "1", "content-type": "application/json" };
   const askingBrowser = `${STREAM_COOKIE_PREFIX}${"a".repeat(32)}=1`;
   const clients: Awaited<ReturnType<typeof connection>>[] = [];
+  const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
+    panes: [], agents: [], workspaces: [], tabs: [], layouts: [], version: "fixture", protocol: 22,
+  });
   try {
     const local = await connection(base, withHeaders({})); clients.push(local);
     const asking = await connection(base, withHeaders({ cookie: askingBrowser })); clients.push(asking);
@@ -273,7 +277,12 @@ it("tells a pairing to every machine-event socket but the asking browser's and o
     expect(pairings(asking.frames)).toEqual([]);
     if (lan.socket.readyState === WebSocket.OPEN) await lan.fence().catch(() => {});
     expect(pairings(lan.frames)).toEqual([]);
-  } finally { for (const client of clients) client.socket.close(); await server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
+  } finally {
+    snapshot.mockRestore();
+    for (const client of clients) client.socket.close();
+    await server.stop();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
 });
 
 it("tells each change of the browser panels, and once as it opens for what a reconnect missed, and nothing once it ends", () => {
