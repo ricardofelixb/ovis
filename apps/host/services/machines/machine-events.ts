@@ -1,5 +1,5 @@
 /** The authorized machine event document, shared by SSE and the terminal WebSocket. */
-import type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, PendingRedemptionsEvent, Machine, MachineEvent, RelayPairingsEvent, RemotePairingsEvent } from "../../../../packages/protocol/machines.ts";
+import type { DevicePairedEvent, DevicePairedSeenEvent, DeviceRemovedEvent, Machine, MachineEvent } from "../../../../packages/protocol/machines.ts";
 import type { AgentRowTokens } from "../../../../packages/protocol/pane-tokens.ts";
 import type { SharedPreferences } from "../../../../packages/protocol/preferences.ts";
 import type { SeenFinish } from "../../../../packages/protocol/seen.ts";
@@ -7,14 +7,6 @@ import type { OmarchyTheme } from "../../../../packages/protocol/omarchy-theme.t
 import type { hiddenEvents } from "../../fork/services/hidden-events.ts";
 import type { MachineManager } from "./machines.ts";
 import { decidedRowTokens, reportedTokenValues, snapshotWithoutHiddenTokens, withoutHiddenTokens } from "../../herdr-host/herdr-sidebar.ts";
-import { windowPcId } from "../../../../packages/protocol/machines.ts";
-
-/** Apply after access filtering: only a viewer who can see the open window tunnel sees it instead of the refusal. */
-export function shownPairings(machines: Machine[]): Machine[] {
-  if (!machines.some(pc => pc.pairing_refused)) return machines;
-  const opened = new Set(machines.filter(pc => pc.state === "connected").map(pc => pc.id));
-  return machines.filter(pc => !pc.pairing_refused || !pc.relay || !opened.has(windowPcId(pc.relay.server_id)));
-}
 
 export interface MachineEventDocument {
   manager: Pick<MachineManager, "subscribe" | "list">;
@@ -24,28 +16,17 @@ export interface MachineEventDocument {
   /** the browser panels this server keeps (apps/host/services/browser/browser-panels.ts): each change is told, never what changed */
   browserPanels?: { subscribe(listener: () => void): () => void } | undefined;
   /** Filtered for the authenticated device and browser at the transport's admission boundary. */
-  pairings?: { subscribe(listener: (event: DevicePairedEvent | DevicePairedSeenEvent | DeviceRemovedEvent | RelayPairingsEvent | RemotePairingsEvent | PendingRedemptionsEvent) => void): () => void } | undefined;
+  pairings?: { subscribe(listener: (event: DevicePairedEvent | DevicePairedSeenEvent | DeviceRemovedEvent) => void): () => void } | undefined;
   /** Bound to this browser's device address at admission, never another PC's theme. */
   omarchyTheme?: { get(): OmarchyTheme | null; subscribe(listener: (theme: OmarchyTheme | null) => void): () => void };
   /** Bound to this browser's device address at admission: POST /api/machines/open reaches only the windows on the device that asks. */
   open?: { subscribe(listener: (event: MachineEvent) => void): () => void };
   /** A page nobody sees takes only what an in-app alert reads (server/hidden-events.ts). */
   background?: ReturnType<typeof hiddenEvents>;
-  /**
-   * PCs this document never names: for anyone but the desktop app's own window, the account PCs that window opened
-   * (MachineManager.ownWindowDrives). Its rows and their messages are left out.
-   */
-  hidden?: (machineId: string) => boolean;
-}
-
-/** The desktop window's private PCs stay hidden across roster reads, SSE, and terminal subscriptions.
- * Recheck on every event. The window may open or close a tunnel after the subscription begins. */
-export function machineVisibility(manager: Pick<MachineManager, "ownWindowDrives">, windowCredential: boolean): Pick<MachineEventDocument, "hidden"> {
-  return windowCredential ? {} : { hidden: (id) => manager.ownWindowDrives(id) };
 }
 
 /** Initial documents and subsequent invalidations use exactly the same redaction on either transport. */
-export function subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, browserPanels, pairings, omarchyTheme, open, hidden, background }: MachineEventDocument, send: (event: MachineEvent) => void): () => void {
+export function subscribeMachineEvents({ manager, preferences, herdrSidebar, seen, browserPanels, pairings, omarchyTheme, open, background }: MachineEventDocument, send: (event: MachineEvent) => void): () => void {
   const stops: Array<() => void> = [];
   let active = true;
   let lastRoster: string | null = null;
@@ -64,8 +45,7 @@ export function subscribeMachineEvents({ manager, preferences, herdrSidebar, see
       toldSidebar = encoded;
       tell(event);
     };
-    const sendRoster = (all: Machine[], force = false) => {
-      const machines = shownPairings(hidden ? all.filter((machine) => !hidden(machine.id)) : all);
+    const sendRoster = (machines: Machine[], force = false) => {
       roster = machines;
       if (background && !background.sendsRoster(machines, force)) return;
       const shown = withoutHiddenTokens(rows, machines);
@@ -79,7 +59,6 @@ export function subscribeMachineEvents({ manager, preferences, herdrSidebar, see
     };
     stops.push(manager.subscribe((event) => {
       if (event.type === "machines") { sendRoster(event.machines); return; }
-      if ("machine_id" in event && hidden?.(event.machine_id)) return;
       if (background && !background.sendsMessage(event)) return;
       tell(event.type === "machine-message" && event.message.type === "snapshot"
         ? { ...event, message: { ...event.message, snapshot: snapshotWithoutHiddenTokens(rows, event.message.snapshot) } }
@@ -94,10 +73,8 @@ export function subscribeMachineEvents({ manager, preferences, herdrSidebar, see
     // the roster read again, not the one last sent: a PC's retry_in_ms is a time left as of the read
     if (herdrSidebar) stops.push(herdrSidebar.subscribe((next) => { rows = next; if (roster) sendRoster(manager.list(), true); else sendSidebar(reported); }));
     if (seen) {
-      // a PC hidden from this caller is told nothing of, its read receipts included
-      const shown = (finish: SeenFinish): boolean => !hidden?.(finish.pc);
-      tell({ type: "seen", finishes: seen.list().filter(shown) });
-      stops.push(seen.subscribe((finish) => { if (shown(finish)) tell({ type: "seen", finishes: [finish] }); }));
+      tell({ type: "seen", finishes: seen.list() });
+      stops.push(seen.subscribe((finish) => { tell({ type: "seen", finishes: [finish] }); }));
     }
     if (browserPanels) {
       stops.push(browserPanels.subscribe(() => tell({ type: "browser-panels" })));
@@ -110,7 +87,7 @@ export function subscribeMachineEvents({ manager, preferences, herdrSidebar, see
       sendTheme(omarchyTheme.get());
     }
     if (pairings) stops.push(pairings.subscribe(tell));
-    if (open) stops.push(open.subscribe((event) => { if (!("machine_id" in event && hidden?.(event.machine_id))) tell(event); }));
+    if (open) stops.push(open.subscribe(tell));
     return stop;
   } catch (error) { stop(); throw error; }
 }

@@ -1,10 +1,11 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ServerMessage, STREAM_COOKIE_PREFIX } from "../../../../packages/protocol/protocol.ts";
 import { DEVICE_COOKIE } from "../access/auth.ts";
 import { createServer } from "../../index.ts";
+import * as herdr from "../../herdr/client.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
 import { withHeaders } from "../../platform/websocket.test-helpers.ts";
 import type { Machine, MachineEvent } from "../../../../packages/protocol/machines.ts";
@@ -253,6 +254,9 @@ it("tells a pairing to every machine-event socket but the asking browser's and o
   const guard = { "x-herdr-machine": "1", "content-type": "application/json" };
   const askingBrowser = `${STREAM_COOKIE_PREFIX}${"a".repeat(32)}=1`;
   const clients: Awaited<ReturnType<typeof connection>>[] = [];
+  const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({
+    panes: [], agents: [], workspaces: [], tabs: [], layouts: [], version: "fixture", protocol: 22,
+  });
   try {
     const local = await connection(base, withHeaders({})); clients.push(local);
     const asking = await connection(base, withHeaders({ cookie: askingBrowser })); clients.push(asking);
@@ -273,44 +277,9 @@ it("tells a pairing to every machine-event socket but the asking browser's and o
     expect(pairings(asking.frames)).toEqual([]);
     if (lan.socket.readyState === WebSocket.OPEN) await lan.fence().catch(() => {});
     expect(pairings(lan.frames)).toEqual([]);
-  } finally { for (const client of clients) client.socket.close(); await server.stop(); rmSync(stateDir, { recursive: true, force: true }); }
-});
-
-it("tells relay pairings waiting for approval to a driving machine-event socket, as SSE does", async () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "ovis-machine-events-relay-pairings-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "test-token", tailscaleOwner: null });
-  const client = await connection(`http://127.0.0.1:${server.port}`);
-  const waiting = (count: number) => (frame: ServerMessage) => frame.type === "machine-event" && frame.event.type === "relay-pairings" && frame.event.pairings.length === count;
-  try {
-    client.socket.send(JSON.stringify({ type: "machine-events", enabled: true }));
-    await client.wait(waiting(0));
-    const asked = server.context.services.relay.approvals.ask("New phone", "123456", Date.now() + 90_000);
-    const shown = await client.wait(waiting(1));
-    expect(shown.type === "machine-event" && shown.event.type === "relay-pairings" && shown.event.pairings[0]?.digits).toBe("123456");
-    const frames = client.frames.length;
-    asked?.withdraw();
-    await client.wait((frame) => client.frames.indexOf(frame) >= frames && waiting(0)(frame));
   } finally {
-    client.socket.close();
-    await server.stop();
-    rmSync(stateDir, { recursive: true, force: true });
-  }
-});
-
-it("tells a watch device's machine-event socket that no relay pairing waits for it, so a window that lost drive drops its prompts", async () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "ovis-machine-events-relay-watch-"));
-  const server = createServer({ port: 0, hostname: "127.0.0.1", stateDir, token: "test-token", tailscaleOwner: null });
-  const devices = server.context.services.devices;
-  const paired = devices.pair(devices.startPairing().code, "Observer", "watch")!;
-  const asked = server.context.services.relay.approvals.ask("New phone", "123456", Date.now() + 90_000);
-  const client = await connection(`http://127.0.0.1:${server.port}`, withHeaders({ cookie: `${DEVICE_COOKIE}=${paired.token}` }));
-  try {
-    client.socket.send(JSON.stringify({ type: "machine-events", enabled: true }));
-    const told = await client.wait((frame) => frame.type === "machine-event" && frame.event.type === "relay-pairings");
-    expect(told.type === "machine-event" && told.event.type === "relay-pairings" && told.event.pairings).toEqual([]);
-  } finally {
-    asked?.withdraw();
-    client.socket.close();
+    snapshot.mockRestore();
+    for (const client of clients) client.socket.close();
     await server.stop();
     rmSync(stateDir, { recursive: true, force: true });
   }

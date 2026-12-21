@@ -1,6 +1,30 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `3fa0f64827d1602bb01c27c900cbe0871bced863`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `62e125c66bdfc43fe56c7acbbc0ac140cf076404`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 62e125c66
+
+| Conflict | Resolution |
+| --- | --- |
+| `.claude/skills/verify-status-collector/pins.json`, `apps/host/core/status-collector.ts`, `apps/host/herdr-host/collector.ts` | Regenerate the pins for upstream's session-scoped event collector. Keep the destination workspace on pane moves for fork notifications. |
+| `apps/host/account/account-dispatch.contract.test.ts`, `apps/host/account/one-press.contract.test.ts` | Use upstream's current admission and pairing cases. Keep the mocked local runtime for linked-phone health during an account service outage. |
+| `apps/host/agents/shell-agents.test.ts` | Keep upstream's scoped fixture cleanup and put the test PATH in the login profile so the system profile cannot replace it. |
+| `apps/host/core/status.ts`, `apps/host/index.ts` | Keep inbox, helper alerts, Pi voice, browser snapshot and fork service hooks in upstream's service wiring and lifetime cleanup. |
+| `apps/host/routes/machine-api.ts`, `apps/host/routes/machine-api.test.ts` | Keep device-scoped Open, read receipts, Omarchy themes and background throttling on upstream's roster and event stream. Retire the old host-stored pairing cases. |
+| `apps/host/routes/machine-routes.ts`, `apps/host/routes/request-admission.ts` | Keep fork machine event subscriptions and Pi voice admission on upstream's routing. Remove the private desktop tunnel admission path. |
+| `apps/host/routes/static.ts`, `apps/host/routes/static.test.ts` | Keep the same-tailnet HTTPS Screen frame allowance alongside upstream's CSP. |
+| `apps/host/services/machines/machine-events.ts`, `apps/host/services/machines/machine-routing.ts`, `apps/host/services/machines/machines.ts`, `packages/protocol/machines.ts` | Keep the device theme, read and Open feeds, hidden stream pacing, and hc twin detection with upstream's roster and pairing types. |
+| `apps/web/src/App.tsx`, `apps/web/src/AppHeader.tsx`, `apps/web/src/AppPaneSlots.tsx`, `apps/web/src/components/MachineSidebar.tsx` | Keep Places, Computer, the hidden-pane lens and phone workspace controls with upstream's layout, title bar and roster selectors. Do not bring back the removed rail or Pixel Office. |
+| `apps/web/src/components/AgentSidebar.tsx`, `apps/web/src/components/TabStrip.tsx` | Keep helper grouping, fold and voice indicators alongside upstream's row primitives and active tab selection. |
+| `apps/web/src/components/ChatMinimap.tsx`, `apps/web/src/components/ChatTurn.tsx`, `apps/web/src/components/ChatView.tsx`, `apps/web/src/components/ChatWork.tsx`, `apps/web/src/components/Markdown.tsx` | Use upstream's preview, command and progress folds, recap and markdown frames. Keep fork word animation, edit diffs and chat anchoring. |
+| `apps/web/src/components/Composer.tsx`, `apps/web/src/lib/compose.test.ts`, `apps/web/src/components/PaneTerminal.tsx` | Keep fork keyboard and composer options, background task details, and terminal read and drag hooks with upstream's CJK and terminal updates. |
+| `apps/web/src/lib/rosterStore.ts`, `apps/web/src/lib/useMachineRoster.ts` | Keep the isolated hidden-pane selection and full alert roster while using upstream's scoped subscriptions and client-direct roster. |
+| `apps/web/src/lib/settings-model.ts`, `apps/web/src/lib/settings.ts`, `apps/web/src/lib/settings.test.ts` | Keep fork setting keys and tests alongside upstream's fold option and narrower settings reads. |
+| `apps/web/src/lib/workspaceOrder.state.property.test.ts` | Accept the deletion of redundant ordering coverage in `c8fd3ea61`. The fork change was whitespace only. |
+| `packages/hc/core-model.ts` | Keep the fork hidden and background terminal projection while incorporating upstream's session status changes. |
+| `bun.lock` | Regenerate from upstream's lock with Bun 1.5.0 and the fork's dependencies. |
+
+`55903451c` now has the browser connect directly to paired PCs, replacing the host-stored relay and private desktop tunnel paths, their filters and old pairing cases. Upstream's migration route remains. `e85a58d88` supplies the shared chat preview and panel styling in place of the old per-component styling. The separate fork settings and device feeds remain. `9ccf5a44d` moves the shared remember helper used by the fork conversation delta.
 
 ## Upstream sync to 3fa0f6482
 

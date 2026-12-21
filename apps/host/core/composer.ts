@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { agentSessionKey, OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, sessionBinding } from "../../../packages/protocol/live-session.ts";
 import { agySelection } from "../panes/agy-selection.ts";
 import { withoutTrailingBreaks } from "../../../packages/protocol/launch-rules.ts";
@@ -25,8 +26,11 @@ import type { CommandSend } from "../panes/outcome.ts";
 import { commandDataRoute, sendCommandAsData } from "../panes/command-data-send.ts";
 import { processStartedAt } from "../platform/process-start.ts";
 import { isOmpProcess, ompLoadsIntegration } from "../agents/omp/omp.ts";
+import { omoHoldsNow } from "../agents/omo/omo.ts";
+import { isPiProcess } from "../agents/pi/pi.ts";
+import { processAgent } from "../../../packages/hc/agent-identity.ts";
 import { processEnviron } from "../platform/process-env.ts";
-import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeWrappedPasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
 import { bindCommandProcess, heldCandidate, lastChatSubmitted, noteCommandEvidence, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt } from "../panes/prompt-read.ts";
@@ -42,6 +46,7 @@ import { claudeForegroundWaiting } from "../agents/claude/claude-store.ts";
 import { type GrokBeforeSend, grokEcho, grokQueue, sendGrokQueuedNow } from "./grok-queue.ts";
 import { withFinalConfirm } from "./target-guard.ts";
 import { drawsColour, inputRowState, POWERLINE_WORKING_RULE, readsTypedDraft, screenFromAnsi, typedDraft } from "../../../packages/protocol/input-row.ts";
+import { openCodeEditor } from "../../../packages/protocol/opencode-input.ts";
 
 const CLAUDE_INPUT_DRAFT_MESSAGE = "Claude Code's input box is not empty (a draft, bash mode, or a box that could not be read); send or clear it in the terminal, then send this message";
 
@@ -114,6 +119,15 @@ export const closeBackslash = (agent: string | null, text: string): string =>
 export const OMP_STARTUP_MS = 30_000;
 
 export const OMP_REPORT_POLL_MS = 250;
+
+/**
+ * The longest the Pi guard waits for its fresh look at an OmO (omoHoldsNow) before it refuses as for a Pi. Windows' process
+ * table takes milliseconds natively and about 1.3 s through PowerShell (#5555); a host slower than this gets no paste.
+ */
+export const OMO_EVIDENCE_MS = 3_000;
+
+/** A Windows process that runs an agent's program, by the catalog's names (processAgent) and Pi's npm entry, which they miss. */
+const otherAgentProgram = (argv: readonly string[]): boolean => isPiProcess(argv) || processAgent(argv, "windows") !== null;
 
 /**
  * omp (18.12.3) draws its input box before it takes an Enter: it connects its submit handler only once
@@ -248,18 +262,25 @@ export const pendingFault = (error: unknown, view: HerdrFailureView | undefined)
 };
 
 export async function freeHermesInput(paneId: string, identity?: PendingIdentity): Promise<string> {
-  const before = (await paneRead({ paneId, source: "detection", format: "text" })).text;
+  // Match the ANSI viewport: herdr's detection view may include older scrollback.
+  const before = (await paneRead({ paneId, source: "visible", format: "text" })).text;
   const scrollBefore = await paneScrollInfo(paneId);
   const colors = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
   const confirmed = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
   const scrollAfter = await paneScrollInfo(paneId);
-  const live = (await paneRead({ paneId, source: "detection", format: "text" })).text;
+  const live = (await paneRead({ paneId, source: "visible", format: "text" })).text;
   const atBottom = scrollBefore === null && scrollAfter === null
     || scrollBefore?.offset_from_bottom === 0 && scrollAfter?.offset_from_bottom === 0;
   if (!atBottom || hermesInputDraft(before, colors, confirmed, live)) {
     throw new InputDraftError(null, identity, null, HERMES_INPUT_DRAFT_MESSAGE);
   }
   return live;
+}
+
+function checkOpenCodeDraft(live: string, identity?: PendingIdentity): void {
+  if (openCodeEditor(screenText(live).split("\n"))?.state === "draft") {
+    throw new InputDraftError(null, identity, null, AGENT_INPUT_DRAFT_MESSAGE);
+  }
 }
 
 /**
@@ -270,7 +291,8 @@ export async function freeHermesInput(paneId: string, identity?: PendingIdentity
  *
  * herdr gives colours for the viewport alone, which any client may have scrolled into the history, so the
  * viewport is read first and the live screen last: the colours count only when their text is the live
- * screen's, and a read without any colour (NO_COLOR, a plain herdr-core read) proves nothing either.
+ * screen's. OpenCode's framed editor also identifies text on the live screen
+ * without colour, even during a repaint or when the viewport is scrolled up.
  * A native Codex queue shortcut needs a confirmed empty editor. A dim placeholder and the shortcuts
  * footer can be read together only on a viewport that matches the live screen.
  * Text typed after the live read joins the message. herdr cannot compare and write in one step.
@@ -281,6 +303,7 @@ export async function freeAgentInput(paneId: string, agent: string | null, ident
     const colors = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
     const live = (await paneRead({ paneId, source: "detection", format: "text" })).text;
     if (codexScreens && codexOwnScreenOpen(live)) throw new HerdrError("agent_blocked", CODEX_OWN_SCREEN_MESSAGE);
+    if (agent === "opencode") checkOpenCodeDraft(live, identity);
     if (codexScreens !== "queue" && !drawsColour(colors)) return;
     if (!showsLive(colors, live)) continue;
     const screen = screenFromAnsi(colors);
@@ -475,7 +498,7 @@ async function visibleClaudePrompt(paneId: string, screen: string): Promise<bool
 
 async function claudeInputFault(pane: HerdrPane): Promise<HerdrError | undefined> {
   if (pane.agent_status === "blocked") return new HerdrError("agent_blocked", "Claude is waiting for an answer in the terminal.");
-  if (["idle", "working", "done"].includes(pane.agent_status)) return undefined;
+  if (pane.agent_status === "working" || isAgentAtRest(pane.agent_status)) return undefined;
   // Claude 2.1.284 and 2.1.286 can leave hc at unknown even after drawing their input box.
   if (pane.agent_status === "unknown" && capabilities().agents === "reported") {
     const screen = (await paneRead({ paneId: pane.pane_id, source: "detection", format: "text" })).text;
@@ -516,9 +539,12 @@ export async function claudeInputReady(paneId: string, cols: number | undefined,
   }
   if (!draft) return !expected || (!("withheld" in expected && expected.withheld) && (claudeInputBoxContent(screen) ?? "❯") === "❯");
   if (!expected) return false;
-  return claudeRestoredDraft(screen, colors, expected.pasted, true) !== null
-    // A later paste can have the same line count. Only the initial Enter may use the folded placeholder.
-    || (!expected.withheld && claudeFoldedPasteMatches(screen, expected.pasted));
+  if (claudeRestoredDraft(screen, colors, expected.pasted, true) !== null) return true;
+  // A later draft can have the same visible wrap or folded placeholder.
+  // Never use those as evidence to clear it or accept a withheld Enter.
+  if (expected.withheld) return false;
+  return claudeFoldedPasteMatches(screen, expected.pasted)
+    || (colors !== null && claudeWrappedPasteMatches(screen, expected.pasted));
 }
 
 /** The chat's own last message, which Claude put back folded into one paste placeholder, by Claude's own records (#3563). */
@@ -547,6 +573,12 @@ export function maskedPrompt(screen: string, cols: number | undefined): boolean 
 interface Submission {
   /** The pending router sends Pi through the branch-bound writer. It cannot use this generic fallback. */
   nonPiOnly?: boolean;
+  /**
+   * What the pending router verified this send for. herdr labels an idle OmO `pi`, and on Windows no held OmO process is
+   * found in front to say otherwise (#7039): the same terminal as an OmO is that OmO, not a Pi, while a fresh look at the
+   * pane's processes finds an omo there holding the session the send was verified for (omoHoldsNow).
+   */
+  verified?: Pick<PendingIdentity, "agent" | "terminalId" | "omoSession"> | undefined;
   clearDraft?: string | undefined;
   confirmation?: { draft: string | null; identity: PendingIdentity; box?: string | null } | undefined;
   sendAnyway?: boolean;
@@ -564,7 +596,7 @@ interface Submission {
 
 export function createSubmitText({ currentLifetime, options, lastTyped, attachments, terminalAttach, SUBMIT_DEADLINE_MS, TYPED_SETTLE_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS, SUBMIT_DELAY_MS }: {
   currentLifetime?: () => string | undefined;
-  options: { submitDeadlineMs?: number; submitDelayMs?: number; submitWait?: ((ms: number) => Promise<void>) | undefined; ompReportPollMs?: number; ompStartupMs?: number; openCodeStateDir?: string };
+  options: { submitDeadlineMs?: number; submitDelayMs?: number; submitWait?: ((ms: number) => Promise<void>) | undefined; ompReportPollMs?: number; ompStartupMs?: number; omoEvidenceMs?: number; openCodeStateDir?: string };
   lastTyped: Map<string, number>;
   attachments: ReadonlyMap<string, { cols: number }>;
   terminalAttach: () => Promise<boolean>;
@@ -624,6 +656,20 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "expected-target-mismatch");
       }
     };
+    const verified = submission.verified;
+    // the fresh look ends by OMO_EVIDENCE_MS and the send's own deadline, whichever is first; one that does not is no proof
+    const omoNow = async (pane: HerdrPane, session: string): Promise<boolean> => {
+      const bound = Math.max(0, Math.min(options.omoEvidenceMs ?? OMO_EVIDENCE_MS, arrivedAt + (options.submitDeadlineMs ?? SUBMIT_DEADLINE_MS) - Date.now()));
+      const cutoff = Date.now() + bound;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<false>((done) => { timer = setTimeout(done, bound, false); });
+      // the look's own synchronous work (the native table read, holder files) holds the timer back: a late answer is none
+      try { return await Promise.race([omoHoldsNow(pane, session, otherAgentProgram).catch(() => false), late]) && Date.now() <= cutoff; }
+      finally { clearTimeout(timer); }
+    };
+    const nowPi = async (pane: HerdrPane | undefined): Promise<boolean> => await paneIs(pane, "pi")
+      && !(verified?.agent === "omo" && verified.omoSession != null && pane?.terminal_id === verified.terminalId
+        && await omoNow(pane, verified.omoSession));
     const unsupported = () => new HerdrError("session_target_unsupported", "This operation cannot address the selected conversation. Nothing was sent.");
     if (expectedTarget !== undefined && (!agentOnly || fromTerminal || sendAnyway || clearDraft !== undefined)) throw unsupported();
     let clearedDraft = false;
@@ -733,7 +779,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         if (agyTarget === null || (agyTarget !== undefined && identity?.agent !== "agy")) {
           throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "agy-selection-changed");
         }
-        if (submission.nonPiOnly && await paneIs(pane, "pi")) {
+        if (submission.nonPiOnly && await nowPi(pane)) {
           throw withCheck(new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending."), "pane-now-pi");
         }
         const sameClaude = (current: PendingIdentity | null): boolean => current?.agent === "claude"
@@ -822,7 +868,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
               || registry.waits("claude", reads[0]) || current.agent_status === "blocked") {
               throw new HerdrError("agent_blocked", "The terminal is waiting for an answer; its draft was not cleared");
             }
-            if (!["working", "idle", "done"].includes(current.agent_status)) {
+            if (current.agent_status !== "working" && !isAgentAtRest(current.agent_status)) {
               throw new HerdrError("agent_not_ready", "The agent's current input state is not known");
             }
           };
@@ -978,12 +1024,16 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         if (pane && command && skills.length > 0 && !agentOnly) {
           const expected = pendingIdentity(pane);
           let current = pane;
+          let typed = false;
           // as the queued path does (pending.ts): no key goes into a masked prompt that came up on the live screen
           const noMaskedPrompt = async (screen?: string): Promise<void> => {
-            if ((screen !== undefined && maskedPromptAtAnyWidth(Bun.stripANSI(screen)))
-              || maskedPromptAtAnyWidth((await paneRead({ paneId, source: "detection", format: "text" })).text)) {
+            const live = screen !== undefined && maskedPromptAtAnyWidth(Bun.stripANSI(screen)) ? null
+              : (await paneRead({ paneId, source: "detection", format: "text" })).text;
+            if (live === null || maskedPromptAtAnyWidth(live)) {
               throw new HerdrError("agent_blocked", "The terminal is waiting for masked input; answer it with the secret-input form first");
             }
+            // Once this send has begun, its own text belongs in the editor.
+            if (!typed) checkOpenCodeDraft(live, expected);
             inTime();
           };
           const revalidate = async (): Promise<void> => {
@@ -998,7 +1048,6 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           };
           const watch = startOpenCodeWatch(pane, command, options.openCodeStateDir);
           await revalidate().catch((error: unknown) => { watch?.cancel(); throw error; });
-          let typed = false;
           const allowed = (): boolean => {
             try { inTime(); return true; } catch (error) { refused = error; return false; }
           };
@@ -1165,7 +1214,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         }
       }
       inTime();
-      if (!fromTerminal && submission.nonPiOnly && await paneIs(await paneGet(paneId), "pi")) {
+      if (!fromTerminal && submission.nonPiOnly && await nowPi(await paneGet(paneId))) {
         throw withCheck(new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending."), "pane-now-pi");
       }
       const shaped = await mirrorInput(closeMention(payload), async () => await terminalAttach() ? null : await paneAgentOf(paneId));

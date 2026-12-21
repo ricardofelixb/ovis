@@ -14,8 +14,8 @@ import { TELEMETRY_SETTINGS_KEYS, TELEMETRY_THEME_SIDE_KEYS, telemetrySettings }
 import { NOTICE_VERSION } from "../../../../packages/protocol/telemetry-notice.ts";
 import { SETTING_SCOPE, telemetrySettingsSnapshot, alertPrefs, CHAT_LANE_MAX_REM, CHAT_LANE_MIN, chatFontSize, chatLaneLength, quickReplyButtons, terminalScrollbackBytes, terminalTheme, forgetPaneViews, wantsVoiceInput } from "./settings.ts";
 import { CHAT_WIDTHS, DEFAULT_SETTINGS, DICTATION_LANGUAGES, VOICE_BUTTONS, VOICE_ENGINES, WORKING_STYLES, type Settings } from "./settings-model.ts";
-import { CHAT_FONT_MAX, CHAT_FONT_MIN, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, sanitizeSettings } from "./settings-sanitize.ts";
-import { applyToDocument, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_DISPLAY_MODE_STORAGE_KEY, TERMINAL_SECRET_FIELD_STORAGE_KEY, terminalKeepsWidth, terminalWrapsWide, WORKING_STYLE_STORAGE_KEY } from "./settings.ts";
+import { CHAT_FONT_MAX, CHAT_FONT_MIN, clampTerminalLineHeight, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS, sanitizeSettings, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_STEP } from "./settings-sanitize.ts";
+import { applyToDocument, ENTER_SENDS_STORAGE_KEY, enterSendsOn, KEY_BAR_REVISION_STORAGE_KEY, KEY_BAR_STORAGE_KEY, loadSettings, MOBILE_TERMINAL_QUERY, pcLoadOn, saveBootRows, saveSettings, secretFieldOn, TERMINAL_DISPLAY_MODE_STORAGE_KEY, TERMINAL_FONT_SIZE_STORAGE_KEY, TERMINAL_LINE_HEIGHT_STORAGE_KEY, TERMINAL_SECRET_FIELD_STORAGE_KEY, terminalFontSize, terminalKeepsWidth, terminalLineHeightSetting, terminalWrapsWide, WORKING_STYLE_STORAGE_KEY } from "./settings.ts";
 import { customRow, NO_CUSTOM_THEMES, readThemeFile, withTheme } from "./customThemes.ts";
 import { CUSTOM_ROWS_STORAGE_KEY, CUSTOM_THEMES_STORAGE_KEY } from "./themeBoot.ts";
 import { sanitizeSettings as oldSanitizeSettings, saveSettings as oldSaveSettings } from "./settings.legacy-fixture.ts";
@@ -374,6 +374,7 @@ describe("settings saved across app versions", () => {
     ["composerAttachLongPaste", "ovis:composer-attach-long-paste", true, false],
     ["expandThinking", "ovis:expand-thinking", false, true],
     ["foldWork", "ovis:fold-work", true, false],
+    ["foldUpdates", "ovis:fold-updates", false, true],
     ["filesPanel", "ovis:files-panel", false, true],
     ["reuseExternalLinkTab", "ovis:reuse-external-link-tab", false, true],
   ] satisfies SeparateSetting[];
@@ -534,10 +535,10 @@ describe("settings saved across app versions", () => {
     putOld({ theme: "dark", palette: "charcoal" });
     const stale = readOld();
     saveSettings(sanitizeSettings({ darkTheme: "tokyo-night" }));
-    for (const terminalFontSize of [14, 15, 16]) {
-      oldSaveSettings({ ...stale, terminalFontSize });
+    for (const size of [14, 15, 16]) {
+      oldSaveSettings({ ...stale, terminalFontSize: size });
       expect(loadSettings().darkTheme).toBe("tokyo-night");
-      expect(loadSettings().terminalFontSize).toBe(terminalFontSize);
+      expect(terminalFontSize(loadSettings(), false)).toBe(size);
     }
   });
 
@@ -621,19 +622,21 @@ describe("settings saved across app versions", () => {
     apply({ chatFontSize: 11, fileFontSize: 12 });
     expect(Number(props.get("--file-source-scale"))).toBeGreaterThan(1);
     const base = { size: 24, chat: 21, ui: 14 };
-    apply({ chatFontSize: 21, fileFontSize: 24, fileFontBase: base });
-    const chosen = props.get("--file-source-scale");
-    apply({ chatFontSize: 11, fileFontSize: 24, fileFontBase: base });
-    expect(props.get("--file-source-scale")).toBe(chosen);
-    apply({ chatFontSize: 24, fileFontSize: 24, fileFontBase: base });
-    expect(props.get("--file-source-scale")).toBe(chosen);
-    const source = (): number => Number(props.get("--ui-scale")) * Number(props.get("--file-source-scale"));
-    apply({ uiFontSize: 14, chatFontSize: 21, fileFontSize: 24, fileFontBase: base });
-    const kept = source();
-    apply({ uiFontSize: 21, chatFontSize: 21, fileFontSize: 24, fileFontBase: base });
-    expect(source()).toBeCloseTo(kept, 12);
-    apply({ uiFontSize: 11, fileFontSize: 24, fileFontBase: base });
-    expect(source()).toBeCloseTo(kept, 12);
+    const source = () => Number(props.get("--ui-scale")) * Number(props.get("--file-source-scale"));
+    for (const anchor of [base, { size: 12, chat: 16, ui: 20 }]) {
+      const choice = { fileFontSize: anchor.size, fileFontBase: anchor, chatFontSize: anchor.chat, uiFontSize: anchor.ui };
+      apply(choice);
+      const chosen = props.get("--file-source-scale");
+      const kept = source();
+      for (const chatFontSize of [11, 24]) {
+        apply({ ...choice, chatFontSize });
+        expect(props.get("--file-source-scale")).toBe(chosen);
+      }
+      for (const uiFontSize of [11, 21]) {
+        apply({ ...choice, uiFontSize });
+        expect(source()).toBeCloseTo(kept, 12);
+      }
+    }
     apply({ chatFontSize: 21, fileFontSize: 20, fileFontBase: base });
     expect(props.get("--file-source-scale")).toBe(String(20 / 21));
     apply({ chatFontSize: 21 });
@@ -670,29 +673,76 @@ describe("settings saved across app versions", () => {
 
 it("accepts only booleans for switches and keeps device choices local", () => {
   const fresh = sanitizeSettings({});
-  for (const key of [
-    "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
-    "composerArtifacts", "composerPasteSend", "composerAttachLongPaste", "expandThinking", "foldWork", "keepScreenOn", "terminalKeyboardOnRequest",
-    "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton", "showPullRequests",
-  ] as const) {
-    const initial = key === "foldWork" || key === "composerAttachLongPaste" || key === "showPullRequests";
-    expect(DEFAULT_SETTINGS[key], key).toBe(initial);
-    expect(fresh[key], key).toBe(initial);
-    expect(sanitizeSettings({ [key]: !initial })[key], key).toBe(!initial);
-    expect(sanitizeSettings({ [key]: String(!initial) })[key], key).toBe(initial);
-    expect(SETTING_SCOPE[key], key).toBe(key === "showPullRequests" ? "shared" : "device");
+  const switches = [
+    ["device", false, [
+      "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
+      "composerArtifacts", "composerPasteSend", "expandThinking", "foldUpdates", "keepScreenOn", "terminalKeyboardOnRequest",
+      "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton",
+      "suggestionChip", "alertSound", "wrapCode", "filesPanel", "reuseExternalLinkTab",
+    ]],
+    ["device", true, ["foldWork", "composerAttachLongPaste", "predictiveEchoUnderline", "paneClipboard", "alertsOn"]],
+    ["shared", false, ["showQuickReplies", "showUsage"]],
+    ["shared", true, ["autoSendQueued", "showPullRequests", "piApprovals"]],
+  ] as const;
+  for (const [scope, initial, keys] of switches) {
+    for (const key of keys) {
+      expect(SETTING_SCOPE[key], key).toBe(scope);
+      expect(DEFAULT_SETTINGS[key], key).toBe(initial);
+      expect(fresh[key], key).toBe(initial);
+      // Flip just this switch to catch accidental reads from a neighboring key.
+      expect(sanitizeSettings({ [key]: !initial })[key], key).toBe(!initial);
+    }
   }
+  for (const value of ["true", "false", "yes", "no", "off", 0, 1, null]) {
+    const invalid = sanitizeSettings(Object.fromEntries(switches.flatMap(([, , keys]) => keys.map(key => [key, value]))));
+    for (const [, initial, keys] of switches) for (const key of keys) expect(invalid[key], key).toBe(initial);
+  }
+});
+
+it("keeps only supported choices and falls back to each setting's default", () => {
+  const choices = [
+    ["terminalRenderer", "auto", ["webgl2", "dom"], ["canvas"]],
+    ["predictiveEcho", "off", ["auto", "always"], ["on", 0]],
+    ["sidebarRows", "one", ["two"], ["three", 2]],
+    ["agentMarks", "color", ["mono"], ["Mono", "off"]],
+    ["phoneTabs", "row", ["header"], ["sheet"]],
+    ["keyBarCustomStyle", "full", ["lean"], ["custom"]],
+    ["voiceEngine", "auto", VOICE_ENGINES, ["openai", "Browser"]],
+    ["voiceLanguage", "auto", DICTATION_LANGUAGES, ["hu", "hu-hu", "xx-XX", "auto "]],
+    ["language", "system", ["ko", "ja", "zh", "en"], ["tr"]],
+    ["usageCount", "left", ["used"], ["half"]],
+    ["usageGlance", "session", ["week"], ["nearest"]],
+    ["usageSort", "manual", ["remaining", "used"], ["alphabetical"]],
+    ["defaultView", "auto", ["chat", "terminal"], ["split"]],
+    ["fileOpen", "popup", ["panel"], ["tab"]],
+    ["webLinks", "tab", ["panel"], ["popup"]],
+    ["markdownStyle", "editorial", ["tinted", "colorful", "plain"], ["Editorial", "classic"]],
+    ["workingStyle", "wool", WORKING_STYLES, ["Wool", "pulse"]],
+  ] as const;
+  const fresh = sanitizeSettings({});
+  for (const [key, fallback, valid, invalid] of choices) {
+    expect(DEFAULT_SETTINGS[key], key).toBe(fallback);
+    expect(fresh[key], key).toBe(fallback);
+    for (const value of new Set([fallback, ...valid])) expect(sanitizeSettings({ [key]: value })[key], key).toBe(value);
+    for (const value of [null, true, 1, "", ...invalid]) expect(sanitizeSettings({ [key]: value })[key], key).toBe(fallback);
+  }
+  expect(SETTING_SCOPE).toMatchObject({
+    terminalRenderer: "device", predictiveEcho: "device", keyBarCustomStyle: "device", voiceEngine: "device",
+    workingStyle: "device", markdownStyle: "shared", usageSort: "shared",
+  });
+  expect(sanitizeSettings({ voiceLanguage: "es-419" }).voiceLanguage).toBe("es-419");
 });
 
 it("ignores retired settings and reports their fixed values", () => {
   const retired = {
     historyPrompts: 50, composerNewTabButton: true, markdownWidth: "full", alertInApp: false, splitGrid: false,
     chatRequestDetails: false, markdownOutline: false, filesDocuments: false, sidebarGrouping: "directory",
+    claudeMark: "mascot", codexMark: "app", showSuggestionChip: true,
   };
   const settings = sanitizeSettings(retired);
   for (const key of Object.keys(retired)) expect(settings).not.toHaveProperty(key);
-  expect(telemetrySettingsSnapshot(settings).markdownWidth).toBe("readable");
-  expect(telemetrySettingsSnapshot(settings).alertInApp).toBe(true);
+  expect(settings.suggestionChip).toBe(false);
+  expect(telemetrySettingsSnapshot(settings)).toMatchObject({ markdownWidth: "readable", alertInApp: true });
 });
 
 it("shows the selected PC's load until this device turns it off, however many PCs are connected", () => {
@@ -722,44 +772,6 @@ it("keeps a terminal's scrollback at one of the offered sizes, and gives a new t
   expect([null, 2, 20].map((terminalScrollbackMb) => terminalScrollbackBytes({ terminalScrollbackMb }))).toEqual([10_000_000, 2_000_000, 20_000_000]);
 });
 
-it("keeps the terminal renderer on Auto unless WebGL2 or DOM was chosen, for this device", () => {
-  const kept = (value: unknown) => sanitizeSettings({ terminalRenderer: value }).terminalRenderer;
-  expect([kept(undefined), kept("webgl2"), kept("dom"), kept("auto"), kept("canvas"), kept(true)]).toEqual(["auto", "webgl2", "dom", "auto", "auto", "auto"]);
-  expect(SETTING_SCOPE.terminalRenderer).toBe("device");
-});
-
-it("keeps predictive echo Off, an experiment nobody gets unless they turn it on, with its underline on unless turned off", () => {
-  const kept = (value: unknown) => sanitizeSettings({ predictiveEcho: value }).predictiveEcho;
-  expect([kept(undefined), kept("auto"), kept("always"), kept("off"), kept("on"), kept(true), kept(0)]).toEqual(["off", "auto", "always", "off", "off", "off", "off"]);
-  const underline = (value: unknown) => sanitizeSettings({ predictiveEchoUnderline: value }).predictiveEchoUnderline;
-  expect([underline(undefined), underline(true), underline(false), underline("false")]).toEqual([true, true, false, true]);
-  expect([SETTING_SCOPE.predictiveEcho, SETTING_SCOPE.predictiveEchoUnderline]).toEqual(["device", "device"]);
-});
-
-it("keeps the suggestion chip off until this device turns it on, whatever an older version stored", () => {
-  expect(sanitizeSettings({}).suggestionChip).toBe(false);
-  expect(sanitizeSettings({ showSuggestionChip: true }).suggestionChip).toBe(false);
-  expect(sanitizeSettings({ suggestionChip: true }).suggestionChip).toBe(true);
-  expect(sanitizeSettings({ suggestionChip: "true" }).suggestionChip).toBe(false);
-});
-
-it("keeps sidebar rows on one line unless two lines were chosen", () => {
-  expect(sanitizeSettings({}).sidebarRows).toBe("one");
-  expect(sanitizeSettings({ sidebarRows: "two" }).sidebarRows).toBe("two");
-  for (const sidebarRows of [null, true, "three", 2]) {
-    expect(sanitizeSettings({ sidebarRows }).sidebarRows).toBe("one");
-  }
-});
-
-it("draws agent logos in their brand colors unless Mono was chosen", () => {
-  expect(DEFAULT_SETTINGS.agentMarks).toBe("color");
-  expect(sanitizeSettings({}).agentMarks).toBe("color");
-  expect(sanitizeSettings({ agentMarks: "mono" }).agentMarks).toBe("mono");
-  for (const agentMarks of [null, "Mono", "off", 1]) {
-    expect(sanitizeSettings({ agentMarks }).agentMarks).toBe("color");
-  }
-});
-
 describe("telemetry settings snapshot", () => {
   it("does not send the new dictation locale to older PCs and collectors", () => {
     const snapshot = telemetrySettingsSnapshot(sanitizeSettings({ voiceLanguage: "es-419" }));
@@ -767,7 +779,7 @@ describe("telemetry settings snapshot", () => {
   });
 
   it("reports current enum, boolean and bounded scalar values", () => {
-    const settings = sanitizeSettings({
+    const choices = {
       terminalInputMode: "direct",
       theme: "light",
       density: "compact",
@@ -795,40 +807,10 @@ describe("telemetry settings snapshot", () => {
       lightTheme: "catppuccin",
       uiFontSize: 18,
       diffStyle: "split",
-    });
-    const snapshot = telemetrySettingsSnapshot(settings);
-
+    } as const;
+    const snapshot = telemetrySettingsSnapshot(sanitizeSettings({ ...choices }));
     expect(NOTICE_VERSION).toBe(6);
-    expect(snapshot).toMatchObject({
-      terminalInputMode: "direct",
-      theme: "light",
-      density: "compact",
-      sidebarRows: "one",
-      agentOrder: "activity",
-      agentMarks: "mono",
-      statusIndicators: "symbols",
-      palette: "catppuccin",
-      terminalFontSize: 22,
-      terminalWheelSpeed: 10,
-      chatFontSize: 11,
-      chatWidth: "wide",
-      autoSendQueued: false,
-      language: "ko",
-      alertDone: "always",
-      usageCount: "left",
-      usageGlance: "session",
-      defaultView: "chat",
-      voiceInput: "on",
-      voiceLanguage: "ko-KR",
-      wrapCode: true,
-      markdownWidth: "readable",
-      paletteLight: "catppuccin",
-      paletteDark: "amber",
-      darkTheme: "amber",
-      lightTheme: "catppuccin",
-      uiFontSize: 18,
-      diffStyle: "split",
-    });
+    expect(snapshot).toMatchObject({ ...choices, markdownWidth: "readable" });
     expect(telemetrySettings(snapshot)).toEqual(snapshot);
     expect(telemetrySettingsSnapshot(DEFAULT_SETTINGS)).toMatchObject({
       statusIndicators: "classic",
@@ -874,12 +856,6 @@ describe("telemetry settings snapshot", () => {
     for (const raw of ["private-terminal-font", "private-chat-font", "private-ui-font", "private quick reply", "private-order-account-id", "private-hidden-account-id"]) {
       expect(serialized).not.toContain(raw);
     }
-  });
-
-  it("keeps a phone's tabs under the header unless In the header was chosen", () => {
-    expect(sanitizeSettings({}).phoneTabs).toBe("row");
-    expect(sanitizeSettings({ phoneTabs: "header" }).phoneTabs).toBe("header");
-    expect(sanitizeSettings({ phoneTabs: "sheet" }).phoneTabs).toBe("row");
   });
 
   it("reports every status indicator choice in a valid snapshot", () => {
@@ -945,11 +921,6 @@ describe("telemetry settings snapshot", () => {
 });
 
 describe("clipboard from a pane", () => {
-  it("is on in a fresh install", () => {
-    expect(DEFAULT_SETTINGS.paneClipboard).toBe(true);
-    expect(sanitizeSettings({}).paneClipboard).toBe(true);
-  });
-
   it("turns on for a 0.4.1 record, whose false was saved with any other change", () => {
     const loaded = sanitizeSettings(JSON.parse(JSON.stringify({ theme: "light", terminalOsc52: false })));
     expect(loaded.paneClipboard).toBe(true);
@@ -980,13 +951,6 @@ it("keeps a set-aside custom key bar on this device only, sanitized like the bar
   expect(SETTING_SCOPE.keyBarCustomItems).toBe("device");
 });
 
-it("draws a Custom key bar as Basic's bar until this device chooses Lean's rounded row for it", () => {
-  expect(sanitizeSettings({}).keyBarCustomStyle).toBe("full");
-  expect(sanitizeSettings({ keyBarCustomStyle: "lean" }).keyBarCustomStyle).toBe("lean");
-  expect(sanitizeSettings({ keyBarCustomStyle: "custom" }).keyBarCustomStyle).toBe("full");
-  expect(SETTING_SCOPE.keyBarCustomStyle).toBe("device");
-});
-
 it("keeps the person's own key bar keys on this device only, sanitized like the bar itself", () => {
   expect(sanitizeSettings({}).keyBarOwnKeys).toEqual([]);
   expect(sanitizeSettings({ keyBarOwnKeys: "x" }).keyBarOwnKeys).toEqual([]);
@@ -998,8 +962,10 @@ it("keeps the person's own key bar keys on this device only, sanitized like the 
 describe("interface and terminal font minimums", () => {
   it("accepts 9 and 10 without changing defaults or ceilings", () => {
     expect(DEFAULT_SETTINGS.uiFontSize).toBeNull();
-    expect(DEFAULT_SETTINGS.terminalFontSize).toBe(13);
-    for (const size of [9, 10, 13, 22]) expect(sanitizeSettings({ terminalFontSize: size }).terminalFontSize).toBe(size);
+    expect(DEFAULT_SETTINGS.terminalFontSize).toBeNull();
+    expect(terminalFontSize(DEFAULT_SETTINGS, false)).toBe(14);
+    expect(terminalFontSize(DEFAULT_SETTINGS, true)).toBe(11);
+    for (const size of [9, 10, 13, 14, 22]) expect(sanitizeSettings({ terminalFontSize: size }).terminalFontSize).toBe(size);
     expect(sanitizeSettings({ terminalFontSize: 1 }).terminalFontSize).toBe(9);
     expect(sanitizeSettings({ terminalFontSize: 99 }).terminalFontSize).toBe(22);
     for (const size of [9, 10, 14, 20]) expect(sanitizeSettings({ uiFontSize: size }).uiFontSize).toBe(size);
@@ -1019,16 +985,6 @@ describe("chat font size", () => {
     expect(sanitizeSettings({ chatFontSize: 15.6 }).chatFontSize).toBe(16);
     expect(sanitizeSettings({ chatFontSize: "18" }).chatFontSize).toBeNull();
     expect(sanitizeSettings({ terminalFontSize: 15 }).chatFontSize).toBeNull();
-  });
-
-});
-
-describe("queued messages", () => {
-  it("sends queued messages by themselves unless that was turned off", () => {
-    expect(DEFAULT_SETTINGS.autoSendQueued).toBe(true);
-    expect(sanitizeSettings({}).autoSendQueued).toBe(true);
-    expect(sanitizeSettings({ autoSendQueued: false }).autoSendQueued).toBe(false);
-    expect(sanitizeSettings({ autoSendQueued: "yes" }).autoSendQueued).toBe(true);
   });
 });
 
@@ -1204,19 +1160,6 @@ describe("font families", () => {
 });
 
 describe("alert choices", () => {
-  it("keep alerts on unless this device turned them off with the bell", () => {
-    expect(DEFAULT_SETTINGS.alertsOn).toBe(true);
-    expect(sanitizeSettings({}).alertsOn).toBe(true);
-    expect(sanitizeSettings({ alertsOn: false }).alertsOn).toBe(false);
-    expect(sanitizeSettings({ alertsOn: "no" }).alertsOn).toBe(true);
-  });
-
-  it("keep the alert sound off until this device chooses it", () => {
-    expect(DEFAULT_SETTINGS.alertSound).toBe(false);
-    expect(sanitizeSettings({ alertSound: true }).alertSound).toBe(true);
-    expect(sanitizeSettings({ alertSound: "yes" }).alertSound).toBe(false);
-  });
-
   it("default to questions and long turns, and drop anything unknown to the default", () => {
     expect(alertPrefs(sanitizeSettings({ language: "en" }))).toEqual({ input: true, done: "long", language: "en" });
     expect(alertPrefs(sanitizeSettings({ language: "en", alertInput: false, alertDone: "always" }))).toEqual({ input: false, done: "always", language: "en" });
@@ -1259,21 +1202,6 @@ describe("microphone button", () => {
     for (const voiceInput of [null, 1, "yes", "ON"]) expect(sanitizeSettings({ voiceInput }).voiceInput).toBe("off");
   });
 
-  it("listens for the browser's language until another is chosen from the list", () => {
-    expect(DEFAULT_SETTINGS.voiceLanguage).toBe("auto");
-    expect(sanitizeSettings({}).voiceLanguage).toBe("auto");
-    for (const voiceLanguage of DICTATION_LANGUAGES) expect(sanitizeSettings({ voiceLanguage }).voiceLanguage).toBe(voiceLanguage);
-    expect(sanitizeSettings({ voiceLanguage: "es-419" }).voiceLanguage).toBe("es-419");
-    for (const voiceLanguage of [null, 1, "", "hu", "hu-hu", "xx-XX", "auto "]) expect(sanitizeSettings({ voiceLanguage }).voiceLanguage).toBe("auto");
-  });
-
-  it("keeps the chosen speech recognition per device, auto until one is chosen", () => {
-    expect(DEFAULT_SETTINGS.voiceEngine).toBe("auto");
-    expect(SETTING_SCOPE.voiceEngine).toBe("device");
-    for (const voiceEngine of VOICE_ENGINES) expect(sanitizeSettings({ voiceEngine }).voiceEngine).toBe(voiceEngine);
-    for (const voiceEngine of [null, 1, "", "openai", "Browser"]) expect(sanitizeSettings({ voiceEngine }).voiceEngine).toBe("auto");
-  });
-
   it("is asked for in the chat off a phone on auto, everywhere when on and nowhere when off", () => {
     for (const mode of ["chat", "terminal"] as const) for (const phone of [false, true]) expect(wantsVoiceInput(sanitizeSettings({}).voiceInput, mode, phone)).toBe(false);
     expect(wantsVoiceInput(sanitizeSettings({ voiceInput: "auto" }).voiceInput, "chat", false)).toBe(true);
@@ -1290,46 +1218,15 @@ describe("microphone button", () => {
   });
 });
 
-describe("quick replies row", () => {
-  it("stays hidden until chosen in settings", () => {
-    expect(DEFAULT_SETTINGS.showQuickReplies).toBe(false);
-    expect(sanitizeSettings({ showQuickReplies: true }).showQuickReplies).toBe(true);
-    expect(sanitizeSettings({ showQuickReplies: "yes" }).showQuickReplies).toBe(false);
-    expect(DEFAULT_SETTINGS.showUsage).toBe(false);
-    expect(sanitizeSettings({ showUsage: true }).showUsage).toBe(true);
-    expect(sanitizeSettings({ showUsage: 1 }).showUsage).toBe(false);
-    expect(DEFAULT_SETTINGS.usageCount).toBe("left");
-    expect(sanitizeSettings({ usageCount: "used" }).usageCount).toBe("used");
-    expect(sanitizeSettings({ usageCount: "half" }).usageCount).toBe("left");
-    expect(DEFAULT_SETTINGS.usageGlance).toBe("session");
-    expect(sanitizeSettings({ usageGlance: "week" }).usageGlance).toBe("week");
-    expect(sanitizeSettings({ usageGlance: "nearest" }).usageGlance).toBe("session");
-    expect(DEFAULT_SETTINGS.usageSort).toBe("manual");
-    expect(sanitizeSettings({ usageSort: "remaining" }).usageSort).toBe("remaining");
-    expect(sanitizeSettings({ usageSort: "used" }).usageSort).toBe("used");
-    expect(sanitizeSettings({ usageSort: "alphabetical" }).usageSort).toBe("manual");
-    expect(SETTING_SCOPE.usageSort).toBe("shared");
-    expect(DEFAULT_SETTINGS.usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "*" }).usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "" }).usageSource).toBe("");
-    expect(sanitizeSettings({ usageSource: "home-server" }).usageSource).toBe("home-server");
-    expect(sanitizeSettings({ usageSource: "pc_1.east-2" }).usageSource).toBe("pc_1.east-2");
-    expect(sanitizeSettings({ usageSource: "local" }).usageSource).toBe("");
-    expect(sanitizeSettings({ usageSource: "../etc" }).usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "a/b" }).usageSource).toBe("*");
-    expect(sanitizeSettings({ usageSource: "bad space" }).usageSource).toBe("*");
-    expect(SETTING_SCOPE.usageSource).toBe("shared");
-    expect(sanitizeSettings({ usageOrder: ["codex:a", 3, "codex:a", "", "claude:b"] }).usageOrder).toEqual(["codex:a", "claude:b"]);
-    expect(sanitizeSettings({ usageHidden: Array.from({ length: 100 }, (_, index) => `k${index}`) }).usageHidden).toHaveLength(64);
-    expect(sanitizeSettings({ usageHidden: "codex:a" }).usageHidden).toEqual([]);
-  });
-});
-
-describe("language", () => {
-  it("keeps a listed language and loads a removed one (Turkish) as System", () => {
-    expect(sanitizeSettings({ language: "ko" }).language).toBe("ko");
-    expect(sanitizeSettings({ language: "tr" }).language).toBe("system");
-  });
+it("shares usage sources and bounds the custom order and hidden list", () => {
+  expect(SETTING_SCOPE.usageSource).toBe("shared");
+  expect(DEFAULT_SETTINGS.usageSource).toBe("*");
+  for (const usageSource of ["*", "", "home-server", "pc_1.east-2"]) expect(sanitizeSettings({ usageSource }).usageSource).toBe(usageSource);
+  expect(sanitizeSettings({ usageSource: "local" }).usageSource).toBe("");
+  for (const usageSource of ["../etc", "a/b", "bad space"]) expect(sanitizeSettings({ usageSource }).usageSource).toBe("*");
+  expect(sanitizeSettings({ usageOrder: ["codex:a", 3, "codex:a", "", "claude:b"] }).usageOrder).toEqual(["codex:a", "claude:b"]);
+  expect(sanitizeSettings({ usageHidden: Array.from({ length: 100 }, (_, index) => `k${index}`) }).usageHidden).toHaveLength(64);
+  expect(sanitizeSettings({ usageHidden: "codex:a" }).usageHidden).toEqual([]);
 });
 
 describe("palette", () => {
@@ -1511,14 +1408,6 @@ describe("palette", () => {
   });
 });
 
-describe("agent marks", () => {
-  it("drops the icon choice 0.3.36 stored, so every pane shows its provider logo", () => {
-    const settings = sanitizeSettings({ claudeMark: "mascot", codexMark: "app" });
-    expect(settings).not.toHaveProperty("claudeMark");
-    expect(settings).not.toHaveProperty("codexMark");
-  });
-});
-
 it("sanitizes input modes and shortcut overrides without accepting arbitrary commands", () => {
   expect(sanitizeSettings({ terminalInputMode: "bad" }).terminalInputMode).toBe("auto");
   expect(sanitizeSettings({ terminalInputMode: "line" }).terminalInputMode).toBe("line");
@@ -1555,11 +1444,6 @@ describe("key bar settings", () => {
 });
 
 describe("default lens", () => {
-  it("keeps only a known choice, auto by default", () => {
-    expect(DEFAULT_SETTINGS.defaultView).toBe("auto");
-    expect(sanitizeSettings({ defaultView: "chat" }).defaultView).toBe("chat");
-    expect(sanitizeSettings({ defaultView: "split" }).defaultView).toBe("auto");
-  });
   it("forgets every pane's own lens and nothing else", () => {
     const data = new Map<string, string>([["ovis:view:local:w1:p1", "terminal"], ["ovis:view:remote:pc:w2:p1", "chat"], ["ovis:settings", "{}"]]);
     const storage = { get length() { return data.size; }, key: (i: number) => [...data.keys()][i] ?? null, removeItem: (k: string) => { data.delete(k); } };
@@ -1568,25 +1452,7 @@ describe("default lens", () => {
   });
 });
 
-it("keeps the file viewer's wrap setting only when it is a boolean", () => {
-  expect(DEFAULT_SETTINGS.wrapCode).toBe(false);
-  expect(sanitizeSettings({ wrapCode: true }).wrapCode).toBe(true);
-  expect(sanitizeSettings({ wrapCode: "yes" }).wrapCode).toBe(false);
-});
-
-it("keeps where web links open to a tab or the panel, a tab by default", () => {
-  expect(DEFAULT_SETTINGS.webLinks).toBe("tab");
-  expect(DEFAULT_SETTINGS.reuseExternalLinkTab).toBe(false);
-  expect(DEFAULT_SETTINGS.fileOpen).toBe("popup");
-  expect(DEFAULT_SETTINGS.filesPanel).toBe(false);
-  expect(sanitizeSettings({ filesPanel: true }).filesPanel).toBe(true);
-  for (const bad of ["true", 1, null]) expect(sanitizeSettings({ filesPanel: bad }).filesPanel).toBe(false);
-  expect(sanitizeSettings({ fileOpen: "panel" }).fileOpen).toBe("panel");
-  for (const bad of ["tab", "", null, true]) expect(sanitizeSettings({ fileOpen: bad }).fileOpen).toBe("popup");
-  expect(sanitizeSettings({ webLinks: "panel" }).webLinks).toBe("panel");
-  for (const bad of ["popup", "", null, true]) expect(sanitizeSettings({ webLinks: bad }).webLinks).toBe("tab");
-  expect(sanitizeSettings({ reuseExternalLinkTab: true }).reuseExternalLinkTab).toBe(true);
-  for (const bad of ["true", 1, null]) expect(sanitizeSettings({ reuseExternalLinkTab: bad }).reuseExternalLinkTab).toBe(false);
+it("rejects invalid agent launch modes, model IDs and effort values", () => {
   // an agent's start mode never widens by accident: anything unknown starts it with no flag
   expect(DEFAULT_SETTINGS.claudeLaunchMode).toBe("default");
   expect(DEFAULT_SETTINGS.codexLaunchMode).toBe("default");
@@ -1611,12 +1477,6 @@ it("keeps each agent's permission only where its launch takes it, and none by de
   expect(sanitizeSettings({ agentPermissions: { copilot: "on", devin: "smart", grok: "yolo", gjc: "on", omo: 1, kiro: "off" } }).agentPermissions).toEqual({ copilot: "on", devin: "smart" });
   expect(sanitizeSettings({ agentPermissions: ["copilot"] }).agentPermissions).toEqual({});
   expect(sanitizeSettings({}).agentPermissions).toEqual({});
-});
-
-it("keeps pi's approvals on unless turned off", () => {
-  expect(DEFAULT_SETTINGS.piApprovals).toBe(true);
-  expect(sanitizeSettings({ piApprovals: false }).piApprovals).toBe(false);
-  for (const bad of ["off", 0, null]) expect(sanitizeSettings({ piApprovals: bad }).piApprovals).toBe(true);
 });
 
 describe("shared settings", () => {
@@ -1651,26 +1511,120 @@ describe("shared settings", () => {
     expect([kept.agentNamedGroups, kept.agentGroupNames, kept.agentGroupOf]).toEqual([true, ["Tasks"], { "local:p1": "Tasks" }]);
   });
 
-  it("defaults Chat Markdown style to editorial, sanitizes unknown values, and shares it across browsers", () => {
-    expect(DEFAULT_SETTINGS.markdownStyle).toBe("editorial");
-    expect(SETTING_SCOPE.markdownStyle).toBe("shared");
-    for (const style of ["editorial", "tinted", "colorful", "plain"] as const) {
-      expect(sanitizeSettings({ markdownStyle: style }).markdownStyle).toBe(style);
-    }
-    for (const bad of [null, "", "Editorial", "classic", 1]) {
-      expect(sanitizeSettings({ markdownStyle: bad }).markdownStyle).toBe("editorial");
-    }
-  });
+  it("defaults terminal font size and line height by viewport (14px/1.1× desktop, 11px/1.0× mobile), clamps, and preserves choices", () => {
+    expect(DEFAULT_SETTINGS.terminalLineHeight).toBeNull();
+    expect(DEFAULT_SETTINGS.terminalFontSize).toBeNull();
+    expect(terminalFontSize(DEFAULT_SETTINGS, false)).toBe(14);
+    expect(terminalFontSize(DEFAULT_SETTINGS, true)).toBe(11);
+    expect(terminalLineHeightSetting(DEFAULT_SETTINGS, false)).toBe(1.1);
+    expect(terminalLineHeightSetting(DEFAULT_SETTINGS, true)).toBe(1.0);
+    expect(SETTING_SCOPE.terminalLineHeight).toBe("device");
+    expect([TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_STEP]).toEqual([1.0, 1.6, 0.05]);
+    expect(telemetrySettingsSnapshot(DEFAULT_SETTINGS)).not.toHaveProperty("terminalLineHeight");
 
-  it("defaults workingStyle to wool, sanitizes unknown values, and keeps it per-device", () => {
-    expect(DEFAULT_SETTINGS.workingStyle).toBe("wool");
-    expect(SETTING_SCOPE.workingStyle).toBe("device");
-    for (const style of WORKING_STYLES) {
-      expect(sanitizeSettings({ workingStyle: style }).workingStyle).toBe(style);
+    for (let step = 20; step <= 32; step += 1) {
+      const expected = step / 20;
+      expect(sanitizeSettings({ terminalLineHeight: expected }).terminalLineHeight).toBe(expected);
+      expect(clampTerminalLineHeight(expected)).toBe(expected);
     }
-    for (const bad of [null, "", "Wool", "pulse", 1]) {
-      expect(sanitizeSettings({ workingStyle: bad }).workingStyle).toBe("wool");
+    expect(sanitizeSettings({ terminalLineHeight: 0.5 }).terminalLineHeight).toBe(1);
+    expect(sanitizeSettings({ terminalLineHeight: 2.5 }).terminalLineHeight).toBe(1.6);
+    expect(sanitizeSettings({ terminalLineHeight: 1.12 }).terminalLineHeight).toBe(1.1);
+    expect(sanitizeSettings({ terminalLineHeight: 1.13 }).terminalLineHeight).toBe(1.15);
+    expect(sanitizeSettings({ terminalLineHeight: 1.125 }).terminalLineHeight).toBe(1.15);
+    for (const bad of [null, undefined, "", "1.2", true, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(sanitizeSettings({ terminalLineHeight: bad }).terminalLineHeight).toBeNull();
+      expect(sanitizeSettings({ terminalFontSize: bad }).terminalFontSize).toBeNull();
+    }
+
+    const records = new Map<string, string>();
+    let mobile = false;
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => records.get(key) ?? null,
+          setItem: (key: string, value: string) => { records.set(key, value); },
+          removeItem: (key: string) => { records.delete(key); },
+        },
+        matchMedia: (query: string) => ({ matches: mobile && query === MOBILE_TERMINAL_QUERY }),
+      },
+    });
+    try {
+      expect(loadSettings().terminalLineHeight).toBeNull();
+      expect(loadSettings().terminalFontSize).toBeNull();
+      expect(telemetrySettingsSnapshot(DEFAULT_SETTINGS).terminalFontSize).toBe(14);
+      mobile = true;
+      expect(telemetrySettingsSnapshot(DEFAULT_SETTINGS).terminalFontSize).toBe(11);
+      // Legacy ovis:settings carrying prior global defaults (13px in v0.5.17, 14px in #7183) fall back to mobile 11px until chosen explicitly
+      for (const legacySize of [13, 14]) {
+        records.set("ovis:settings", JSON.stringify({ terminalFontSize: legacySize }));
+        expect(loadSettings().terminalFontSize).toBeNull();
+        expect(terminalFontSize(loadSettings(), true)).toBe(11);
+        expect(terminalFontSize(loadSettings(), false)).toBe(14);
+      }
+      // Explicit choices matching prior defaults (13px or 14px) on mobile are kept across reloads
+      for (const explicitSize of [13, 14]) {
+        saveSettings(sanitizeSettings({ terminalFontSize: explicitSize }));
+        expect(JSON.parse(records.get(TERMINAL_FONT_SIZE_STORAGE_KEY) ?? "null")).toEqual({ value: explicitSize, mirrored: explicitSize });
+        expect(loadSettings().terminalFontSize).toBe(explicitSize);
+      }
+      // Reset returns to unset (11px mirrored on mobile) and survives unrelated saves
+      saveSettings(sanitizeSettings({ terminalFontSize: null }));
+      expect(loadSettings().terminalFontSize).toBeNull();
+      expect(JSON.parse(records.get("ovis:settings") ?? "{}").terminalFontSize).toBe(11);
+      // A stale older tab overwriting ovis:settings with its loaded default (12, 13, or 14) must not lock it in
+      for (const staleDefault of [12, 13, 14]) {
+        oldSaveSettings({ ...oldSanitizeSettings(JSON.parse(records.get("ovis:settings") ?? "{}")), terminalFontSize: staleDefault });
+        expect(loadSettings().terminalFontSize).toBeNull();
+      }
+      // Prior #7261 automatic mobile record ({ value: null, mirrored: 12 }) migrates cleanly to 11px mobile / 14px desktop
+      records.set("ovis:settings", JSON.stringify({ terminalFontSize: 12 }));
+      records.set(TERMINAL_FONT_SIZE_STORAGE_KEY, JSON.stringify({ value: null, mirrored: 12 }));
+      expect(loadSettings().terminalFontSize).toBeNull();
+      expect(terminalFontSize(loadSettings(), true)).toBe(11);
+      expect(terminalFontSize(loadSettings(), false)).toBe(14);
+      // An explicit modern choice (11px) survives unrelated saves from stale older tabs writing 12, 13, or 14
+      saveSettings(sanitizeSettings({ terminalFontSize: 11 }));
+      for (const staleDefault of [12, 13, 14]) {
+        oldSaveSettings({ ...oldSanitizeSettings(JSON.parse(records.get("ovis:settings") ?? "{}")), terminalFontSize: staleDefault });
+        expect(loadSettings().terminalFontSize).toBe(11);
+      }
+      // Restore mobile mirror before line-height checks
+      saveSettings(sanitizeSettings({ terminalFontSize: null }));
+
+      // Legacy bare 1.1 written by earlier builds migrates to unset (mobile takes 1.0×, desktop keeps 1.1×)
+      records.set(TERMINAL_LINE_HEIGHT_STORAGE_KEY, "1.1");
+      expect(loadSettings().terminalLineHeight).toBeNull();
+      expect(terminalLineHeightSetting(loadSettings(), true)).toBe(1.0);
+      expect(terminalLineHeightSetting(loadSettings(), false)).toBe(1.1);
+      // Newly saved explicit 1.1 is marked and preserved on mobile and desktop
+      saveSettings(sanitizeSettings({ terminalLineHeight: 1.1 }));
+      expect(JSON.parse(records.get(TERMINAL_LINE_HEIGHT_STORAGE_KEY) ?? "null")).toEqual({ value: 1.1 });
+      expect(loadSettings().terminalLineHeight).toBe(1.1);
+      expect(terminalLineHeightSetting(loadSettings(), true)).toBe(1.1);
+
+      // Existing bare 1.2 choice is preserved so explicit 1.2× users are not silently reset
+      mobile = false;
+      records.set(TERMINAL_LINE_HEIGHT_STORAGE_KEY, "1.2");
+      expect(loadSettings().terminalLineHeight).toBe(1.2);
+      saveSettings(sanitizeSettings({ terminalLineHeight: 1.25 }));
+      expect(JSON.parse(records.get("ovis:settings") ?? "{}")).not.toHaveProperty("terminalLineHeight");
+      expect(JSON.parse(records.get(TERMINAL_LINE_HEIGHT_STORAGE_KEY) ?? "null")).toBe(1.25);
+      expect(loadSettings().terminalLineHeight).toBe(1.25);
+      // Survives an older tab's whole-record overwrite of ovis:settings and honors its terminalFontSize edit
+      oldSaveSettings({ ...oldSanitizeSettings(JSON.parse(records.get("ovis:settings") ?? "{}")), terminalFontSize: 16 });
+      expect(loadSettings().terminalLineHeight).toBe(1.25);
+      expect(loadSettings().terminalFontSize).toBe(16);
+      // Recovers cleanly from corrupted storage JSON
+      records.set(TERMINAL_LINE_HEIGHT_STORAGE_KEY, "not json");
+      records.set(TERMINAL_FONT_SIZE_STORAGE_KEY, "not json");
+      expect(loadSettings().terminalLineHeight).toBeNull();
+      expect(loadSettings().terminalFontSize).toBe(16);
+    } finally {
+      if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+      else Reflect.deleteProperty(globalThis, "window");
     }
   });
 });
-

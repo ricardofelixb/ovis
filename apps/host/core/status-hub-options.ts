@@ -1,6 +1,4 @@
-import type { TailnetPcsOptions } from "../services/machines/tailnet-pcs.ts";
 import type { SshCandidatesOptions } from "../services/machines/ssh-candidates.ts";
-import type { RelaySocket } from "../../../packages/mux/relay-channel.ts";
 import type { HerdrMachineProfile } from "../services/machines/herdr-profiles.ts";
 import type { OrderSequence } from "../platform/order-sequence.ts";
 import type { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
@@ -13,10 +11,7 @@ export interface StatusHubOptions {
   codexHome?: string;
   telemetry?: Telemetry;
   machines?: boolean;
-  relayPcSocket?: (url: string) => RelaySocket;
-  relayPcDirectSocket?: (url: string) => RelaySocket;
   pcUpdateTimings?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number };
-  tailnetPcs?: TailnetPcsOptions;
   sshCandidates?: SshCandidatesOptions;
   herdrProfiles?: () => Promise<HerdrMachineProfile[]>;
   alertTiming?: Partial<AlertTiming>;
