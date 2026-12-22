@@ -44,6 +44,12 @@ function sourceOf(file: string, code: string): ts.SourceFile {
   return source;
 }
 
+/** A path arriving from outside the folder has to name its leaf. Leave escaped spellings to the parser. */
+function mayNameFolder(file: string, code: string, folder: string): boolean {
+  const leaf = posix.basename(folder);
+  return file.startsWith(folder) || code.includes(leaf) || /\\[xu0-7\r\n\u2028\u2029]/.test(code) || [...leaf].some((letter) => code.includes(`\\${letter}`));
+}
+
 /** Each workspace package's folder, by its name (`@ovis/host` -> apps/host), from the manifests among `files`. */
 function packageFolders(files: readonly string[]): Map<string, string> {
   return new Map(files.filter((file) => file.endsWith("/package.json")).flatMap((file) => {
@@ -57,6 +63,7 @@ function packageFolders(files: readonly string[]): Map<string, string> {
  * static, dynamic, `require`, `import.meta.resolve`, type-only, `import("…")` types and re-exports alike, as `file:line: text`.
  */
 function legacyImports(file: string, code: string, known: ReadonlySet<string>, packages: ReadonlyMap<string, string>, folder: string = LEGACY): string[] {
+  if (!mayNameFolder(file, code, folder)) return [];
   return workspaceImports(file, sourceOf(file, code), packages)
     .filter((use) => use.target !== undefined && (resolveSource(use.target, known) ?? use.target).startsWith(folder))
     .map((use) => `${file}:${use.line}: ${code.split("\n")[use.line - 1]!.trim().slice(0, 160)}`);
@@ -89,6 +96,7 @@ function legacyMentions(file: string, text: string, stems: readonly string[]): s
  * apps/host/herdr). Comments are not strings, so prose may name the folder.
  */
 function legacyStrings(file: string, code: string, stems: readonly string[], known: ReadonlySet<string>, folder: string = LEGACY): string[] {
+  if (!mayNameFolder(file, code, folder)) return [];
   const source = sourceOf(file, code);
   const found = new Set<number>();
   const intoLegacy = (text: string): boolean => {
@@ -173,6 +181,8 @@ describe("legacy herdr", () => {
     const subpath = `@ovis/host/${SOCKET_CLIENT.slice(host.length + 1)}`;
     const found = (text: string) => legacyImports(from, text, known, packages).length;
     expect(found(`import { socketCall } from "${to}";`)).toBe(1);
+    const escaped = to.replace("legacy", String.raw`leg\u0061cy`);
+    expect(found(`import { socketCall } from "${escaped}";`)).toBe(1);
     expect(found(`import type { Reply } from "${to}";`)).toBe(1);
     expect(found(`export { socketCall } from "${to}";`)).toBe(1);
     expect(found(`const legacy = await import("${to}");`)).toBe(1);
@@ -185,6 +195,7 @@ describe("legacy herdr", () => {
     const stems = legacyStems(known);
     const sibling = `${host}/herdr/x.ts`;
     expect(legacyStrings(from, `const dial = "${to}";\nconst legacy = await import(dial);`, stems, known)).toHaveLength(1);
+    expect(legacyStrings(from, `const dial = "${escaped}";`, stems, known)).toHaveLength(1);
     expect(legacyStrings(from, `const dial = \`./${to}\`;`, stems, known)).toHaveLength(1);
     expect(legacyStrings(sibling, 'const dial = "./legacy/socket.js";\nconst legacy = await import(dial);', stems, new Set([...known, sibling]))).toHaveLength(1);
     expect(legacyStrings(from, `// ${to} was the dial\nconst note = "the herdr socket";`, stems, known)).toHaveLength(0);
