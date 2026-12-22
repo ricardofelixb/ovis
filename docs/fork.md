@@ -12,14 +12,14 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 | `apps/web/src/components/AgentSidebar.tsx` | Keep helper folds with upstream's status rules. |
 | `apps/web/src/components/ChatView.tsx` | Join upstream's loading, retry and delegation changes with the fork's live footer timing dependency. |
 | `apps/web/src/components/ChatWork.tsx`, `apps/web/src/components/chatClasses.ts` | Use one work card and keep Pi edit diffs and the content-width collapsed button. |
-| `apps/web/src/components/CommandPalette.appLayout.test.tsx` | Keep pane mark coverage and verify that idle results no longer show a badge. |
+| `apps/web/src/components/CommandPalette.appLayout.test.tsx` | Keep pane mark coverage and verify that a quiet idle badge still names the state for screen readers. |
 | `apps/web/src/components/Markdown.tsx` | Use upstream's click-position diagram zoom and keep word fades. |
 | `apps/web/src/components/SettingsDialog.tsx` | Keep the Fork page in upstream's shared dialog. |
 | `packages/protocol/protocol.ts` | Retire the FAP and background-start exports, keep fork pane fields and the extracted account move contract. |
 | `scripts/conventions.test.ts` | Use the SHA-based size ratchet and retain the original role list for older fork records. |
 | `bun.lock` | Regenerate from upstream's lock with Bun 1.5.0 and the fork's Notes dependencies. |
 
-`29ddd05ae` and `d0c2848c7` replace the FAP surface and transport with native delegation; Computer and Pi voice are separate. `1e5715cb6` replaces idle palette status badges, while active badges and pane marks remain.
+`29ddd05ae` and `d0c2848c7` replace the FAP surface and transport with native delegation; Computer and Pi voice are separate. `1e5715cb6` makes idle palette badges quiet without removing their accessible names; pane marks stay.
 
 ## Upstream sync to 62e125c66
 

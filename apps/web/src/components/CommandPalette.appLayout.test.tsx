@@ -75,10 +75,10 @@ describe("the command palette on a PC the Herdr app lays out", () => {
     expect(await rows(TUI, "p3", ">move tab")).toEqual(["Move tab to w1"]);
   });
 
-  it("shows a pane's mark without an idle badge in search results", async () => {
+  it("shows a pane's mark with a quiet idle badge in search results", async () => {
     await rows(TUI, "p1", "Pane to find");
     expect(oneInDoc('[data-pane="p2"] .palette-mark').childElementCount).toBe(1);
-    expect(page.window.document.querySelector('[data-pane="p2"] .badge')).toBeNull();
+    expect(oneInDoc('[data-pane="p2"] .badge[data-status="idle"] .visually-hidden').textContent).toBe("Ready");
   });
 
   it("empties the footer's path, and keeps its line, when a settings action replaces a pane under the pointer", async () => {
