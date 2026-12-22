@@ -47,7 +47,9 @@ function sourceOf(file: string, code: string): ts.SourceFile {
 /** A path arriving from outside the folder has to name its leaf. Leave escaped spellings to the parser. */
 function mayNameFolder(file: string, code: string, folder: string): boolean {
   const leaf = posix.basename(folder);
-  return file.startsWith(folder) || code.includes(leaf) || /\\[xu0-7\r\n\u2028\u2029]/.test(code) || [...leaf].some((letter) => code.includes(`\\${letter}`));
+  if (file.startsWith(folder) || code.includes(leaf) || /\\[xu0-7\r\n\u2028\u2029]/.test(code)) return true;
+  for (const letter of leaf) if (code.includes(`\\${letter}`)) return true;
+  return false;
 }
 
 /** Each workspace package's folder, by its name (`@ovis/host` -> apps/host), from the manifests among `files`. */
