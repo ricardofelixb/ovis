@@ -133,9 +133,11 @@ function manager(dir: string): MachineManager {
 function until(made: MachineManager, test: (list: Machine[]) => boolean): Promise<Machine[]> {
   const { promise, resolve, reject } = Promise.withResolvers<Machine[]>();
   const deadline = AbortSignal.timeout(5_000);
-  const check = () => { const list = made.list(); if (test(list)) { stop(); resolve(list); } };
-  const stop = made.subscribe(check, { internal: true });
-  deadline.addEventListener("abort", () => { stop(); reject(new Error(`waited in vain; PCs: ${JSON.stringify(made.list().map(({ id, state, error }) => ({ id, state, error })))}`)); }, { once: true });
+  // subscribe delivers the current roster before returning its cleanup.
+  let stop: (() => void) | undefined;
+  const check = () => { const list = made.list(); if (stop && test(list)) { stop(); resolve(list); } };
+  stop = made.subscribe(check, { internal: true });
+  deadline.addEventListener("abort", () => { stop?.(); reject(new Error(`waited in vain; PCs: ${JSON.stringify(made.list().map(({ id, state, error }) => ({ id, state, error })))}`)); }, { once: true });
   check();
   return promise;
 }
