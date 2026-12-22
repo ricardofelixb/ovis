@@ -1,6 +1,16 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `9edb5c5ef644d8dc077f43aea3193a5811d4e268`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `3d8d9f089c0b8418982f18ae44279c3e380403fc`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 3d8d9f089
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/routes/native-task-routes.ts` | Keep the fork's per-agent dispatch tables and use upstream's worker clock, busy status and wait transitions. |
+| `scripts/light-runner-workflow.test.ts` | Keep the fork's manual full-run caller in upstream's exact caller list. Upstream's `86b203666` now verifies the route input in its exact list of `hosted_only` reads, replacing the duplicate assertion. |
+| `bun.lock` | Regenerate from upstream's lock with Bun 1.5.0 and keep the fork's Notes dependencies. |
+
+No fork feature is replaced. The fork's manual full workflow still uses GitHub-hosted runners.
 
 ## Upstream sync to 9edb5c5ef
 
