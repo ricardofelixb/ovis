@@ -300,7 +300,6 @@ export function createPushService(options: PushServiceOptions): PushService {
       ...(topic === undefined ? {} : { topic }),
       urgency,
       contentEncoding: "aes128gcm",
-      ...(topic ? { topic } : {}),
     });
     // which PC sent it, for the phone app's tap (packages/protocol/push.ts endpoint): a pane alert to the push
     // relay only, as a browser's worker knows its PC by its own scope
