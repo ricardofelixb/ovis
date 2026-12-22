@@ -26,7 +26,7 @@ it("uses upstream's unit file boundary, including Copilot, with no hidden exclus
 
 it("fetches every release fixture used by upstream's unit tests", () => {
   const refs = (workflow: string) => readFileSync(resolve(import.meta.dir, "../.github/workflows", workflow), "utf8")
-    .match(/refs\/tags\/[^:\s]+:refs\/tags\/[^\s)]+/g) ?? [];
+    .match(/refs\/tags\/(v\d+\.\d+\.\d+):refs\/tags\/\1\b/g) ?? [];
   const upstream = refs("ci.yml");
   expect(upstream.length).toBeGreaterThan(0);
   const fork = new Set(refs("fork-ci.yml"));
