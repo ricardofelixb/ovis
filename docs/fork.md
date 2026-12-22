@@ -1,6 +1,14 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `95dbb4c1bc8e0a5bdd46720b52adcc8bf0ddef8b`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `eb258d4f9e51a40abd6fd199224e32bd030e8b73`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to eb258d4f9
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/legacy-herdr.conventions.test.ts` | Use the path filter from `4210fbf22` and its escape cases. It replaces the fork's scan shortcut and duplicate Unicode escape checks. |
+
+No fork runtime behavior or settings are replaced. Upstream did not change the lockfile.
 
 ## Upstream sync to 95dbb4c1b
 
