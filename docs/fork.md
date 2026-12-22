@@ -1,6 +1,31 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `abcc41b2fd4111cb75702a193d8157de53f6b5b5`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `eb258d4f9e51a40abd6fd199224e32bd030e8b73`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to eb258d4f9
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/legacy-herdr.conventions.test.ts` | Use the path filter from `4210fbf22` and its escape cases. It replaces the fork's scan shortcut and duplicate Unicode escape checks. |
+
+No fork runtime behavior or settings are replaced. Upstream did not change the lockfile. The notification browser check reads `data-pane` in `scripts/notification-view-regression.ts` because the fork's tooltip layer clears sidebar row titles on hover.
+
+## Upstream sync to 95dbb4c1b
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/input-receipt.test.ts`, `apps/host/core/status.ts`, `apps/host/index.ts` | Combine receipt coverage. Keep the status options and inbox widget lifecycle in upstream's push, worker and Collie wiring. |
+| `apps/host/routes/dispatch.ts`, `apps/host/routes/machine-api.ts`, `apps/host/routes/machine-routes.ts`, `apps/host/services/machines/machine-events.ts`, `apps/host/services/machines/machine-routing.ts` | Preserve fork routes, device-bound opens and Omarchy themes, read SSE and lightweight background events. Carry the PC destinations into upstream's route table. |
+| `apps/host/routes/native-task-routes.ts` | Use upstream's shared worker process read and wait rules, with the fork's per-agent prompt and trust dispatch. |
+| `apps/host/runtime/capabilities.ts`, `apps/host/services/machines/bridge-fallback.test.ts`, `apps/host/services/machines/machine-profile-api.contract.test.ts`, `apps/host/services/machines/machine-setup.ts`, `apps/host/services/machines/machines.test.ts`, `apps/host/services/machines/machines.ts` | Keep fork runtime labels, bridge fixtures and the revisioned Windows installer with upstream's machine opening, compatibility and error handling. |
+| `apps/host/services/notify/push-payload.ts`, `apps/host/services/notify/push.ts`, `apps/web/src/lib/notifications.ts`, `apps/web/src/lib/useAlertSignals.ts` | Use upstream's finish classification, retries and foreground alert rules. Keep destination workspace IDs, the quiet inbox widget and the Android companion fallback. |
+| `apps/web/src/App.tsx`, `apps/web/src/AppDialogs.tsx`, `apps/web/src/AppHeader.tsx`, `apps/web/src/AppPaneSlots.tsx` | Keep Places, Computer, hidden panes, the assistant PC choices and phone New workspace, alongside setup, Collie and document tabs. |
+| `apps/web/src/components/AgentSidebar.tsx`, `apps/web/src/components/MachineSidebar.tsx`, `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/TabStrip.tsx`, `apps/web/src/lib/useMachineRoster.ts`, `apps/web/src/lib/useSelection.ts` | Preserve office faces, hidden panes, tab folds and selected-pane holds. Keep Collies fixed ahead of pinned tabs and apply upstream's missing-PC reporting. |
+| `apps/web/src/components/ChatView.tsx`, `apps/web/src/components/Composer.tsx`, `apps/web/src/components/Markdown.tsx` | Keep animated replies, Pi voice, draft offsets and inline file and PR links while adopting delegated-task visibility, upload send and Collie worktree links. |
+| `apps/web/src/components/FilePanelResizer.tsx`, `apps/web/src/lib/paletteSettings.ts`, `apps/web/src/lib/panelWidth.ts`, `apps/web/src/lib/settings-sanitize.ts`, `apps/web/src/lib/settings.ts`, `apps/web/src/lib/usePanelResize.ts`, `apps/web/src/lib/useSidebarLayout.ts`, `apps/web/src/styles.css` | Use upstream's document tabs, width handling and settings. Preserve other fork preferences and scoped styles. |
+
+- `040899751` replaces Mute sub-agents. Ovis now keeps quiet about finishes reported to the delegating agent. Questions and errors still alert, and each device can opt into the finished-task alerts. The fork switch, shared setting and parent tracking are retired.
+- `0a44e8c9f` replaces the docked Files browser and its separate width with documents beside each pane. The old fork setting, width helper and their tests are retired. Places and the pull request inbox remain.
 
 ## Upstream sync to abcc41b2f
 
@@ -766,10 +791,6 @@ Hooks added/changed by this task (upstream files only):
 - Settings → Fork (`src/fork/settings/SettingsRows.tsx` `ForkPage`, `src/fork/settings/page.ts`): every fork switch on one page, grouped Places, Chat, Agents and Look, before About. Upstream hooks: `FORK_PAGE` in `SETTINGS_PAGES` in `src/lib/settingsPages.ts`, `case "fork"` in `pageNote` and the page switch, the label in `SettingsDialog.tsx`, and the page id plus palette entry in `src/lib/paletteSettings.ts`. Follow Omarchy stays in Appearance.
 - `scripts/fork-places-demo-regression.ts` checks the sidebar footer and phone drawer, search, wide detail panes and Back to workspaces.
 - When Notes or Pull requests replaces the workspace list, `src/fork/github/GithubInbox.css` hides the workspace header controls and tabs. It gives that space to the place unless the row carries window controls or the sidebar's reopen button. Back and the place's own controls remain.
-- Mute sub-agents (Settings → Fork, on by default): `packages/protocol/fork/alerts.ts` `helperAlertsMuted` mutes a
-  pane with a `parent_pane_id` on every channel. Hooks: `apps/host/core/status.ts` (the push `muted` option),
-  `apps/host/services/notify/push.ts` (passes the pane to `muted`), `src/lib/useAlertSignals.ts` (one `paneMuted` for its three checks)
-  and `packages/protocol/preferences.ts` (`FORK_SHARED_SETTING_KEYS`, so the server reads the setting; unset counts as on).
 - `src/components/Markdown.tsx`: one `openPullLink` call in the link click handler (`src/fork/github/pullLinks.ts`): a
   plain click on a github.com pull request link opens its page in the Pull requests view (`GithubInbox.tsx`).
 - `src/components/InboxRail.tsx`: one import plus a one-line `ForkInboxBack` mount at the top

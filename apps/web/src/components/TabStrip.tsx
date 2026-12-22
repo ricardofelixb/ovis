@@ -38,6 +38,7 @@ import { groupAgentTabs, groupedTabBoundary } from "../fork/tabs/groupAgentTabs.
 import { forkHideItem, isForkHideItem } from "../fork/hidden/hideItem.ts";
 import { forkJobCount, forkJobItems } from "../fork/tabs/jobMenu.tsx";
 import { ForkFoldCount } from "../fork/sidebar/HelpersFace.tsx";
+import { collieTabs } from "../lib/collie.ts";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { displayPaneTitle } from "./SidebarParts.tsx";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
@@ -49,6 +50,7 @@ import { optimisticRoster, useOptimisticSnapshot } from "../lib/optimisticRoster
 import { prefetchAgentKinds } from "../lib/dialogCache.ts";
 import { cancelHoverPrefetch, immediatePanePrefetch, scheduleHoverPrefetch, warmPaneSwitch } from "../lib/hoverPrefetch.ts";
 import { wheelSideways } from "../lib/wheelSideways.ts";
+import { saidReason } from "../lib/userError.ts";
 import { cn } from "./ui/cn.ts";
 
 const DOT_STATUS_COLOR: Partial<Record<KnownStatus, string>> = {
@@ -130,6 +132,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     (s) => ({
       phoneTabs: s.phoneTabs,
       pinnedTabs: s.pinnedTabs, foldSubAgents: s.foldSubAgents,
+      collie: s.collie,
       autoTabNames: s.autoTabNames,
       statusIndicators: s.statusIndicators,
     }),
@@ -235,12 +238,15 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   // the panes this strip has had in its roster, by pin key: only such a pane, gone since, tells that its pin is a closed tab's
   const seenPanes = useRef(new Set<string>());
   useEffect(() => { for (const pane of snapshot.panes) seenPanes.current.add(tabPinKey(machineId, pane)); }, [machineId, snapshot.panes]);
-  const tabs = pinnedFirst(ordered, pinnedIds);
-  const forkTabs = groupAgentTabs(tabs, panes, settings.foldSubAgents, editing?.tabId, pinnedIds);
+  const collies = collieTabs(settings, snapshot);
+  const tabs = pinnedFirst(ordered, pinnedIds, collies);
+  const forkTabs = groupAgentTabs(tabs, panes, settings.foldSubAgents, editing?.tabId, new Set([...pinnedIds, ...collies]));
   const stripTabs = forkTabs.tabs;
-  // a hidden job agent's pane shows its parent's tab as the open one
+  // A folded helper shows its parent as open; Collie tabs stay ahead of the pinned tabs.
   const openTabId = forkTabs.parentOf.get(selectedPane.tab_id) ?? selectedPane.tab_id;
-  const pinnedCount = stripTabs.filter((tab) => pinnedIds.has(tab.tab_id)).length;
+  const pinnedCount = stripTabs.filter((tab) => pinnedIds.has(tab.tab_id) && !collies.has(tab.tab_id)).length;
+  const still = stripTabs.filter((tab) => collies.has(tab.tab_id)).length;
+  const lead = still + pinnedCount;
   const openCompact = pinnedIds.has(openTabId) && editing?.tabId !== openTabId;
   // every tab still open on this PC: a tab moved to another workspace keeps its unfinished name
   const tabIds = snapshot.tabs.map((tab) => tab.tab_id).join("\n");
@@ -288,10 +294,10 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   const externalDragActive = useRef(false);
   // herdr keeps its own order: a move in the drawn row is told to it there, and that order is what answers the move
   const moveDrawnTab = async (tabId: string, boundary: number): Promise<TabMoved> => {
-    const told = groupedTabBoundary(ordered.map((tab) => tab.tab_id), stripTabs.map((tab) => tab.tab_id), pinnedCount, tabId, boundary);
+    const told = groupedTabBoundary(ordered.map((tab) => tab.tab_id), stripTabs.map((tab) => tab.tab_id), lead, tabId, boundary, still);
     return told === null ? { ok: true, tabs: ordered } : moveTab(tabId, told);
   };
-  const reorder = useTabReorder({ owner: `${machineId}:${workspace.workspace_id}`, tabs: stripTabs, order: ordered, strip, moveTab: moveDrawnTab, fixed: !reorderable, lead: pinnedCount,
+  const reorder = useTabReorder({ owner: `${machineId}:${workspace.workspace_id}`, tabs: stripTabs, order: ordered, strip, moveTab: moveDrawnTab, fixed: !reorderable, lead, still,
     failed: (reason) => setError(t("Move failed: {reason}", { reason: said(reason) })),
     stale: () => setError(t("Tab order did not refresh. Try again.")),
     outside: splitDrag ? {
@@ -519,7 +525,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   const rowShown = !tabsHidden || editing !== null;
   const openIndex = Math.max(0, stripTabs.findIndex((tab) => tab.tab_id === openTabId));
   const editingIndex = editing ? stripTabs.findIndex((tab) => tab.tab_id === editing.tabId) : -1;
-  const inRow = room === null ? null : new Set(tabsInRow(stripTabs.length, openIndex, room.width, room.add, room.open, editingIndex, room.gap, pinnedCount));
+  const inRow = room === null ? null : new Set(tabsInRow(stripTabs.length, openIndex, room.width, room.add, room.open, editingIndex, room.gap, pinnedCount, lead));
   const leftOut = inRow === null ? [] : stripTabs.filter((_, index) => !inRow.has(index));
   const drawnNext = (index: number): boolean => inRow === null ? index + 1 < stripTabs.length : inRow.has(index + 1);
   if (moreAnchor && leftOut.length === 0) setMoreAnchor(null);
@@ -566,7 +572,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
   };
   const newTerminal = (): void => {
     setError(null);
-    void onNewTerminal().catch((reason: unknown) => setError(t("New terminal failed: {reason}", { reason: said(reason) })));
+    void onNewTerminal().catch((reason: unknown) => setError(t("New terminal failed: {reason}", { reason: saidReason(reason, t) })));
   };
 
   const focusTab = (tabId: string): void => {
@@ -672,7 +678,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     });
   };
   // never a pinned tab or one holding a locked agent, and never for a watching device (lib/tabBulkClose.ts)
-  const bulkTargets = (tab: HerdrTab, scope: TabCloseScope): HerdrTab[] => closable ? tabsToBulkClose(snapshot, machineId, tab.tab_id, scope, settings.pinnedTabs, paneLocked) : [];
+  const bulkTargets = (tab: HerdrTab, scope: TabCloseScope): HerdrTab[] => closable ? tabsToBulkClose(snapshot, machineId, tab.tab_id, scope, settings.pinnedTabs, paneLocked, collies) : [];
   const offersOf = (tab: HerdrTab): TabOffers => ({ others: offeredTabs(snapshot.panes, bulkTargets(tab, "others")), right: offeredTabs(snapshot.panes, bulkTargets(tab, "right")) });
   // a tab's menu opens with the tabs each of its bulk closes would take as they stand at that moment
   const openMenu = (menu: Omit<TabMenu, "offers">): void => setPicker({ ...menu, offers: offersOf(menu.tab) });
@@ -828,7 +834,7 @@ export function TabStrip({ snapshot, workspace, selectedPane, onSelectPane, pick
     const at = stripTabs.findIndex((entry) => entry.tab_id === tab.tab_id);
     const pinned = pinnedIds.has(tab.tab_id);
     // a tab moves only among its own group: the pinned tabs, or the ones drawn after them
-    const [first, last] = pinned ? [0, pinnedCount - 1] : [pinnedCount, stripTabs.length - 1];
+    const [first, last] = at < still ? [at, at] : at < lead ? [still, lead - 1] : [lead, stripTabs.length - 1];
     return [
       ...(reorderable && !reorder.moving && at > first
         ? [{ id: "move-left", label: t("Move tab left"), title: about(t("Move tab left")), icon: ArrowLeft, run: () => reorder.moveAdjacent(tab.tab_id, -1) }] : []),

@@ -1,7 +1,7 @@
 import { HELPERS_OPEN_KEY, loadOpenHelpers } from "../fork/sidebar/helperStorage.ts";
 import { hasOngoingWork, isAgentBusy } from "../../../../packages/protocol/agent-status.ts";
 import { machineOnline, machineSessionEnded } from "../lib/relay/pcSession.ts";
-import { memo, type RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, type ReactNode, type RefObject, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDownAZ, ArrowDownUp, ArrowDownZA, BellOff, ChevronDown, ChevronRight, Clock, ClockArrowDown, ClockArrowUp, Ellipsis, Hourglass, Layers, Lock, Pin, Rows3, Terminal, X } from "lucide-react";
 
 import type { Machine } from "../../../../packages/protocol/machines.ts";
@@ -46,6 +46,8 @@ import { ForkRolePicture } from "../fork/sidebar/AgentRole.tsx";
 import { ForkFoldCount, ForkHelpersFace } from "../fork/sidebar/HelpersFace.tsx";
 import { forkAgentsRoster } from "../fork/sidebar/treeRows.ts";
 import { ForkSpeaksMark } from "../fork/voice/speakReplies.tsx";
+import { CollieFace } from "./CollieFace.tsx";
+import { useIsCollie } from "../lib/collie.ts";
 import type { AppActions } from "../lib/actions.ts";
 import type { LayoutOffer } from "../lib/machineContext.tsx";
 import { useAgentOwnMenu } from "./agentOwnMenu.ts";
@@ -79,6 +81,8 @@ interface AgentRowBodyProps {
   mark: string | null;
   markKind: string | null;
   title: string;
+  /** stands beside the title and keeps its room when the title is cut */
+  face?: ReactNode;
   name: string | null;
   context: string;
   /** what herdr plugins report on the pane (`$name` tokens), in the order herdr's rows draw them */
@@ -133,19 +137,20 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
 }
 
 /** The picture, words and state of an agent row; the fork's Hidden agents draw theirs with it. */
-export function AgentRowBody({ mark, markKind, title, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, role, forkFolded = 0, forkSpeaks, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
+export function AgentRowBody({ mark, markKind, title, face = null, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, role, forkFolded = 0, forkSpeaks, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
   const t = useT();
   const showProgress = progress !== undefined && isAgentBusy(status);
   const mutedContext = online && filterContext;
   const hideOneLineSelectedContext = oneLine && filterContext && selected;
   const mutedIconClass = cn("agent-muted inline-flex items-center flex-none ms-[var(--space-2)] me-[var(--space-1)] [&_svg]:w-[var(--space-3)] [&_svg]:h-[var(--space-3)]", online ? "text-text-dim" : "text-text");
+  const titleText = <span className={cn("agent-title max-w-full overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap text-md", selected ? "font-[var(--fw-selected)]" : "font-[var(--fw-regular)]", mutedContext ? "text-text-dim" : selected || picked ? "text-text-strong" : "text-text-dim")}>{title}</span>;
   return <>
     <span className={cn("sidebar-mark", mutedContext && "text-text-dim [&_.agent-mark]:text-text-dim")} aria-hidden="true"><ForkRolePicture role={role}>{mark === null ? <Terminal /> : <AgentMark agent={mark} size={18} />}</ForkRolePicture></span>
     <span className={cn("agent-copy", twoLineGrid ? "contents" : "flex flex-auto flex-col gap-[var(--space-1)] min-w-0")}>
       {markKind && <span className="visually-hidden">{markKind}: </span>}
       <span className={cn("agent-main", oneLine ? "flex flex-wrap items-baseline gap-[var(--space-2)] min-w-0 h-[calc(var(--fs-md)*var(--lh-tight))] overflow-hidden" : "contents")}>
         <span className={cn("agent-title-line flex flex-wrap items-center gap-[var(--space-1)] min-w-0 h-[calc(var(--fs-md)*var(--lh-tight))] overflow-hidden", oneLine && "flex-[0_1_auto] max-w-full")}>
-          <span className={cn("agent-title max-w-full overflow-hidden leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap", helper ? "text-sm" : "text-md", selected ? "font-[var(--fw-selected)]" : "font-[var(--fw-regular)]", mutedContext ? "text-text-dim" : selected || picked ? "text-text-strong" : "text-text-dim")}>{title}</span>
+          {face === null ? titleText : <span className="inline-flex max-w-full min-w-0 items-center gap-[var(--space-1)]">{titleText}{face}</span>}
           <ForkFoldCount count={forkFolded} />
           {status === "blocked" && blockedShort && <span className="agent-blocked flex-none overflow-hidden text-status-blocked text-xs leading-[var(--lh-tight)] text-ellipsis whitespace-nowrap" aria-hidden={blocked !== null && blocked !== blockedShort ? "true" : undefined}>{blockedShort}</span>}
           {status === "blocked" && blocked !== null && blocked !== blockedShort && <span className="visually-hidden">{blocked}</span>}
@@ -414,6 +419,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
   const pressPane = useContext(PanePressContext);
   const { machine } = base;
   const pane = useRosterPane(machine.id, base.entry.pane);
+  const isCollie = useIsCollie(machine.snapshot, pane.pane_id);
   const entry = { ...base.entry, pane, agent, agentLabel };
   const row = { machine, entry };
   const { online, title, ownTitle, name, mark, context, place, markKind, tokens } = describeAgent(row, oneLine, count, rowTokens, t, autoLabels);
@@ -495,7 +501,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody mark={mark} markKind={markKind} role={pane.agent_role} forkFolded={forkFolded} forkSpeaks={pinKey} title={title} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
+      <AgentRowBody mark={mark} markKind={markKind} role={pane.agent_role} forkFolded={forkFolded} forkSpeaks={pinKey} title={title} face={isCollie ? <CollieFace /> : null} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
     <div className={cn(
       "agent-actions flex items-center flex-none",
@@ -549,7 +555,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
   const firstLines = useSyncExternalStore(subscribeTabLabels, shownTabLabels, shownTabLabels);
   const autoLabels = settings.autoTabNames ? firstLines : EMPTY_TAB_LABELS;
   const activity = useSidebarActivity();
-  // Settings → Agents order: herdr's order, or Activity across PCs using the hub's change times;
+  // Settings → Agents order: herdr's order, or Activity, across PCs by when each agent changed;
   // the pinned rows stand first, in the order they were pinned (lib/agentRoster.ts)
   // Settings → Agents order's By state, or the list alone (the switch's Agents)
   const stateGroups = settings.agentGroups || alone;
@@ -1004,7 +1010,7 @@ export const AgentSidebar = memo(function AgentSidebar({ machines: rawStructure,
     return <AgentItem forkHelpersOpen={forkHelpers === undefined ? undefined : openHelpers.includes(pinKey)} forkFolded={forkHelpers?.filter((helper) => foldedHelpers.has(helper)).length ?? 0} key={paneStorageId(machine.id, pane.pane_id)} base={structuralRows.get(pinKey) ?? row} agent={agent} agentLabel={entry.agentLabel}
       selected={selected} picked={picked} hidden={hidden} filterContext={filterContext} depth={depth} more={line?.more} through={line?.through}
       count={machines.length} rowTokens={rowTokens} autoLabels={autoLabels} offlineWord={online ? null : stateWord(machine)} startedBy={startedBy}
-      status={status} group={group} since={since} muted={muted?.includes(paneMuteKey(machine.id, pane.pane_id)) === true} locked={locked.has(pinKey)}
+      status={status} group={group} since={since} muted={muted.includes(paneMuteKey(machine.id, pane.pane_id))} locked={locked.has(pinKey)}
       watching={watching} actions={rowActions} menuOpen={menu?.key === pinKey} setMenu={setMenu} sheet={sheet} />;
   };
 

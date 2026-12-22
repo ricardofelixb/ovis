@@ -30,12 +30,13 @@ export async function checkNotificationView(browser: Browser, origin: string): P
     page.on("pageerror", (error) => errors.push(error.message));
     const saved = () => page.evaluate((pane) => localStorage.getItem(`ovis:view:${pane}`), agent);
     const shows = (pane: string, lens: "Chat transcript" | "Live terminal") => page.waitForFunction(([id, title]) =>
-      document.querySelector(".pane-select[aria-current='true']")?.getAttribute("title")?.startsWith(`${id} —`) === true
+      document.querySelector(".pane-select[aria-current='true']")?.getAttribute("data-pane") === id
       && document.querySelector(".view-switch button[aria-pressed='true']")?.getAttribute("title")?.startsWith(title!) === true, [pane, lens]);
     const tapAlert = (pane: string, workspace?: string) => page.evaluate(([id, ws]) => {
       navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "select-pane", machine_id: "local", pane_id: id, view: "chat", ...(ws ? { workspace_id: ws } : {}) } }));
     }, [pane, workspace] as const);
-    const row = (pane: string) => page.locator(`.pane-select[title^="${pane} —"]`);
+    // The fork clears sidebar row titles while hovered to suppress native tooltips.
+    const row = (pane: string) => page.locator(`.pane-select[data-pane="${pane}"]`);
 
     await page.goto(`${origin}/?pane=${encodeURIComponent(agent)}&view=chat`);
     await page.locator(".conn-live").waitFor();
@@ -46,6 +47,7 @@ export async function checkNotificationView(browser: Browser, origin: string): P
       mkdirSync(process.env.UI_EVIDENCE_DIR, { recursive: true });
       await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "notification-chat-one-shot.png") });
     }
+    await row(agent).hover();
     await row(agent).click();
     await shows(agent, "Live terminal");
 
@@ -78,7 +80,7 @@ export async function checkNotificationView(browser: Browser, origin: string): P
       release();
       await page.unroute("**/api/session");
     }
-    await page.waitForFunction((id) => document.querySelector(".pane-select[aria-current='true']")?.getAttribute("title")?.startsWith(`${id} —`) === true, agent);
+    await page.waitForFunction((id) => document.querySelector(".pane-select[aria-current='true']")?.getAttribute("data-pane") === id, agent);
 
     const sibling = (await paneSplit(agent, "right", false)).pane_id;
     await paneFocus(shell);

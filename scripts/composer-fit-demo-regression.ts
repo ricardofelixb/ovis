@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import panes from "../apps/web/site/demo/fixtures/panes.json";
 import { composerFitDemo, draft, drawn, LONG_MODEL, measure, setComposerDraft, upload, type Case, type Draw } from "./composer-fit-harness.ts";
+import { assertSearchFocusLine } from "./search-focus-line.ts";
 import { openSettingsPage } from "./settings-page.ts";
 import { chromePath } from "./chrome-path.ts";
 import { partUnits } from "./script-parts.ts";
@@ -445,14 +446,16 @@ try {
           await page.locator(".composer-send").focus();
           await page.keyboard.press("Shift+Tab");
           assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-context") === true), true, `${agent} ${width}px: desktop context ring is reachable by keyboard`);
-          assert.equal(await page.locator(".composer-context").evaluate((node) => {
-            if (!node.matches(":focus-visible") || getComputedStyle(node, "::after").content !== JSON.stringify(node.getAttribute("data-tooltip"))) return false;
-            for (let up = node.parentElement; up && !up.classList.contains("composer-surface"); up = up.parentElement) {
-              const style = getComputedStyle(up);
-              if (style.display !== "contents" && (style.overflowX !== "visible" || style.overflowY !== "visible")) return false;
-            }
-            return true;
-          }), true, `${agent} ${width}px: the focused ring draws its number above it, clipped by no box around it`);
+          const ring = page.locator(".composer-context:focus-visible");
+          const number = await ring.getAttribute("data-tooltip");
+          const tip = page.getByRole("tooltip", { name: number ?? "", exact: true });
+          await tip.waitFor({ state: "visible" });
+          assert.ok(number?.includes("%"));
+          assert.equal(await tip.textContent(), number);
+          assert.equal(await tip.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            return node.matches(":popover-open") && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+          }), true, `${agent} ${width}px: the focused ring's tooltip is on the top layer and fits on screen`);
           const focused = await measure(page);
           assert.equal(focused.draw, row.draw, `${agent} ${width}px: focusing the ring leaves the row as drawn`);
           assert.equal(focused.card.height, row.card.height);
@@ -509,6 +512,11 @@ try {
             "tapping a provider leaves the phone keyboard closed");
           await menu.locator("input").fill("two/ large");
           assert.deepEqual(await menu.locator(".composer-model-detail").allTextContents(), ["two/org/large"]);
+          for (const colorScheme of ["light", "dark"] as const) {
+            await page.emulateMedia({ colorScheme });
+            await menu.locator("input").focus();
+            await assertSearchFocusLine(page, menu.locator(".composer-model-search"), menu.locator('[data-model-id="two/org/large"]'), `model picker ${width} ${colorScheme}`);
+          }
           await menu.locator(".picker-clear").click();
           assert.equal(await menu.locator("[data-model-id]").count(), 6, "clearing search returns to the selected source");
           await menu.getByRole("button", { name: "Favorites", exact: true }).click();
@@ -560,8 +568,12 @@ try {
         // there and gives nothing; at 320px the long id wraps in the pill, which grows with it
         assert.equal(await page.locator(".composer-surface").getAttribute("data-step-out"), null, `${width}px, a pending upload: the chip off the status row gives nothing`);
         if (width === 320) assert.equal(row.draw, "wrap", `${width}px, a pending upload: the long id wraps: ${JSON.stringify(row)}`);
-        assert.equal(await page.getByRole("button", { name: "Send message", exact: true }).isDisabled(), true, "an upload cannot enqueue an incomplete mention");
-        assert.equal(await page.locator(".pending-message-bubble").count(), 0);
+        const text = await page.getByRole("textbox", { name: "Message", exact: true }).inputValue();
+        await page.getByRole("button", { name: "Send message", exact: true }).click();
+        await page.getByText("Sends when the upload finishes.", { exact: true }).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Send message", exact: true }).isDisabled(), true, "the first press waits, and is the one that counts");
+        assert.equal(await page.locator(".pending-message-bubble").count(), 0, "an upload cannot enqueue an incomplete mention");
+        assert.equal(await page.getByRole("textbox", { name: "Message", exact: true }).inputValue(), text, "the message stays in the box while it waits");
       });
 
       own = part.next();

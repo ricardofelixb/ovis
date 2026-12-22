@@ -51,9 +51,9 @@ export function groupAgentTabs<T extends Tab, P extends Pane>(tabs: readonly T[]
 }
 
 /** In a folded row, stop beside the visible neighbour crossed instead of passing its hidden jobs. */
-export function groupedTabBoundary(order: readonly string[], drawn: readonly string[], lead: number, id: string, boundary: number): number | null {
+export function groupedTabBoundary(order: readonly string[], drawn: readonly string[], lead: number, id: string, boundary: number, still = 0): number | null {
   const source = drawn.indexOf(id);
-  if (order.length === drawn.length || source < lead) return herdrTabBoundary(order, drawn, lead, id, boundary);
+  if (order.length === drawn.length || source < lead) return herdrTabBoundary(order, drawn, lead, id, boundary, still);
   const moved = movedTabOrder(drawn, id, boundary);
   if (moved === null) return null;
   const target = moved.indexOf(id);

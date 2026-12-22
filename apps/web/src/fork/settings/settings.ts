@@ -24,7 +24,6 @@ export interface ForkSettings {
   readAloud: boolean;
   /** The agents (sidebarPinKey) that read their new replies aloud on this device (voice/speakReplies.tsx). */
   speakingAgents: string[];
-  muteSubAgents: boolean;
   notes: boolean;
 }
 
@@ -35,13 +34,11 @@ export const FORK_DEFAULTS: ForkSettings = {
   foldSubAgents: false, hideBrand: false,
   piLiveVoice: false, replyAnimation: "paragraph",
   computerView: false, readAloud: false, speakingAgents: [],
-  muteSubAgents: true, notes: false,
+  notes: false,
 };
 
 export const FORK_SCOPE = {
   ...(Object.fromEntries(Object.keys(FORK_DEFAULTS).map((key) => [key, "device"])) as Record<keyof ForkSettings, "device">),
-  // the server's push alerts read it too (shared/fork/alerts.ts)
-  muteSubAgents: "shared",
 } as const;
 
 export function sanitizeForkSettings(record: Record<string, unknown>): ForkSettings {

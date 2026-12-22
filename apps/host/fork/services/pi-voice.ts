@@ -17,6 +17,7 @@ import { badRequest, jsonResponse, setRequestRoute } from "../../platform/http.t
 import { type PiVoiceCandidate, piVoiceSocketCandidates } from "../../agents/pi/pi.ts";
 import { sameOrigin } from "../../services/access/machine-security.ts";
 import { authenticatedWebSocket } from "../../platform/remote-websocket.ts";
+import { socketHandler } from "../../platform/socket-handler.ts";
 
 /**
  * Live voice with a Pi pane: this server relays frames between a phone's WebSocket and the unix
@@ -213,14 +214,15 @@ export class PiVoiceMachineRelay {
     this.#onEnd = options.onEnd;
     this.#lastSeen = options.now();
     this.#stopTimer = leaseOf(phone, options, () => this.#lastSeen, () => this.#end("closed", true));
-    pc.onopen = () => {
+    // a PC whose bridge has no voice yet refuses the upgrade: it closes without having opened
+    const close = () => this.#end(this.#opened ? "closed" : "unavailable", true);
+    pc.onopen = socketHandler(() => {
       this.#opened = true;
       for (const text of this.#waiting) pc.send(text);
       this.#waiting = [];
-    };
-    pc.onmessage = (event) => this.#fromPc(event.data);
-    // a PC whose bridge has no voice yet refuses the upgrade: it closes without having opened
-    pc.onclose = () => this.#end(this.#opened ? "closed" : "unavailable", true);
+    }, close);
+    pc.onmessage = socketHandler((event: MessageEvent) => this.#fromPc(event.data), close);
+    pc.onclose = socketHandler(close, close);
   }
 
   alive(): void {

@@ -1,3 +1,5 @@
+import type { AgentStatus } from "../../../packages/protocol/protocol.ts";
+import { knownStatus } from "../../../packages/protocol/agent-status.ts";
 import type { HerdrCoreLayout, HerdrIdentity, RuntimeName } from "../../../packages/protocol/machines.ts";
 import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../../../packages/protocol/hc-version.ts";
 import { MIN_HERDR_VERSION, supportedHerdrVersion } from "../herdr/version.ts";
@@ -64,6 +66,15 @@ const DETECTED_PROMPT_CARDS = { claude: true, codex: true };
 /** Ask the same set of screen readers on detection and on answer. No input authority is inferred. */
 export function checksPromptCards(runtime: RuntimeCapabilities, agent: string | null | undefined): boolean {
   return !!agent && (runtime.agents === "reported" || Object.hasOwn(DETECTED_PROMPT_CARDS, agent));
+}
+
+/**
+ * Whether a pane's screen is read for a card nothing else reports. Classic herdr already detects most prompts. Supplement
+ * just Claude and Codex using detection text from the running program, independent of a viewer's scroll position.
+ */
+export function readsPromptCards(runtime: RuntimeCapabilities, pane: { readonly agent?: string | null; readonly agent_status: AgentStatus }): boolean {
+  const status = knownStatus(pane.agent_status);
+  return checksPromptCards(runtime, pane.agent) && (status === "working" || status === "unknown");
 }
 
 /** A core can be older than the operations Ovis knows. Require its actual method list. */

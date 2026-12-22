@@ -26,14 +26,16 @@ import { gjcSessionFile, storeRelative } from "../../agents/common/held-transcri
 import { descendantArgv, windowsProcessStarted, windowsProcessTable } from "../../platform/windows-processes.ts";
 import { windowsBridgeFiles, windowsHost } from "./remote-host.ts";
 import { bridgeRegistry, descriptorPath, ensureBridgeRegistry, legacyRegistry, registerBridge } from "./bridge.ts";
-import { stopRegisteredBridge } from "./bridge-proof.ts";
+import { leftoverBridge, leftoverNow, stopRegisteredBridge } from "./bridge-proof.ts";
 import { registryUnsafe } from "./machine-setup.ts";
 import type { SshConnection } from "./ssh.ts";
+import { windowsCimBirth } from "../../platform/process-owner.ts";
 import { psQuote } from "../../platform/powershell.ts";
 import { startLine } from "../../herdr-core/core-wire-parts.ts";
 import { powershellNativeArgs, shellCommandLine } from "../../platform/shell-quote.ts";
 import { isAgyProcessName } from "../../agents/agy/agy-store.ts";
-import { windowsFileUsers } from "../../platform/windows-restart-manager.ts";
+import { windowsLockedFilesAsync } from "../../platform/windows-locked-files.ts";
+import { windowsFileUsersAsync } from "../../platform/windows-restart-manager.ts";
 import { ancestorsToRepoRoot } from "../../skills/walk.ts";
 import { startInteractiveWindowsHerdr } from "../../herdr-host/windows-herdr-start.ts";
 import * as ts from "typescript/ast";
@@ -292,20 +294,43 @@ it.skipIf(!onWindows)("stops skill discovery at the user's home whatever its let
   }
 }, 30_000);
 
-it.skipIf(!onWindows)("finds this process holding an open file through Restart Manager, then observes its release", () => {
+it.skipIf(!onWindows)("finds this process holding an open file through Restart Manager, then observes its release", async () => {
   const root = mkdtempSync(join(tmpdir(), "herdr-agy-native-"));
   const path = join(root, "conversation.lock");
   let fd: number | undefined;
   try {
     fd = openSync(path, "w+");
-    expect(windowsFileUsers([path])?.map(({ pid }) => pid)).toContain(process.pid);
+    expect((await windowsFileUsersAsync([path]))?.map(({ pid }) => pid)).toContain(process.pid);
     closeSync(fd);
     fd = undefined;
-    const after = windowsFileUsers([path]);
+    const after = await windowsFileUsersAsync([path]);
     expect(after).not.toBeNull();
     expect(after!.map(({ pid }) => pid)).not.toContain(process.pid);
   } finally {
     if (fd !== undefined) closeSync(fd);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it.skipIf(!onWindows)("tells a file somebody locked, as Codex locks a thread's, from one that is only open", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ovis-locked-native-"));
+  const kernel = dlopen("kernel32.dll", {
+    CreateFileW: { args: [FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr], returns: FFIType.ptr },
+    LockFileEx: { args: [FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.u32, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
+    CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+  });
+  const path = join(root, "thread.lock");
+  writeFileSync(path, "");
+  const whole = 0xffffffff, exclusive = 3; // LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, as Rust's File::try_lock
+  const handle = kernel.symbols.CreateFileW(Buffer.from(`${path}\0`, "utf16le"), 0xc0000000, 7, null, 3, 0x80, null);
+  try {
+    expect(await windowsLockedFilesAsync(root)).toEqual([]);
+    expect(kernel.symbols.LockFileEx(handle, exclusive, 0, whole, whole, Buffer.alloc(32))).toBe(1);
+    expect(await windowsLockedFilesAsync(root)).toEqual([{ name: "thread.lock", changed: lstatSync(path).ctimeMs }]);
+    kernel.symbols.CloseHandle(handle);
+    expect(await windowsLockedFilesAsync(root)).toEqual([]);
+  } finally {
+    kernel.close();
     rmSync(root, { recursive: true, force: true });
   }
 }, 30_000);
@@ -935,6 +960,25 @@ it.skipIf(!onWindows)("runs nothing an argument holds when herdr-core's PowerShe
   // the start lets through each one cmd reads as text, and no other
   expect(letThrough).toEqual(shells.map((shell) => ({ shell, started: passed })));
 }), 120_000);
+
+// the older helper's notice (bridge-proof.ts leftoverNow): asked of Windows itself, not of an answer handed in
+it.skipIf(!onWindows)("keeps an older helper's notice while its process runs and lets it go once it ended", async () => {
+  const ssh = { runPowerShell: async (script: string) => {
+    const ran = Bun.spawnSync(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64")], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+    if (ran.exitCode !== 0) throw new Error(ran.stderr.toString());
+    return ran.stdout.toString();
+  } } as unknown as SshConnection;
+  const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000);"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true });
+  try {
+    const birth = { platform: "win32", value: windowsCimBirth(child.pid)! };
+    const registered = { pid: child.pid, socket_path: `none-${crypto.randomUUID()}`, bundle_version: "60", managed_remote: true };
+    const known = leftoverBridge({ ...registered, birth }, "windows"), unknown = leftoverBridge(registered, "windows");
+    expect([await leftoverNow(ssh, known), await leftoverNow(ssh, unknown)]).toEqual(["runs", "runs"]);
+    expect(await leftoverNow(ssh, leftoverBridge({ ...registered, birth: { ...birth, value: "1000" } }, "windows"))).toBe("gone");
+    child.kill(); await child.exited;
+    expect([await leftoverNow(ssh, known), await leftoverNow(ssh, unknown)]).toEqual(["gone", "gone"]);
+  } finally { child.kill(); }
+}, 60_000);
 
 it.skipIf(!onWindows)("tells a process that ended from a running one while its handle is held, when its start can still be read (#7428)", async () => {
   const kernel = dlopen(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "kernel32.dll"), {

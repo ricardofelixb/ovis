@@ -1,34 +1,16 @@
-export const FILE_PANEL_DOCK_QUERY = "(min-width: 980px)";
+/** Room for a panel beside a pane (components/DocPanel.tsx). */
+export const DOC_PANEL_QUERY = "(min-width: 980px)";
 
 export const sidebar = {
   key: "ovis:sidebar-width",
   property: "--sidebar-user-w",
-  direction: 1,
   min: 240,
   max: (viewport: number) => Math.max(240, Math.min(520, Math.floor(viewport / 2))),
 };
 
-export const filePanel = {
-  key: "ovis:file-panel-width",
-  property: "--file-panel-user-w",
-  direction: -1,
-  min: 320,
-  // Keep 320px for the terminal even if the file panel has to shrink below its minimum.
-  max: (viewport: number, sidebarWidth: number) => Math.min(
-    Math.max(320, Math.min(900, Math.floor(viewport * 0.6))),
-    Math.floor(viewport - sidebarWidth - 320),
-  ),
-};
+export type PanelWidth = typeof sidebar;
 
-export interface PanelWidth {
-  key: string;
-  property: string;
-  direction: number;
-  min: number;
-  max: (viewport: number, occupied: number) => number;
-}
-
-export function clampWidth(panel: PanelWidth, width: number, max = panel.max(Infinity, 0)): number {
+export function clampWidth(panel: PanelWidth, width: number, max = panel.max(Infinity)): number {
   return Math.round(Math.min(max, Math.max(panel.min, width)));
 }
 
