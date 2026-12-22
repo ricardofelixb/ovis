@@ -15,6 +15,7 @@ for (const [runtime, core] of [[HERDR, false], [HERDR_CORE, true]] as const) {
     expect(runtime.seen).toBe(core ? "label" : null);
     expect(supportsJobs(runtime, methods)).toBe(core);
     for (const missing of methods) expect(supportsJobs(runtime, methods.filter(method => method !== missing))).toBe(false);
-    expect(supportsJobs({ ...runtime, runtime: "renamed" }, methods)).toBe(core);
+    const otherName = core ? HERDR.runtime : HERDR_CORE.runtime;
+    expect(supportsJobs({ ...runtime, runtime: otherName }, methods)).toBe(core);
   });
 }
