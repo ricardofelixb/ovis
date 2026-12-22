@@ -1,6 +1,25 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `62e125c66bdfc43fe56c7acbbc0ac140cf076404`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `9edb5c5ef644d8dc077f43aea3193a5811d4e268`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 9edb5c5ef
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/routes/dispatch.ts`, `apps/host/routes/request-admission.ts`, `apps/host/services/access/auth.ts` | Retire FAP routes and socket admission. Keep fork routes, Pi voice and Computer access checks. |
+| `apps/host/services/machines/machines-setup.ts`, `apps/host/services/machines/machines.ts`, `apps/host/services/machines/own-update.ts`, `apps/host/services/machines/prepare-run.ts` | Use the shared manager without losing hc twin detection or the source-derived bundle version. |
+| `apps/web/src/App.tsx`, `apps/web/src/AppHeader.tsx`, `apps/web/src/lib/useAppActions.ts` | Remove FAP controls and keep Places, Computer, and guarded pane selection. Hide Files and Changes while Computer is open. |
+| `apps/web/src/components/AgentSidebar.tsx` | Keep helper folds with upstream's status rules. |
+| `apps/web/src/components/ChatView.tsx` | Join upstream's loading, retry and delegation changes with the fork's live footer timing dependency. |
+| `apps/web/src/components/ChatWork.tsx`, `apps/web/src/components/chatClasses.ts` | Use one work card and keep Pi edit diffs and the content-width collapsed button. |
+| `apps/web/src/components/CommandPalette.appLayout.test.tsx` | Keep pane mark coverage and verify that idle results no longer show a badge. |
+| `apps/web/src/components/Markdown.tsx` | Use upstream's click-position diagram zoom and keep word fades. |
+| `apps/web/src/components/SettingsDialog.tsx` | Keep the Fork page in upstream's shared dialog. |
+| `packages/protocol/protocol.ts` | Retire the FAP and background-start exports, keep fork pane fields and the extracted account move contract. |
+| `scripts/conventions.test.ts` | Use the SHA-based size ratchet and retain the original role list for older fork records. |
+| `bun.lock` | Regenerate from upstream's lock with Bun 1.5.0 and the fork's Notes dependencies. |
+
+`29ddd05ae` and `d0c2848c7` replace the FAP surface and transport with native delegation; Computer and Pi voice are separate. `1e5715cb6` replaces idle palette status badges, while active badges and pane marks remain.
 
 ## Upstream sync to 62e125c66
 
