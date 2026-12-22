@@ -84,8 +84,13 @@ async function checkComputer(page: Page) {
   await page.locator(".chat-turn-agent").first().waitFor();
 }
 
+async function openMore(page: Page) {
+  await page.locator(".app-header").getByRole("button", { name: /^More\b/ }).click();
+  return page.getByRole("menu", { name: "More", exact: true });
+}
+
 async function checkPullRequestsOverview(page: Page) {
-  await page.locator(".app-header").getByRole("button", { name: "Pull requests", exact: true }).click();
+  await (await openMore(page)).getByRole("menuitem", { name: "Pull requests", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /^Pull requests/ });
   await dialog.getByRole("button", { name: /start workspaces from Git\/Issue\/PR URLs/ }).waitFor();
   // The sidebar also reads this endpoint for its badges. Exercise the overview's explicit refresh.
@@ -104,7 +109,9 @@ async function checkGithub(page: Page, url: string, enabled: boolean) {
   const github = drawer.getByRole("button", { name: "Pull requests", exact: true });
   if (!enabled) {
     assert.equal(await github.count(), 0, "the shared switch hides the fork inbox");
-    assert.equal(await page.locator(".app-header").getByRole("button", { name: "Pull requests", exact: true }).count(), 0, "the shared switch hides the workspace overview");
+    const more = await openMore(page);
+    await more.waitFor();
+    assert.equal(await more.getByRole("menuitem", { name: "Pull requests", exact: true }).count(), 0, "the shared switch hides the workspace overview");
     return;
   }
   await checkPullRequestsOverview(page);
