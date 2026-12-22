@@ -46,6 +46,7 @@ export async function checkNotificationView(browser: Browser, origin: string): P
       mkdirSync(process.env.UI_EVIDENCE_DIR, { recursive: true });
       await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, "notification-chat-one-shot.png") });
     }
+    await row(agent).hover();
     await row(agent).click();
     await shows(agent, "Live terminal");
 
