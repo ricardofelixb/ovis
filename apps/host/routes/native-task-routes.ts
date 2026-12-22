@@ -77,7 +77,9 @@ export interface WorkerClock { now(): number; sleep(ms: number): Promise<void> }
 const pause = (ms: number) => Bun.sleep(ms);
 const HOST_CLOCK: WorkerClock = { now: () => Date.now(), sleep: pause };
 
-const TASK_PROCESS_READ = new Map<TaskAgent, typeof codexProcessesOf>([["codex", codexProcessesOf]]);
+const TASK_PROCESS_READ = new Map<TaskAgent, typeof codexProcessesOf>([
+  ["codex", (paneId, info) => codexProcessesOf(paneId, info)],
+]);
 const UNTOLD_TASK_PROMPT = new Map<TaskAgent, (screen: string) => boolean>([
   ["codex", codexStartScreenUnused],
   ["claude", (screen) => claudeInputBoxContent(screen)?.startsWith("❯") === true],
