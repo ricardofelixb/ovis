@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { selectUnitFiles, unitShard } from "./fork-unit-shard.ts";
@@ -22,6 +22,15 @@ it("uses upstream's unit file boundary, including Copilot, with no hidden exclus
   const integration = ["apps/host/a.contract.test.ts", "apps/host/services/updates/updater.test.ts", "apps/host/herdr/a.test.ts", "apps/host/pty/a.test.ts"];
   const root = fixture(Object.fromEntries([...unit, ...integration, "shared/stale.test.ts", "other/a.test.ts", "apps/web/src/not-a-test.ts", "src/stale.test.tsx"].map((name) => [name, ""])));
   expect(selectUnitFiles(root)).toEqual(unit.sort());
+});
+
+it("fetches every release fixture used by upstream's unit tests", () => {
+  const refs = (workflow: string) => readFileSync(resolve(import.meta.dir, "../.github/workflows", workflow), "utf8")
+    .match(/refs\/tags\/[^:\s]+:refs\/tags\/[^\s)]+/g) ?? [];
+  const upstream = refs("ci.yml");
+  expect(upstream.length).toBeGreaterThan(0);
+  const fork = new Set(refs("fork-ci.yml"));
+  expect([...new Set(upstream)].filter((ref) => !fork.has(ref))).toEqual([]);
 });
 
 it("splits the sorted list deterministically and covers every file exactly once", () => {
