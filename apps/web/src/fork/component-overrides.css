@@ -5,7 +5,7 @@
   border: var(--hairline) solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-menu);
   pointer-events: none;
 }
 
