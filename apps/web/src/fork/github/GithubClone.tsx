@@ -1,14 +1,11 @@
-import { useEffect, useId, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 
 import type { GithubClonePlace, GithubPull } from "../../../../../packages/protocol/github.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { getJson, sendJson } from "../../lib/api.ts";
 import { host } from "../../lib/host.ts";
 import { useT } from "../../lib/i18n.ts";
-import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
-import { useSheetSwipe } from "../../lib/sheets.ts";
-import { useFocusTrap } from "../../lib/useFocusTrap.ts";
+import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "../../components/ui/Dialog.tsx";
 
 const { createWorkspace } = host.workspaces;
 
@@ -29,14 +26,11 @@ const placeOf = (repository: string, path: string | null): Promise<GithubClonePl
  */
 export function GithubCloneDialog({ pull, onOpened, onClose }: { pull: GithubPull; onOpened(this: void, workspaceId: string): void; onClose(this: void): void }) {
   const t = useT();
-  const id = useId();
+  const folder = useRef<HTMLInputElement>(null);
   const [text, setText] = useState<string | null>(null);
   const [place, setPlace] = useState<GithubClonePlace | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const surface = useFocusTrap<HTMLFormElement>(true, {});
-  useSheetSwipe(surface, busy ? null : onClose);
-  usePhoneSheetBack(() => { if (busy) return false; onClose(); });
 
   // the suggestion first, then the folder as typed, a moment after the last key
   useEffect(() => {
@@ -69,30 +63,26 @@ export function GithubCloneDialog({ pull, onOpened, onClose }: { pull: GithubPul
     : place.state === "same" ? t("{repo} is already here; it opens as it is.", { repo: pull.repository })
     : place.state === "taken" ? t("Something else is in this folder. Choose another.")
     : null;
-  return createPortal(
-    <div className="modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-      <form ref={surface} className="modal confirm-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}
-        onSubmit={(event) => { event.preventDefault(); void go(); }}
-        onKeyDown={(event) => { if (event.key === "Escape" && !busy) { event.stopPropagation(); onClose(); } }}>
-        <header className="modal-header"><h2 className="modal-title" id={`${id}-title`}>{t("Clone {repo}", { repo: pull.repository })}</h2></header>
-        <div className="modal-body">
-          <label className="field">
-            <span className="field-label">{t("Folder")}</span>
-            <input className="input" autoFocus autoComplete="off" spellCheck={false} dir="ltr" disabled={busy} value={text ?? ""} placeholder="~/Projects"
-              onChange={(event) => setText(event.target.value)} />
-            <span className="field-hint">{pull.account ? t("Cloned as {account}", { account: pull.account }) : null}</span>
-          </label>
-          {status !== null && <p className={place?.state === "taken" ? "confirm-error" : "field-hint"} role="status">{status}</p>}
-          {problem !== null && <p className="confirm-error" role="alert">{problem}</p>}
-        </div>
-        <footer className="modal-footer">
-          <button type="button" className="btn" disabled={busy} onClick={onClose}>{t("Cancel")}</button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !current || place.state === "taken"}>
-            {busy ? t("Cloning…") : place?.state === "same" && current ? t("Open and checkout") : t("Clone and checkout")}
-          </button>
-        </footer>
-      </form>
-    </div>,
-    document.body,
+  return (
+    <UiDialog className="confirm-dialog" busy={busy} onClose={onClose} initialFocus={folder}
+      render={<form onSubmit={(event) => { event.preventDefault(); void go(); }} />}>
+      <UiDialogHeader><UiDialogTitle>{t("Clone {repo}", { repo: pull.repository })}</UiDialogTitle></UiDialogHeader>
+      <UiDialogBody>
+        <label className="field">
+          <span className="field-label">{t("Folder")}</span>
+          <input ref={folder} className="input" autoComplete="off" spellCheck={false} dir="ltr" disabled={busy} value={text ?? ""} placeholder="~/Projects"
+            onChange={(event) => setText(event.target.value)} />
+          <span className="field-hint">{pull.account ? t("Cloned as {account}", { account: pull.account }) : null}</span>
+        </label>
+        {status !== null && <p className={place?.state === "taken" ? "confirm-error" : "field-hint"} role="status">{status}</p>}
+        {problem !== null && <p className="confirm-error" role="alert">{problem}</p>}
+      </UiDialogBody>
+      <UiDialogFooter>
+        <button type="button" className="btn" disabled={busy} onClick={onClose}>{t("Cancel")}</button>
+        <button type="submit" className="btn btn-primary" disabled={busy || !current || place.state === "taken"}>
+          {busy ? t("Cloning…") : place?.state === "same" && current ? t("Open and checkout") : t("Clone and checkout")}
+        </button>
+      </UiDialogFooter>
+    </UiDialog>
   );
 }

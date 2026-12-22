@@ -1,6 +1,43 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `62e125c66bdfc43fe56c7acbbc0ac140cf076404`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `abcc41b2fd4111cb75702a193d8157de53f6b5b5`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to abcc41b2f
+
+| Conflict | Resolution |
+| --- | --- |
+| `.claude/skills/verify-status-collector/pins.json` | Regenerate the pins for upstream's status collection across subscription gaps while retaining the fork's destination workspace on pane moves. |
+
+No fork feature is replaced.
+
+## Upstream sync to 3d8d9f089
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/routes/native-task-routes.ts` | Keep the fork's per-agent dispatch tables and use upstream's worker clock, busy status and wait transitions. |
+| `scripts/light-runner-workflow.test.ts` | Keep the fork's manual full-run caller in upstream's exact caller list. Upstream's `86b203666` now verifies the route input in its exact list of `hosted_only` reads, replacing the duplicate assertion. |
+| `bun.lock` | Regenerate from upstream's lock with Bun 1.5.0 and keep the fork's Notes dependencies. |
+
+No fork feature is replaced. The fork's manual full workflow still uses GitHub-hosted runners.
+
+## Upstream sync to 9edb5c5ef
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/routes/dispatch.ts`, `apps/host/routes/request-admission.ts`, `apps/host/services/access/auth.ts` | Retire FAP routes and socket admission. Keep fork routes, Pi voice and Computer access checks. |
+| `apps/host/services/machines/machines-setup.ts`, `apps/host/services/machines/machines.ts`, `apps/host/services/machines/own-update.ts`, `apps/host/services/machines/prepare-run.ts` | Use the shared manager without losing hc twin detection or the source-derived bundle version. |
+| `apps/web/src/App.tsx`, `apps/web/src/AppHeader.tsx`, `apps/web/src/lib/useAppActions.ts` | Remove FAP controls and keep Places, Computer, and guarded pane selection. Hide Files and Changes while Computer is open. |
+| `apps/web/src/components/AgentSidebar.tsx` | Keep helper folds with upstream's status rules. |
+| `apps/web/src/components/ChatView.tsx` | Join upstream's loading, retry and delegation changes with the fork's live footer timing dependency. |
+| `apps/web/src/components/ChatWork.tsx`, `apps/web/src/components/chatClasses.ts` | Use one work card and keep Pi edit diffs and the content-width collapsed button. |
+| `apps/web/src/components/CommandPalette.appLayout.test.tsx` | Keep pane mark coverage and verify that a quiet idle badge still names the state for screen readers. |
+| `apps/web/src/components/Markdown.tsx` | Use upstream's click-position diagram zoom and keep word fades. |
+| `apps/web/src/components/SettingsDialog.tsx` | Keep the Fork page in upstream's shared dialog. |
+| `packages/protocol/protocol.ts` | Retire the FAP and background-start exports, keep fork pane fields and the extracted account move contract. |
+| `scripts/conventions.test.ts` | Use the SHA-based size ratchet and retain the original role list for older fork records. |
+| `bun.lock` | Regenerate from upstream's lock with Bun 1.5.0 and the fork's Notes dependencies. |
+
+`29ddd05ae` and `d0c2848c7` replace the FAP surface and transport with native delegation; Computer and Pi voice are separate. `1e5715cb6` makes idle palette badges quiet without removing their accessible names; pane marks stay.
 
 ## Upstream sync to 62e125c66
 
@@ -1116,13 +1153,13 @@ Total inventoried: **284 upstream-owned paths** (282 modified and 2 deleted at t
 
 ## CI
 
-`fork-ci.yml` runs on PRs, pushes to main and manual dispatch, on `ubuntu-24.04`. New runs cancel older runs for the ref. Independent jobs check types/generated types/themes/build, run four deterministic unit-file shards, and build/run fork browser regressions plus changed regression/QA scripts whose bytes differ from upstream. Changes are measured against the PR base or push's previous commit. Each job has a 10-minute timeout; **`Fork CI`** is the final, always-run gate and fails unless every job succeeds. Dependencies, Node and hosted Chromium follow upstream's pinned setup/cache paths. There are no integration/native/release jobs.
+`fork-ci.yml` runs on PRs, pushes to main and manual dispatch, on `ubuntu-24.04`. New runs cancel older runs for the ref. Independent jobs check types/generated types/themes/build, run four deterministic unit-file shards, and build/run fork browser regressions plus changed regression/QA scripts whose bytes differ from upstream. Changes are measured against the PR base or push's previous commit. Each job has a 10-minute timeout; **`Fork CI`** is the final, always-run gate and fails unless every job succeeds. Dependencies, Node and hosted Chromium follow upstream's pinned setup/cache paths. The unit jobs fetch the pinned release fixtures from `ovis-sh/ovis`, and `scripts/fork-unit-shard.test.ts` checks them against upstream CI. There are no integration/native/release jobs.
 
 Expected warm-cache wall times (not GitHub measurements): typecheck/build **1-2 minutes**, each unit shard **1-3 minutes**, normal fork-only browser **1-3 minutes**, final gate **under 15 seconds**. The target is **2-3 minutes total**, not a guarantee for large diffs or cold Chromium installs. After filtering restored upstream copies, this migration PR selects **4 scripts**: `file-viewer-regression.ts`, `fork-features-regression.ts`, `fork-preferences-regression.ts` and `inbox-mode-demo-regression.ts`. None needs the external Docker SSH fixture. Inbox previously took 294 seconds, so this PR's browser job is more likely **5-7 minutes**, still subject to the 10-minute cap. No Copilot exclusion is present.
 
 The fork unit jobs opt into upstream's `setup-ci` Rust PTY host. The private sign-in tests need it even though the unit jobs do not start a herdr session. `scripts/fork-unit-shard.ts` shares upstream's unit file discovery and keeps each file in an isolated process/group. `--shard k/4 --list` prints a dry-run JSON list. `fork-browser.ts --list` previews selection. The job shallow-fetches upstream main by URL and compares changed scripts byte-for-byte with that fetched commit; scripts absent upstream and all `fork-*-regression.ts` scripts run. If fetching fails, it logs a warning and runs all changed scripts. Selected scripts missing from the serial list are registered only in the disposable CI checkout and the file is restored on success or failure. No upstream workflow was edited.
 
-**Repository settings completed by the maintainer:** all upstream workflows are disabled, and main's sole required check is **`Fork CI`**, from the GitHub Actions app. `fork-full.yml` is manual-only and calls `./.github/workflows/ci.yml` via `workflow_call`; disabled workflows still run when called. Full checks are optional, not part of the gate. This implementation did not change repository settings.
+**Repository settings completed by the maintainer:** all upstream workflows are disabled, and main's sole required check is **`Fork CI`**, from the GitHub Actions app. `fork-full.yml` is manual-only and calls `./.github/workflows/ci.yml` via `workflow_call`; disabled workflows still run when called. The caller grants read access to pull requests for the upstream CI verdict. Full checks are optional, not part of the gate. This implementation did not change repository settings.
 
 To undo the settings change, deliberately re-enable upstream workflows (including release/deploy workflows), then replace the fork gate with the project's three upstream required checks. These commands are documentation only; they were not run:
 

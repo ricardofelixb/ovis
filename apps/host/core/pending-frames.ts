@@ -3,9 +3,11 @@
  * once, Send now, Discard and Edit, and a held copy sent again. It reads the delivery's state through the values
  * createPendingDelivery hands it once (PendingFramesContext), the same objects its queue, leases and receipts live in.
  */
+import { countRuntime } from "../runtime/quality.ts";
 import { agyBinding } from "../panes/agy-selection.ts";
 import { InputDraftError, pendingFault, pendingText, submitFraming, WithheldEnterError, type WithheldAction } from "./composer.ts";
 import { type Client, type SocketLike, connectionOf, send } from "./connections.ts";
+import { hostConnection } from "./connection-kinds.ts";
 import { ATTACH_HELD_MESSAGE } from "./terminal-process.ts";
 import type { HerdrPane, PendingMessage, PendingRemoval } from "../../../packages/protocol/protocol.ts";
 import { withCheck } from "../herdr/channel.ts";
@@ -111,7 +113,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
     if (!command) return;
     commands.delete(key);
     commands.set(key, { ...command, at: elapsed() });
-  });
+  }, send);
   const pendingFrames = {
     tasks,
     "task-lookup"(client: Client, message: Frame<"task-lookup">): void {
@@ -134,6 +136,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
       // the code-owned name of the check behind the refusal being answered, for the log line only
       let refusedCheck: string | undefined;
       const result = (ok: boolean, code?: string, text?: string, accepted?: PendingMessage, draft?: string | null, box?: string | null, typedNow = false, sendingAt?: string) => {
+        countRuntime(ok ? "submit_accepted" : "submit_refused");
         if (!ok && code) logSubmitRefused(code, refusedCheck, message.queue_agent !== undefined && isQueueAgent(message.queue_agent) ? message.queue_agent : undefined, message.delivery === "queue" || message.delivery === "hold" ? message.delivery : "now");
         const fault = !ok && code && uncertain ? { code, message: text } : undefined;
         if ((ok || fault) && claim) {
@@ -151,7 +154,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
           commands.set(claim.key, { hash: claim.hash, at: elapsed(), pending, fault });
         }
         if (claim) {
-          if (accepted) tasks.accepted(claim.key, accepted.id, accepted.state === "held");
+          if (accepted) tasks.accepted(claim.key, accepted, pending.get(client, message.pane_id, accepted.id)?.inFlight);
           else if (ok) tasks.typed(claim.key);
           // a refusal typed nothing; one after a write may have
           else tasks.report(claim.key, fault ? "outcome_unknown" : "failed");
@@ -299,7 +302,7 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
           const enqueue = async (canRecover: boolean): Promise<SubmitReply> => {
             const text = pendingText(message.text);
             const mark = pending.mark(message.pane_id);
-            const acceptWaitingCard = capabilities().agents === "reported" || message.delivery === "hold" || cardWaiting(message.pane_id);
+            const acceptWaitingCard = capabilities().agents === "reported" || message.delivery === "hold";
             let context: PendingContextRead;
             try {
               context = await pendingContext(client, message.pane_id, lease!, undefined, false, false, acceptWaitingCard, arrival.omoDisplayedSession);
@@ -547,10 +550,11 @@ export function createPendingFrames({ messageWriter, captureTarget, options, cli
             if (queuable && typedDuringStart()) throw new HerdrError(TYPED_WHILE_WAITING.code, TYPED_WHILE_WAITING.message);
           };
           authorize();
-          const standaloneCodexCommand = !arrival.codexServedAtArrival
+          const delegated = hostConnection(client.data);
+          const standaloneCodexCommand = !delegated && !arrival.codexServedAtArrival
             && isStandaloneCodexCommand(current?.pane, current?.pane ? prepareCommandSend(current.pane, framed.text) : undefined);
           const turn = await submitText(message.pane_id, framed.text, framed.payload, arrivedAt, message.typed === true, authorize, {
-            nonPiOnly: true, verified: current?.identity, clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id), withheld: withheldAction(),
+            nonPiOnly: true, delegated, verified: current?.identity, clearDraft: message.clear_draft, confirmation: draftConfirmations.get(client)?.get(message.pane_id), withheld: withheldAction(),
             sendAnyway: message.send_anyway === true, agentOnly, sendNow: message.resend_id !== undefined, afterWriteFailure,
             writer: messageWriter("composer", client, message.pane_id, current?.identity, {
               pane: current?.pane, agentOnly,

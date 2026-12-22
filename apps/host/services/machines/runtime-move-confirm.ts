@@ -1,9 +1,32 @@
+import { OPENCODE_LAST_SEEN_SOURCE } from "../../../../packages/protocol/opencode-session.ts";
+import { claudeForegroundSession, isClaudeProcess } from "../../agents/claude/claude-sessions.ts";
+import { openRollouts } from "../../agents/codex/codex-processes.ts";
+import { defaultCodexHome } from "../../agents/codex/codex-home.ts";
+import { rolloutHeader } from "../../agents/codex/codex-rollout-paths.ts";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { userHome } from "../../../../packages/protocol/user-home.ts";
 import { readAgyStore } from "../../agents/agy/agy-store.ts";
 import { defaultOmoAgentDir, omoForegroundSession } from "../../agents/omo/omo.ts";
 import { paneGet, paneProcessInfo } from "../../herdr/client.ts";
+
+type ProcessInfo = NonNullable<Awaited<ReturnType<typeof paneProcessInfo>>>;
+const FRONT_SESSION_READERS = new Map<string, (paneId: string, id: string, info: ProcessInfo) => Promise<number | null>>([
+  ["claude", async (_paneId, id, info) => {
+    const active = (info.foreground_processes ?? []).filter(({ name, argv0, argv }) => isClaudeProcess({ name, argv0: argv0 ?? undefined, argv: argv ?? undefined }));
+    return active.length === 1 && await claudeForegroundSession(active) === id ? active[0]!.pid : null;
+  }],
+  ["codex", async (paneId, id, info) => {
+    const { open, complete, codexProcesses } = await openRollouts(paneId, defaultCodexHome(), info);
+    if (!complete || open.size !== 1 || codexProcesses.length !== 1) return null;
+    const [path] = open;
+    return path && rolloutHeader(path)?.["id"] === id ? codexProcesses[0]!.pid : null;
+  }],
+]);
+const STORE_SESSION = { agy: "agy", omo: "omo" } as const;
+
+/** Moves must verify the process itself for these agents, even if herdr reports a session. */
+export const needsVerifiedMoveHolder = (agent: string): boolean => FRONT_SESSION_READERS.has(agent);
 
 // Earlier sessions and the destination launcher both use the server's stores.
 export function moveStore(agent: "agy" | "omo"): string {
@@ -34,4 +57,33 @@ export async function resumedAgentPid(agent: "agy" | "omo", paneId: string, sess
     }
     return owner;
   } catch { return null; }
+}
+
+/** A launch argument is only a request. Check what the foreground process actually opened. */
+export async function confirmedSessionPid(agent: string, paneId: string, id: string, socket?: string): Promise<number | null> {
+  if (Object.hasOwn(STORE_SESSION, agent)) return resumedAgentPid(STORE_SESSION[agent as keyof typeof STORE_SESSION], paneId, id, socket);
+  const info = await paneProcessInfo(paneId, socket);
+  if (!info || info.other_machine || info.pane_id !== paneId) return null;
+  const read = FRONT_SESSION_READERS.get(agent);
+  if (read) return read(paneId, id, info);
+  const front = info.foreground_processes ?? [];
+  const pane = await paneGet(paneId, socket);
+  const session = pane.agent_session;
+  return pane.pane_id === paneId && pane.agent === agent && session?.agent === agent && session.kind === "id" && session.value === id
+    && session.source !== OPENCODE_LAST_SEEN_SOURCE && front.length === 1 ? front[0]!.pid : null;
+}
+
+export async function confirmReopened(paneId: string, session: string, agent: string, socket?: string): Promise<boolean> {
+  let seen: { pid: number; at: number } | null = null;
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline;) {
+    const pid = await confirmedSessionPid(agent, paneId, session, socket).catch(() => null);
+    if (!pid) {
+      if (seen !== null) return false;
+    } else if (seen === null) {
+      seen = { pid, at: Date.now() };
+    } else if (seen.pid !== pid) return false;
+    else if (Date.now() - seen.at >= 3_000) return true;
+    await Bun.sleep(250);
+  }
+  return false;
 }

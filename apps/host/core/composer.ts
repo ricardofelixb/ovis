@@ -3,12 +3,14 @@ import { agentSessionKey, OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, sessionBinding 
 import { agySelection } from "../panes/agy-selection.ts";
 import { withoutTrailingBreaks } from "../../../packages/protocol/launch-rules.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
-import { displayWidth, secretPrompt } from "../../../packages/protocol/secret-prompt.ts";
+import { displayWidth, firstGraphemeWidth, secretPrompt } from "../../../packages/protocol/secret-prompt.ts";
+import { CODEX_BUSY_MESSAGE, CODEX_TARGET_REFUSALS, codexTerminalRefusal } from "../../../packages/protocol/submit.ts";
 import { AGENT_INPUT_DRAFT_MESSAGE, CLAUDE_FOLDED_DRAFT_MESSAGE, FALLBACK_ENTER_WITHHELD_MESSAGE, GROK_SEND_UNCONFIRMED_MESSAGE, NO_AGENT_MESSAGE, submitNotTyped, WITHHELD_CHANGED_MESSAGE, WITHHELD_WORKING_MESSAGE } from "../../../packages/protocol/submit-outcome.ts";
 import { withCheck } from "../herdr/channel.ts";
 import { HerdrError, paneProcessInfo, paneRead, paneScrollInfo, type ProcessInfo, faultOf, type HerdrFailureView } from "../herdr/client.ts";
 import { claudeGeneration, claudeWriteTarget, localClaude, selectedPane as paneGet } from "../agents/claude/claude-selection.ts";
-import { ovisWriter, type Writer, admitted, inputController } from "../terminal/input-ledger.ts";
+import { ovisWriter, type Writer, admitted, inputController, inputLedger } from "../terminal/input-ledger.ts";
+import { PasteWatch } from "./paste-watch.ts";
 import { mirrorInput } from "../terminal/mirror-input.ts";
 import { closeMention, type HarnessTask } from "../agents/common/command-driver.ts";
 import { servedSelection, servesCommands } from "../approvals/codex.ts";
@@ -30,7 +32,7 @@ import { omoHoldsNow } from "../agents/omo/omo.ts";
 import { isPiProcess } from "../agents/pi/pi.ts";
 import { processAgent } from "../../../packages/hc/agent-identity.ts";
 import { processEnviron } from "../platform/process-env.ts";
-import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudeWrappedPasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
+import { CLAUDE_CLEAR_INPUT_KEYS, claudeBoxRows, claudeClearableDraft, claudeDraftRows, claudeFoldedPasteMatches, claudePasteEndMatches, claudePasteMatches, claudeInputBoxContent, claudeInputDraft, isClaudeHeld, foldedPlaceholder, claudeInputEmpty, claudeRestoredDraft, claudeRewindOpen, claudeSendAnywayBox, claudeSendAnywayMatches, historyEndShowsLive, sameAnsiBottom, samePlainBottom, viewportShowsLive } from "../agents/claude/claude-input.ts";
 import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
 import { bindCommandProcess, heldCandidate, lastChatSubmitted, noteCommandEvidence, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { codexQuestionsCollapsed, parseInteractivePrompt } from "../panes/prompt-read.ts";
@@ -363,6 +365,37 @@ async function freeAgentPicker(paneId: string, agent: string): Promise<string> {
 }
 
 /**
+ * hc's terminal.read joins soft wraps, but the ANSI paint keeps physical rows. A fresh
+ * Claude often still shows a launch command wider than the pane. Account for extra
+ * rows only above the box, at the full rule width, preserving every word and hard break.
+ */
+function hcWrappedAboveClaudeBox(colors: string, live: string, boxRows: number | null): boolean {
+  if (boxRows === null || !samePlainBottom(colors, live, boxRows)) return false;
+  const rows = (screen: string) => Bun.stripANSI(screen).trimEnd().split(/\r?\n/).map(row => row.trimEnd());
+  const plain = rows(live), painted = rows(colors);
+  if (painted.length <= plain.length) return false;
+  const width = displayWidth(plain.at(-boxRows)!);
+  const start = painted.length - boxRows;
+  let at = 0;
+  for (const line of plain.slice(0, -boxRows)) {
+    let offset = 0;
+    for (;;) {
+      if (at >= start) return false;
+      const row = painted[at++]!;
+      if (!line.startsWith(row, offset)) return false;
+      offset += row.length;
+      if (offset === line.length) break;
+      // The paint trims trailing spaces. Restore only spaces present in the joined line
+      // up to the margin. A two-column grapheme wraps with one column still free.
+      let left = width - displayWidth(row);
+      while (left > 0 && line[offset] === " ") { offset++; left--; }
+      if (left !== 0 && !(left === 1 && firstGraphemeWidth(line.slice(offset)) === 2)) return false;
+    }
+  }
+  return at === start;
+}
+
+/**
  * herdr reports Claude Code idle with its rewind dialog up, which shows no input box: on a Summarize row the message
  * and its Enter would go to the add-context field and summarize the conversation. Any other dialog Claude draws in the
  * box's place (`/model`'s list, `/add-dir`'s confirmation, an approval or a question no reader made out) is told by
@@ -397,7 +430,9 @@ export async function claudeBoxReads(paneId: string): Promise<[string, string | 
   // down, and only if a colored read taken last, after the live one, is the same, colors included: a suggestion
   // accepted with Tab keeps its words and changes only its colors
   const boxRows = claudeBoxRows(live);
-  if (!viewportShowsLive(scrollBefore, scrollAfter, colors, before, live, boxRows)) return [live, null];
+  if (!viewportShowsLive(scrollBefore, scrollAfter, colors, before, live, boxRows)
+    && !(scrollBefore === null && scrollAfter === null && capabilities().attach === "hc"
+      && before === live && hcWrappedAboveClaudeBox(colors, live, boxRows))) return [live, null];
   const colorsAfter = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
   return [live, sameAnsiBottom(colorsAfter, colors, boxRows) ? colors : null];
 }
@@ -507,8 +542,11 @@ async function claudeInputFault(pane: HerdrPane): Promise<HerdrError | undefined
   return new HerdrError("agent_not_ready", "Wait for Claude to finish starting before sending.");
 }
 
-/** `withheld`: the paste must still be there, as Send it and Take it back require; an empty box is not ready for them */
-type ClaudeInput = { restored: string } | { box: string } | { clear: string } | { pasted: string; over?: string | null | undefined; withheld?: true };
+/**
+ * `withheld`: the paste must still be there, as Send it and Take it back require; an empty box is not ready for them.
+ * `watch`: vouches for the rows a scrolled box does not show; without it such a box is never taken for the paste
+ */
+type ClaudeInput = { restored: string } | { box: string } | { clear: string } | { pasted: string; over?: string | null | undefined; withheld?: true; watch?: PasteWatch };
 
 /** Whitespace that ends a paste is cut from the row that shows it: hc's text read drops it at the row's end. */
 const rowEndTrimmed = (pasted: string): string | undefined => {
@@ -540,11 +578,11 @@ export async function claudeInputReady(paneId: string, cols: number | undefined,
   if (!draft) return !expected || (!("withheld" in expected && expected.withheld) && (claudeInputBoxContent(screen) ?? "❯") === "❯");
   if (!expected) return false;
   if (claudeRestoredDraft(screen, colors, expected.pasted, true) !== null) return true;
-  // A later draft can have the same visible wrap or folded placeholder.
+  // A later draft can have the same visible wrap, last rows or folded placeholder.
   // Never use those as evidence to clear it or accept a withheld Enter.
   if (expected.withheld) return false;
-  return claudeFoldedPasteMatches(screen, expected.pasted)
-    || (colors !== null && claudeWrappedPasteMatches(screen, expected.pasted));
+  return claudeFoldedPasteMatches(screen, expected.pasted) || (colors !== null
+    && (claudePasteMatches(screen, expected.pasted) || (claudePasteEndMatches(screen, expected.pasted) && expected.watch?.vouches() === true)));
 }
 
 /** The chat's own last message, which Claude put back folded into one paste placeholder, by Claude's own records (#3563). */
@@ -571,6 +609,8 @@ export function maskedPrompt(screen: string, cols: number | undefined): boolean 
 }
 
 interface Submission {
+  /** Only the host's own delegation connection sends task text, never a Chat command. */
+  delegated?: boolean;
   /** The pending router sends Pi through the branch-bound writer. It cannot use this generic fallback. */
   nonPiOnly?: boolean;
   /**
@@ -670,7 +710,8 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
     const nowPi = async (pane: HerdrPane | undefined): Promise<boolean> => await paneIs(pane, "pi")
       && !(verified?.agent === "omo" && verified.omoSession != null && pane?.terminal_id === verified.terminalId
         && await omoNow(pane, verified.omoSession));
-    const unsupported = () => new HerdrError("session_target_unsupported", "This operation cannot address the selected conversation. Nothing was sent.");
+    const unsupported = (message = "This operation cannot address the selected conversation. Nothing was sent.") =>
+      new HerdrError("session_target_unsupported", message);
     if (expectedTarget !== undefined && (!agentOnly || fromTerminal || sendAnyway || clearDraft !== undefined)) throw unsupported();
     let clearedDraft = false;
     let writeStarted = false;
@@ -949,10 +990,15 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           // the last look waited on herdr: the device may have lost its access meanwhile
           inTime();
         }
-        if (pane) command = prepareCommandSend(pane, text, beforeScreen);
+        // A task has no TUI commands or attachments. Keep its exact text, including leading
+        // command examples, on the thread-bound turn/start path with the usual write guards.
+        const driver = agentDriver(agent);
+        const codex = driver === agentDriver("codex");
+        const codexTask = submission.delegated && codex && expectedTarget !== undefined;
+        if (pane && !codexTask) command = prepareCommandSend(pane, text, beforeScreen);
         // an older app's bare /resume (command-sends.ts olderAppResume): answered as pane-only, nothing typed
         if (command?.withheld) {
-          if (expectedTarget !== undefined) throw unsupported();
+          if (expectedTarget !== undefined) throw unsupported(codex ? CODEX_TARGET_REFUSALS.slash : undefined);
           noteSubmitted(paneId, text, recorded(command));
           return;
         }
@@ -1080,8 +1126,8 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         // a Codex on the server Ovis started for it takes plain text as a turn of its thread, at rest: nothing joins what
         // is typed in its own box, and none of its own screens takes it. Into a turn that thread runs, a message sent at
         // once is typed as before: it is the user's own send
-        const nativeText = agentDriver(agent).text;
-        if (pane && !command && clearDraft === undefined && !sendAnyway && nativeText?.accepts(text, sent)) {
+        const nativeText = driver.text;
+        if (pane && !command && clearDraft === undefined && !sendAnyway && nativeText && (codexTask || nativeText.accepts(text, sent))) {
           if (expectedTarget !== undefined) requireTarget(await paneGet(paneId));
           if (expectedTarget !== undefined && !nativeText.sessionBound) throw unsupported();
           const selected = pane;
@@ -1098,6 +1144,12 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (refused !== undefined) throw refused;
           writeStarted = false;
           inTime();
+          if (codex && expectedTarget !== undefined) {
+            const live = await paneGet(paneId);
+            requireTarget(live);
+            if (viaData?.turn === "running" || live.agent_status === "working") throw new HerdrError("agent_not_ready", CODEX_BUSY_MESSAGE);
+            throw unsupported(CODEX_TARGET_REFUSALS.server);
+          }
         }
         // the last read before herdr is written to: one of Codex's own screens gets no paste and no Enter
         // and what a person typed into the agent's own box, which the paste would join (Claude's and Hermes' were read
@@ -1144,7 +1196,8 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           inTime();
           bindCommandProcess(paneId, command, seen, pane);
           const paste = `\u001b[200~${message}\u001b[201~`;
-          const pasteTarget = withFinalConfirm(activeWriter, () => confirm(over ? { box: over } : undefined));
+          const watch = new PasteWatch(() => inputLedger.inputMark(paneId));
+          const pasteTarget = withFinalConfirm(activeWriter, () => { watch.start(); return confirm(over ? { box: over } : undefined); });
           const delivery = inputController.sendText(pasteTarget.writer, paneId, paste, { confirm: pasteTarget.confirm, guard: () => allowed(inTime) }).catch((error: unknown) => {
             if (error instanceof HerdrError && error.code === "cancelled" && refused === undefined) {
               refused = writerRefusal() ?? withCheck(new HerdrError("pending_target_changed", "Check Claude's conversation in the terminal."), "claude-paste-cancelled");
@@ -1154,8 +1207,8 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           await settlePaste(delivery);
           writeStarted = true;
           const sentAt = Date.now();
-          const enterTarget = withFinalConfirm(activeWriter, () => confirm({ pasted: message, over }));
-          try { await inputController.sendKeys(enterTarget.writer, paneId, ["Enter"], { confirm: enterTarget.confirm, guard: allowed }); }
+          const enterTarget = withFinalConfirm(activeWriter, () => confirm({ pasted: message, over, watch }));
+          try { await inputController.sendKeys(enterTarget.writer, paneId, ["Enter"], { confirm: enterTarget.confirm, guard: () => allowed() && watch.stillVouches() }); }
           catch { throw identity ? new WithheldEnterError(identity, message) : new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE); }
           noteSubmitted(paneId, sent, recorded(command), sentAt);
           return;
@@ -1166,7 +1219,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (expectedTarget !== undefined) {
             requireTarget(await paneGet(paneId));
             // agent.prompt only takes a pane. It cannot reject a new occupant at the point of acceptance.
-            throw unsupported();
+            throw unsupported(codex ? codexTerminalRefusal(text) ?? CODEX_TARGET_REFUSALS.server : undefined);
           }
           if (agyTarget !== undefined && agyTarget !== await agySelection(paneId)) {
             throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "agy-selection-changed-prompt");

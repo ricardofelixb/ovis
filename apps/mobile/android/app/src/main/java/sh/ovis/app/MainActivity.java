@@ -34,10 +34,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.ColorUtils;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
@@ -86,9 +83,7 @@ public class MainActivity extends BridgeActivity {
 
     private boolean pageShown;
 
-    private int lastPublishedImeDp = -1;
-
-    private ImeOverlayAnimator imeAnimator;
+    private PageWindowInsets pageInsets;
 
     /**
      * The hosted shell this build carries, when this activity opens the hosted origin (home, or a relay PC under it) and
@@ -472,7 +467,7 @@ public class MainActivity extends BridgeActivity {
         // CapacitorHttp would carry them, an SSH PC's tunnel gate among them, for any page with the
         // bridge to any address; nothing in the app uses it, and the WebView keeps its own cookies
         java.net.CookieHandler.setDefault(null);
-        keepClearOfNavigationButtons();
+        pageInsets = new PageWindowInsets(getWindow(), bridge);
         String appOrigin = bridge.getScheme() + "://" + bridge.getHost();
         BundledShell served = shell;
         getOnBackPressedDispatcher().addCallback(this, pageBack);
@@ -489,7 +484,7 @@ public class MainActivity extends BridgeActivity {
         }
         Set<String> bridgeOrigins = pageHost == null ? Collections.singleton(appOrigin) : new HashSet<>(Arrays.asList(appOrigin, origin));
         followThemeColor(bridgeOrigins);
-        if (imeAnimator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) imeAnimator.attachBridge(bridgeOrigins);
+        pageInsets.attachBridge(bridgeOrigins);
         if (pageHost != null) {
             // CapacitorCookies is off (not in the plugins configuration), yet its load() still adds a
             // JavaScript interface whose setCookie writes a cookie for any origin, open to every page
@@ -1081,114 +1076,6 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Keeps the page clear of navigation buttons (3-button navigation: the bottom bar, or the side bar
-     * of a phone in landscape) and prevents double-counting the soft keyboard inset (#3328, #3329).
-     * On a WebView that gives the page its safe areas itself (140 and later), Capacitor's SystemBars
-     * lets the page draw under the system bars and leaves the room to the page's CSS, and the client
-     * lets its message box and key bar sit partly into the bottom safe area, as an iPhone's home
-     * indicator allows: there the buttons cover them. The client's layout pads its sides for a side
-     * bar; the page is kept clear of one too, so that nothing on it has to. A gesture bar has no
-     * tappable inset, so the page stays under it. A docked keyboard covers a bottom bar, and
-     * SystemBars already pads DecorView's bottom by the keyboard height while forwarding the
-     * unconsumed IME inset to children: subtracting DecorView's bottom padding from the IME inset
-     * before it reaches WebView stops Chromium from shrinking visualViewport a second time by the
-     * keyboard height. A floating keyboard takes no bottom inset, so on WebView 144 and later the bar
-     * is kept clear under it; before 144 SystemBars passes the page no bottom inset while any
-     * keyboard shows, so nothing is padded then. On an older WebView SystemBars keeps the page out
-     * from under the bars itself, so the page gets no such insets and nothing changes.
-     */
-    private void keepClearOfNavigationButtons() {
-        View decor = getWindow().getDecorView();
-        WebView webView = bridge.getWebView();
-        ViewGroup page = (ViewGroup) webView.getParent();
-        int bars = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
-        boolean overlayIme = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
-        if (overlayIme && imeAnimator == null) {
-            imeAnimator = new ImeOverlayAnimator(getWindow(), webView, imeDp -> lastPublishedImeDp = imeDp);
-        }
-        bridge.addWebViewListener(
-            new WebViewListener() {
-                @Override
-                public void onPageStarted(WebView view) {
-                    if (imeAnimator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        imeAnimator.onPageStarted();
-                    }
-                }
-
-                @Override
-                public void onPageCommitVisible(WebView view, String url) {
-                    boolean active = imeAnimator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && imeAnimator.isPageOptedIn();
-                    if (lastPublishedImeDp >= 0) sendNativeImeToPage(view, lastPublishedImeDp, active);
-                }
-
-                @Override
-                public void onPageLoaded(WebView view) {
-                    boolean active = imeAnimator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && imeAnimator.isPageOptedIn();
-                    if (lastPublishedImeDp >= 0) sendNativeImeToPage(view, lastPublishedImeDp, active);
-                }
-            }
-        );
-        ViewCompat.setOnApplyWindowInsetsListener(page, (view, insets) -> {
-            Insets under = insets.getInsets(bars);
-            Insets buttons = insets.getInsets(WindowInsetsCompat.Type.tappableElement());
-            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-            boolean overlayActive = imeAnimator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && imeAnimator.isPageOptedIn();
-            int rawImeBottom = ime.bottom;
-            if (overlayActive) {
-                WindowInsetsCompat root = ViewCompat.getRootWindowInsets(decor);
-                if (root != null) {
-                    rawImeBottom = root.isVisible(WindowInsetsCompat.Type.ime())
-                        ? root.getInsets(WindowInsetsCompat.Type.ime()).bottom
-                        : 0;
-                }
-                imeAnimator.onInsetsApplied(rawImeBottom);
-            }
-            PageInsets result = PageInsets.compute(
-                under.left,
-                under.right,
-                under.bottom,
-                buttons.left,
-                buttons.right,
-                buttons.bottom,
-                rawImeBottom,
-                decor.getPaddingBottom()
-            );
-            view.setPadding(result.clearLeft, 0, result.clearRight, result.clearBottom);
-            if (!overlayActive || imeAnimator.shouldPublishInsets()) {
-                publishNativeIme(rawImeBottom, overlayActive);
-            }
-            if (!result.changesInsets()) return insets;
-            WindowInsetsCompat.Builder out = new WindowInsetsCompat.Builder(insets);
-            if (result.clearsBars()) {
-                out.setInsets(bars, Insets.subtract(under, Insets.of(result.clearLeft, 0, result.clearRight, result.clearBottom)));
-            }
-            if (result.stripIme) {
-                out.setInsets(WindowInsetsCompat.Type.ime(), Insets.of(ime.left, ime.top, ime.right, result.remainingImeBottom));
-                if (result.remainingImeBottom == 0) out.setVisible(WindowInsetsCompat.Type.ime(), false);
-            }
-            return out.build();
-        });
-    }
-
-    private void publishNativeIme(int imeBottomPx, boolean overlayIme) {
-        int imeDp = PageInsets.imeDp(imeBottomPx, getResources().getDisplayMetrics().density);
-        if (imeDp == lastPublishedImeDp) return;
-        lastPublishedImeDp = imeDp;
-        WebView webView = bridge != null ? bridge.getWebView() : null;
-        if (webView != null) sendNativeImeToPage(webView, imeDp, overlayIme);
-    }
-
-    private static void sendNativeImeToPage(WebView webView, int imeDp, boolean overlayIme) {
-        webView.evaluateJavascript(
-            "window.__ovisNativeImeOverlay=" + (overlayIme ? "true" : "false")
-                + ";document.documentElement.toggleAttribute('data-ime-overlay'," + (overlayIme ? "true" : "false") + ")"
-                + ";window.__ovisNativeIme=" + imeDp
-                + ";window.dispatchEvent(new CustomEvent('ovis-native-ime',{detail:" + imeDp + "}));",
-            null
-        );
-    }
-
-    /**
      * The color behind the system bars (the strip Capacitor leaves when the page does not draw under
      * them) and icons that stand out on it, light or dark.
      */
@@ -1212,10 +1099,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         answerTimer.removeCallbacksAndMessages(null);
-        if (imeAnimator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            imeAnimator.destroy();
-            imeAnimator = null;
-        }
+        if (pageInsets != null) pageInsets.destroy();
         // the page, and any call it had going, goes with the activity
         LiveCallService.stop(this);
         super.onDestroy();
