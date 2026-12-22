@@ -38,6 +38,7 @@ import { APP_NAMES_KO } from "./i18n/app-names.ts";
  * braces keep their English names.
  */
 const BASE: Record<string, string> = {
+  "Approve": "승인",
   "Open in a new tab": "새 탭에서 열기",
   "Device {number}": "기기 {number}",
   "Last used {date}": "마지막 사용 {date}",
