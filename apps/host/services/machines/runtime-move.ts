@@ -8,6 +8,7 @@ import type { HerdrRuntimeFacts, RuntimeName } from "../../../../packages/protoc
 import type { MoveNode, MovePane, MovePlan, MoveReadiness, MoveUnavailable, MoveVerdict, MoveWorkspace } from "../../../../packages/protocol/runtime-move.ts";
 import type { SessionHistoryAgent } from "../../../../packages/protocol/session-history.ts";
 import { isSessionHistoryAgent, listSessions, type SessionHistoryOptions } from "../../panes/session-history.ts";
+import { needsVerifiedMoveHolder } from "./runtime-move-confirm.ts";
 
 export const RUNTIME_MOVE_PATH = "/api/runtime/move";
 export const RUNTIME_MOVE_ROUTE = /^\/api\/runtime\/move(?:\/(?:stop|stop-all|install|end-previous|reopen))?$/;
@@ -116,7 +117,7 @@ async function verdictOf(pane: PaneInfo, facts: MoveFacts, claimed: Set<string>,
   // one bound to a conversation (by herdr, or by Ovis: withAgentSessions) that cannot be reopened is never ended to
   // start afresh: that would lose it, and a rollback could not bring it back either
   // Neither Claude nor Codex can prove a never-used start from a missing pane report.
-  if (session || agent === "claude" || agent === "codex") return { kind: "needs_you", agent };
+  if (session || needsVerifiedMoveHolder(agent)) return { kind: "needs_you", agent };
   return { kind: "fresh", agent };
 }
 

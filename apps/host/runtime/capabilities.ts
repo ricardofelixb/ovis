@@ -59,9 +59,11 @@ export const HERDR_CORE: RuntimeCapabilities = {
   runtime: "herdr-core", attach: "hc", agents: "reported", foreground: "leader", seen: "label", pins: true, machines: true, spawner: "core", launcher: true, focus: false,
 };
 
+const DETECTED_PROMPT_CARDS = { claude: true, codex: true };
+
 /** Ask the same set of screen readers on detection and on answer. No input authority is inferred. */
 export function checksPromptCards(runtime: RuntimeCapabilities, agent: string | null | undefined): boolean {
-  return !!agent && (runtime.agents === "reported" || agent === "claude" || agent === "codex");
+  return !!agent && (runtime.agents === "reported" || Object.hasOwn(DETECTED_PROMPT_CARDS, agent));
 }
 
 /** A core can be older than the operations Ovis knows. Require its actual method list. */

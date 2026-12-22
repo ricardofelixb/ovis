@@ -31,7 +31,7 @@ import type { SessionHistoryOptions } from "../../panes/session-history.ts";
 import { MOVE_LABEL } from "../../herdr-core/core-wire-parts.ts";
 import { moveAgentReaders, sessionAwarePane, withAgentSessions, type MoveTrackers } from "./runtime-move-agents.ts";
 import { promptBoxEmpty } from "../../agents/common/start-screen.ts";
-import { confirmReopened } from "./runtime-move-confirm.ts";
+import { confirmReopened, needsVerifiedMoveHolder } from "./runtime-move-confirm.ts";
 
 const WAIT_LOOK_MS = 2_000;
 const FORCE_AFTER_MS = 3_000;
@@ -199,7 +199,7 @@ export function herdrSource(
     sendExit: (paneId, agent, session, command, terminal) => lane(paneId, async () => {
       if (holdsPending(paneId)) return "agent_busy";
       if (await inputEmpty(paneId, agent) !== true) return "input_left";
-      const native = REOPEN_OR_STOP.has(agent) || agent === "claude" || agent === "codex";
+      const native = REOPEN_OR_STOP.has(agent) || needsVerifiedMoveHolder(agent);
       const check = async () => {
         const now = await read(paneId).catch(() => null);
         if (!now || now.agent !== agent || !isAgentAtRest(now.agent_status)) return "agent_busy";

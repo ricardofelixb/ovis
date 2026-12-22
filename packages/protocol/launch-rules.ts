@@ -227,13 +227,18 @@ export interface SavedLaunchModes {
   readonly agentPermissions?: unknown;
 }
 
-/** The flags of the permission choice saved for this agent; none for its own default, an unknown value or an agent without one */
-export function launchModeArgs(kind: string, saved: SavedLaunchModes): readonly string[] {
-  if (kind === "claude") {
+const CORE_LAUNCH_MODE_ARGS: ReadonlyMap<string, (saved: SavedLaunchModes) => readonly string[]> = new Map([
+  ["claude", (saved) => {
     const mode = CLAUDE_LAUNCH_MODES.find((known) => known === saved.claudeLaunchMode) ?? "default";
     return mode === "default" ? [] : ["--permission-mode", mode];
-  }
-  if (kind === "codex") return CODEX_MODE_ARGS[CODEX_LAUNCH_MODES.find((known) => known === saved.codexLaunchMode) ?? "default"];
+  }],
+  ["codex", (saved) => CODEX_MODE_ARGS[CODEX_LAUNCH_MODES.find((known) => known === saved.codexLaunchMode) ?? "default"]],
+]);
+
+/** The flags of the permission choice saved for this agent; none for its own default, an unknown value or an agent without one */
+export function launchModeArgs(kind: string, saved: SavedLaunchModes): readonly string[] {
+  const core = CORE_LAUNCH_MODE_ARGS.get(kind);
+  if (core) return core(saved);
   const choices = saved.agentPermissions;
   if (typeof choices !== "object" || choices === null || !Object.hasOwn(choices, kind)) return [];
   return agentPermissionArgs(kind, (choices as Record<string, unknown>)[kind]);

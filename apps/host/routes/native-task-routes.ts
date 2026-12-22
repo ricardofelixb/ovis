@@ -71,6 +71,15 @@ function reportInput(body: Record<string, unknown>): { report: TaskReport; uploa
 const CONFIRM_MS = 10_000;
 const PERSON_WAIT_MS = 30 * 60_000;
 
+const TASK_PROCESS_READ = new Map<TaskAgent, typeof codexProcessesOf>([["codex", codexProcessesOf]]);
+const UNTOLD_TASK_PROMPT = new Map<TaskAgent, (screen: string) => boolean>([
+  ["codex", codexStartScreenUnused],
+  ["claude", (screen) => claudeInputBoxContent(screen)?.startsWith("❯") === true],
+]);
+const REPORTED_TASK_PROMPT = { claude: true };
+const TASK_TRUST_DIALOG = new Map<TaskAgent, (screen: string) => boolean>([["agy", (screen) => !!parseAgyTrust(screen)]]);
+const TASK_VERSION_REFUSAL = new Map<TaskAgent, typeof codexVersionRefusal>([["codex", codexVersionRefusal]]);
+
 /** One run of an agent: its pid, what tells it from a later process with that pid, and a time it had begun by. */
 interface AgentRun { readonly pid: number; readonly start: number | null; readonly begunBy: number | null }
 
@@ -84,10 +93,10 @@ export async function agentInFront(paneId: string, agent: TaskAgent, pid?: numbe
     const rows = await table().catch(() => null);
     if (!rows?.length) return undefined;
     listed = [...listed, ...descendantProcesses(rows, info.shell_pid).map(row => ({ ...row, name: "" }))];
-  } else if (!listed.length && agent === "codex") {
+  } else if (!listed.length) {
     // herdr-core on Linux names no process for a Codex that keeps other programs from reading it
-    const codex = await codexProcessesOf(paneId, info).catch(() => null);
-    listed = (codex?.list ?? []).map(row => ({ pid: row.pid, name: agent }));
+    const processes = await TASK_PROCESS_READ.get(agent)?.(paneId, info).catch(() => null);
+    listed = (processes?.list ?? []).map(row => ({ pid: row.pid, name: agent }));
   }
   if (!listed.length) return undefined;
   const front = agentProcessInFront({ ...info, foreground_processes: listed }, agent, pid);
@@ -122,9 +131,10 @@ async function sameRun(paneId: string, agent: TaskAgent, wait: PersonWait): Prom
  * task is refused until the runtime tells a status.
  */
 async function takesUntold(paneId: string, agent: TaskAgent): Promise<boolean> {
-  if (agent !== "codex" && !(agent === "claude" && capabilities().agents === "reported")) return false;
+  const prompt = UNTOLD_TASK_PROMPT.get(agent);
+  if (!prompt || (Object.hasOwn(REPORTED_TASK_PROMPT, agent) && capabilities().agents !== "reported")) return false;
   const screen = await paneRead({ paneId, source: "detection", format: "text" }).catch(() => null);
-  return !!screen && (agent === "codex" ? codexStartScreenUnused(screen.text) : claudeInputBoxContent(screen.text)?.startsWith("❯") === true);
+  return !!screen && prompt(screen.text);
 }
 
 /**
@@ -181,18 +191,19 @@ async function openWorker(route: RouteRequest, input: WorkerLaunch, lifetime: st
     const ready = !held ? !untold || overdue
       : !asking && (!waiting || (same && !isAgentBusy(status))) && (!untold || (overdue && await takesUntold(to, input.agent)));
     if (target && ready) return { target };
-    const drawn = !target && input.agent === "agy";
-    const screen = drawn ? await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null) : null;
+    const trustDialog = !target && TASK_TRUST_DIALOG.get(input.agent);
+    const screen = trustDialog ? await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null) : null;
     // a screen that cannot be read still shows what it showed last
-    const trust = screen ? !!parseAgyTrust(screen.text) : drawn && waiting?.reason === "task_folder_trust";
+    const trust = trustDialog ? (screen ? trustDialog(screen.text) : waiting?.reason === "task_folder_trust") : false;
     return { confirmed: !!target && !overdue, asking, trust, refusal: target ? undefined : targetRefusals(roster)[to]?.code };
   };
   /** Why this host cannot confirm the new Codex, once its time to name its conversation is over. One confirmed before has no such reason. */
   const codexRefusal = async (known: string | undefined): Promise<string | undefined> => {
     if (binding) return undefined;
-    if (known || input.agent !== "codex") return known;
+    const refusal = TASK_VERSION_REFUSAL.get(input.agent);
+    if (known || !refusal) return known;
     const screen = await paneRead({ paneId: to, source: "detection", format: "text" }).catch(() => null);
-    return screen ? codexVersionRefusal(screen.text)?.code : undefined;
+    return screen ? refusal(screen.text)?.code : undefined;
   };
   for (let delay = 100; allowed(); delay = Math.min(delay * 2, waiting ? 2000 : 1000)) {
     if (waiting && Date.now() >= waiting.since + PERSON_WAIT_MS) return unready(waiting.reason);

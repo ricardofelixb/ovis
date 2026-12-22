@@ -215,11 +215,12 @@ export type TelemetryRuntime = "herdr" | "herdr-core";
 /** Harness kinds an active message may name: the agent kinds Ovis labels and "other". A literal list, not an import, so the Worker's copy only changes with a deploy. */
 export const TELEMETRY_HARNESSES = ["agy", "claude", "cmd", "codex", "copilot", "devin", "dsh-tui", "gemini", "gjc", "grok", "hermes", "kimi", "kiro", "muse", "omo", "omp", "opencode", "other", "pi"] as const;
 export type TelemetryHarness = typeof TELEMETRY_HARNESSES[number];
+const HARNESS_BY_NAME: ReadonlyMap<string, TelemetryHarness> = new Map(TELEMETRY_HARNESSES.map((kind) => [kind, kind]));
 
 /** The harness a pane's herdr agent counts as: null for no agent, "other" for one not in the list. */
 export function harnessOf(agent: string | null | undefined): TelemetryHarness | null {
   if (!agent) return null;
-  return agent !== "other" && (TELEMETRY_HARNESSES as readonly string[]).includes(agent) ? agent as TelemetryHarness : "other";
+  return HARNESS_BY_NAME.get(agent) ?? "other";
 }
 
 /** A sorted, duplicate-free array of TELEMETRY_HARNESSES values, or null. Empty is valid. */
@@ -227,9 +228,9 @@ export function telemetryHarnesses(value: unknown): TelemetryHarness[] | null {
   if (!Array.isArray(value)) return null;
   const clean: TelemetryHarness[] = [];
   for (const [index, item] of value.entries()) {
-    if (typeof item !== "string" || !(TELEMETRY_HARNESSES as readonly string[]).includes(item)) return null;
-    if (index > 0 && !(value[index - 1] < item)) return null;
-    clean.push(item as TelemetryHarness);
+    const kind = typeof item === "string" ? HARNESS_BY_NAME.get(item) : undefined;
+    if (kind === undefined || (index > 0 && !(value[index - 1] < kind))) return null;
+    clean.push(kind);
   }
   return clean;
 }

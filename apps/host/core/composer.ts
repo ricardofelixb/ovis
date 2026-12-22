@@ -988,11 +988,13 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         }
         // A task has no TUI commands or attachments. Keep its exact text, including leading
         // command examples, on the thread-bound turn/start path with the usual write guards.
-        const codexTask = submission.delegated && agent === "codex" && expectedTarget !== undefined;
+        const driver = agentDriver(agent);
+        const codex = driver === agentDriver("codex");
+        const codexTask = submission.delegated && codex && expectedTarget !== undefined;
         if (pane && !codexTask) command = prepareCommandSend(pane, text, beforeScreen);
         // an older app's bare /resume (command-sends.ts olderAppResume): answered as pane-only, nothing typed
         if (command?.withheld) {
-          if (expectedTarget !== undefined) throw unsupported(agent === "codex" ? CODEX_TARGET_REFUSALS.slash : undefined);
+          if (expectedTarget !== undefined) throw unsupported(codex ? CODEX_TARGET_REFUSALS.slash : undefined);
           noteSubmitted(paneId, text, recorded(command));
           return;
         }
@@ -1120,7 +1122,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         // a Codex on the server Ovis started for it takes plain text as a turn of its thread, at rest: nothing joins what
         // is typed in its own box, and none of its own screens takes it. Into a turn that thread runs, a message sent at
         // once is typed as before: it is the user's own send
-        const nativeText = agentDriver(agent).text;
+        const nativeText = driver.text;
         if (pane && !command && clearDraft === undefined && !sendAnyway && nativeText && (codexTask || nativeText.accepts(text, sent))) {
           if (expectedTarget !== undefined) requireTarget(await paneGet(paneId));
           if (expectedTarget !== undefined && !nativeText.sessionBound) throw unsupported();
@@ -1138,7 +1140,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (refused !== undefined) throw refused;
           writeStarted = false;
           inTime();
-          if (agent === "codex" && expectedTarget !== undefined) {
+          if (codex && expectedTarget !== undefined) {
             const live = await paneGet(paneId);
             requireTarget(live);
             if (viaData?.turn === "running" || live.agent_status === "working") throw new HerdrError("agent_not_ready", CODEX_BUSY_MESSAGE);
@@ -1212,7 +1214,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           if (expectedTarget !== undefined) {
             requireTarget(await paneGet(paneId));
             // agent.prompt only takes a pane. It cannot reject a new occupant at the point of acceptance.
-            throw unsupported(agent === "codex" ? codexTerminalRefusal(text) ?? CODEX_TARGET_REFUSALS.server : undefined);
+            throw unsupported(codex ? codexTerminalRefusal(text) ?? CODEX_TARGET_REFUSALS.server : undefined);
           }
           if (agyTarget !== undefined && agyTarget !== await agySelection(paneId)) {
             throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "agy-selection-changed-prompt");

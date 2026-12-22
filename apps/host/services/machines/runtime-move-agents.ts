@@ -7,7 +7,7 @@ import { omoSessionForPane } from "../../agents/omo/omo.ts";
 import { paneGet, paneRead, sessionSnapshot } from "../../herdr/client.ts";
 import type { AgentTaskStatus } from "../../panes/agent-tasks.ts";
 import { paneRunsOmo } from "../../panes/transcript-paths.ts";
-import { confirmedSessionPid, moveStore, resumedAgentPid, sameStore } from "./runtime-move-confirm.ts";
+import { confirmedSessionPid, moveStore, needsVerifiedMoveHolder, resumedAgentPid, sameStore } from "./runtime-move-confirm.ts";
 
 export interface MoveTrackers {
   taskAgents: Pick<AgentTaskStatus, "verifiedAgyCount">;
@@ -117,7 +117,7 @@ async function bind(pane: PaneInfo, observation: Observation): Promise<ObservedP
 /** A pane report can lag a /resume in the same terminal. Pin both the live PID and selection. */
 async function checkReported(pane: PaneInfo, readers: AgentReaders): Promise<ObservedPane> {
   const { agent, agent_session: session } = pane;
-  if (!readers.sessionPid || (agent !== "claude" && agent !== "codex") || !session) return pane;
+  if (!readers.sessionPid || (!agent || !needsVerifiedMoveHolder(agent)) || !session) return pane;
   const pid = session.agent === agent && session.kind === "id" && session.value
     ? await readers.sessionPid(agent, pane.pane_id, session.value).catch(() => null) : null;
   if (!pid) return { ...pane, agent_session: { ...session, value: "" } };
