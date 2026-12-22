@@ -8,7 +8,7 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 | --- | --- |
 | `apps/host/legacy-herdr.conventions.test.ts` | Use the path filter from `4210fbf22` and its escape cases. It replaces the fork's scan shortcut and duplicate Unicode escape checks. |
 
-No fork runtime behavior or settings are replaced. Upstream did not change the lockfile.
+No fork runtime behavior or settings are replaced. Upstream did not change the lockfile. The notification browser check reads `data-pane` in `scripts/notification-view-regression.ts` because the fork's tooltip layer clears sidebar row titles on hover.
 
 ## Upstream sync to 95dbb4c1b
 
