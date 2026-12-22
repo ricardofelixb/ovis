@@ -446,14 +446,16 @@ try {
           await page.locator(".composer-send").focus();
           await page.keyboard.press("Shift+Tab");
           assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("composer-context") === true), true, `${agent} ${width}px: desktop context ring is reachable by keyboard`);
-          assert.equal(await page.locator(".composer-context").evaluate((node) => {
-            if (!node.matches(":focus-visible") || getComputedStyle(node, "::after").content !== JSON.stringify(node.getAttribute("data-tooltip"))) return false;
-            for (let up = node.parentElement; up && !up.classList.contains("composer-surface"); up = up.parentElement) {
-              const style = getComputedStyle(up);
-              if (style.display !== "contents" && (style.overflowX !== "visible" || style.overflowY !== "visible")) return false;
-            }
-            return true;
-          }), true, `${agent} ${width}px: the focused ring draws its number above it, clipped by no box around it`);
+          const ring = page.locator(".composer-context:focus-visible");
+          const number = await ring.getAttribute("data-tooltip");
+          const tip = page.getByRole("tooltip", { name: number ?? "", exact: true });
+          await tip.waitFor({ state: "visible" });
+          assert.ok(number?.includes("%"));
+          assert.equal(await tip.textContent(), number);
+          assert.equal(await tip.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            return node.matches(":popover-open") && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+          }), true, `${agent} ${width}px: the focused ring's tooltip is on the top layer and fits on screen`);
           const focused = await measure(page);
           assert.equal(focused.draw, row.draw, `${agent} ${width}px: focusing the ring leaves the row as drawn`);
           assert.equal(focused.card.height, row.card.height);
