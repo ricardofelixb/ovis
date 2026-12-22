@@ -225,7 +225,8 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
     try { expect(await other.run().exited).toBe(1); } finally { await other.server.stop(true); }
   });
 
-  it("asks again after a rate limit, a server error or a GraphQL rate limit, logs the limit, and fails closed when it never clears", async () => {
+  // a test for each case, with a node of its own: the four in one test took a busy machine longer than a test's 5 s
+  it("asks again after a rate limit, a server error or a GraphQL rate limit, and logs the limit", async () => {
     const good = pull("fix(chat): keep the finished turn finished after Send");
     const recovers = graphql([limited, () => new Response("busy", { status: 502 }), () => Response.json({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] }), good]);
     try {
@@ -238,7 +239,9 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
     } finally {
       await recovers.server.stop(true);
     }
-    // four tries, then the check fails rather than passing unchecked
+  });
+
+  it("fails closed after four tries when the rate limit never clears", async () => {
     const never = graphql([limited]);
     try {
       const child = never.run();
@@ -248,21 +251,36 @@ describe.skipIf(process.platform === "win32")("CI verdict", () => {
     } finally {
       await never.server.stop(true);
     }
+  });
+
+  it("ends a try whose answer stops halfway at its bound, asks again, and fails closed", async () => {
     // a server that sends its headers and part of a body, then nothing: each try ends at its bound and is asked again, then the check fails
+    // The test ends each bound itself, once that try has its headers. The clock's 200 ms also ran while node started and
+    // this process was busy, and could end a try before the server saw it
+    const bound = `data:text/javascript,${encodeURIComponent(`
+      let end;
+      AbortSignal.timeout = (ms) => { console.log("bound " + ms); const control = new AbortController(); end = () => control.abort(new DOMException("timed out", "TimeoutError")); return control.signal; };
+      const ask = globalThis.fetch;
+      globalThis.fetch = async (...request) => { const answer = await ask(...request); setImmediate(end); return answer; };
+    `)}`;
     let hung = 0;
     const silent = Bun.serve({ port: 0, fetch: () => { hung++; return new Response(new ReadableStream({ start: (stream) => stream.enqueue(new TextEncoder().encode('{"data":')) }), { headers: { "content-type": "application/json" } }); } });
     try {
-      const child = Bun.spawn(["node", `${root}scripts/pr-title-check.mjs`, "--pull", "7"], {
+      const child = Bun.spawn(["node", "--import", bound, `${root}scripts/pr-title-check.mjs`, "--pull", "7"], {
         env: { PATH: process.env.PATH ?? "", GITHUB_GRAPHQL_URL: `http://127.0.0.1:${silent.port}/graphql`, GITHUB_REPOSITORY: "ovis-sh/ovis", PR_TITLE_RETRY_MS: "1", PR_TITLE_TRY_MS: "200" },
         stdout: "pipe", stderr: "pipe",
       });
       expect(await child.exited).toBe(1);
       expect(hung).toBe(4);
-      expect(await new Response(child.stdout).text()).toContain("could not be read (no whole answer)");
+      const out = await new Response(child.stdout).text();
+      expect(out.match(/^bound 200$/gm)).toHaveLength(4);
+      expect(out).toContain("could not be read (no whole answer)");
     } finally {
       await silent.stop(true);
     }
-    // a refusal that is no rate limit is not asked again
+  });
+
+  it("does not ask again after a refusal that is no rate limit", async () => {
     const refused = graphql([() => new Response("bad credentials", { status: 401 })]);
     try {
       expect(await refused.run().exited).toBe(1);

@@ -28,44 +28,86 @@ function idePillChars(afterPrompt: string): number {
  * step of 64–200 (238–251), or a truecolor grey (r = g = b, 64–200). Claude Code 2.1.350 draws its
  * new-session tip as `38;2;95;95;95` instead of dim; typed text keeps the default color.
  */
-function greyForeground(codes: number[], index: number): boolean {
-  if (codes[index] === 90) return true;
-  if (codes[index] !== 38) return false;
-  if (codes[index + 1] === 5) { const n = codes[index + 2]!; return n === 8 || (n >= 238 && n <= 251); }
-  if (codes[index + 1] !== 2) return false;
-  const [r, g, b] = [codes[index + 2], codes[index + 3], codes[index + 4]];
-  return r === g && g === b && r! >= 64 && r! <= 200;
+function greyForeground(color: string): boolean {
+  if (color === "90") return true;
+  const [, mode, r, g, b] = color.split(";").map(Number);
+  if (mode === 5) return r === 8 || (r! >= 238 && r! <= 251);
+  return mode === 2 && r === g && g === b && r! >= 64 && r! <= 200;
 }
 
-/**
- * [text, grey, inverse] runs of an ANSI line: grey is dim (SGR 2) or a grey foreground
- * (greyForeground). SGR 38/48/58 colors are skipped whole: the 2 of `38;2;r;g;b` is a color mode, not dim.
- */
-function sgrRuns(line: string): [string, boolean, boolean][] {
-  const runs: [string, boolean, boolean][] = [];
+/** One stretch of an ANSI line in one style; `color`, its foreground as SGR writes it (`38;2;95;95;95`, `35`), null for the terminal's own. */
+interface SgrRun { readonly text: string; readonly dim: boolean; readonly color: string | null; readonly inverse: boolean }
+
+/** The runs of an ANSI line. SGR 38/48/58 colors are read whole: the 2 of `38;2;r;g;b` is a color mode, not dim. */
+function sgrRuns(line: string): SgrRun[] {
+  const runs: SgrRun[] = [];
   let dim = false;
-  let greyFg = false;
+  let color: string | null = null;
   let inverse = false;
   let offset = 0;
   const escape = /\u001b(?:\[([0-?]*)[ -/]*([@-~])|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
   for (const match of line.matchAll(escape)) {
-    if (match.index! > offset) runs.push([line.slice(offset, match.index), dim || greyFg, inverse]);
+    if (match.index! > offset) runs.push({ text: line.slice(offset, match.index), dim, color, inverse });
     offset = match.index! + match[0].length;
     if (match[2] !== "m") continue;
     const codes = (match[1] || "0").split(";").map((code) => Number(code || 0));
     for (let index = 0; index < codes.length; index++) {
       const code = codes[index]!;
-      if (code === 38 || (code >= 30 && code <= 37) || (code >= 90 && code <= 97) || code === 39) greyFg = greyForeground(codes, index);
-      if (code === 38 || code === 48 || code === 58) index += codes[index + 1] === 5 ? 2 : codes[index + 1] === 2 ? 4 : 0;
-      else if (code === 0) { dim = false; greyFg = false; inverse = false; }
+      if (code === 38 || code === 48 || code === 58) {
+        const length = codes[index + 1] === 5 ? 3 : codes[index + 1] === 2 ? 5 : 1;
+        if (code === 38) color = codes.slice(index, index + length).join(";");
+        index += length - 1;
+      } else if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97)) color = String(code);
+      else if (code === 39) color = null;
+      else if (code === 0) { dim = false; color = null; inverse = false; }
       else if (code === 22) dim = false;
       else if (code === 2) dim = true;
       else if (code === 27) inverse = false;
       else if (code === 7) inverse = true;
     }
   }
-  if (offset < line.length) runs.push([line.slice(offset), dim || greyFg, inverse]);
+  if (offset < line.length) runs.push({ text: line.slice(offset), dim, color, inverse });
   return runs;
+}
+
+/** The colors of the rows under the input box, Claude's footer: one of them is the color it gives its own words in the box. */
+function footerColors(rows: readonly string[]): ReadonlySet<string> {
+  return new Set(rows.flatMap((row) => sgrRuns(row).flatMap(({ text, color }) => color === null || text.trim() === "" ? [] : [color])));
+}
+
+/**
+ * The words Claude Code draws itself in its empty input box (a suggested prompt, its new-session tip), null when anything
+ * there is typed. `rows`: the box's, in ANSI, the first with its `❯`; `footer`: the colors under the box.
+ *
+ * Claude 2.1.350 and later draws them dim in a dark theme and, in a light one, in the color of its footer, which a theme of the
+ * person's own may set to any color (#7034). Its cursor sits inverse on their first character, or nowhere in a terminal
+ * without focus. Typed text keeps the terminal's color but for a command (`/compact`), whose color a theme may
+ * set to the same one. Its cursor stands behind it, where herdr-core leaves the empty cell out: a `/` in color with no
+ * cursor on it is typed.
+ */
+function claudeOwnWords(rows: readonly string[], footer: ReadonlySet<string>): string | null {
+  let text = "";
+  let prompt = false;
+  let pill = idePillChars(Bun.stripANSI(rows[0] ?? "").replace(/^[^❯]*❯/, ""));
+  let cursor = false, laterCursor = false;
+  let own = false, colored = false;
+  for (const run of rows.flatMap((row) => sgrRuns(row))) {
+    const byColor = !run.dim && run.color !== null && (greyForeground(run.color) || footer.has(run.color));
+    for (const character of run.text) {
+      if (!prompt) { prompt = character === "❯"; continue; }
+      if (pill > 0) { pill--; continue; }
+      const blank = character.trim() === "" || character === "\u00a0";
+      const first = text.trim() === "";
+      text += character;
+      if (run.inverse && !first) laterCursor = true;
+      if (blank) continue;
+      if (run.dim || byColor) { own = true; colored ||= byColor; }
+      else if (first && run.inverse) cursor = true;
+      else return null;
+    }
+  }
+  const words = text.replace(/\u00a0/g, " ").trim();
+  return !own || (colored && (laterCursor || (!cursor && words.startsWith("/")))) ? null : words;
 }
 
 /**
@@ -96,26 +138,7 @@ function claudeGreyInput(ansi: string): string | null {
   // a named session's label takes the place of rule characters: the top rule is as wide as the bottom one
   const labeled = BOX_LABELED_RULE_RE.test(top) && displayWidth(top) >= displayWidth(plain[index + 1]!.trim());
   if (!labeled && !SOLID_RULE_RE.test(top.trim())) return null;
-  let text = "";
-  let seenPrompt = false;
-  let cursor = false;
-  // Claude's IDE pill before the grey text is neither typed nor suggested
-  let pill = idePillChars(plain[index]!.slice(plain[index]!.indexOf("❯") + 1));
-  for (const [run, dim, inverse] of sgrRuns(lines[index]!)) {
-    for (const character of run) {
-      if (!seenPrompt) { if (character === "❯") seenPrompt = true; continue; }
-      if (pill > 0) { pill--; continue; }
-      const blank = character.trim() === "" || character === "\u00a0";
-      // the cursor Claude draws itself sits inverse on the first grey character
-      if (!dim && !blank && !(inverse && text.trim() === "" && !cursor)) return null;
-      if (!dim && !blank) cursor = true;
-      text += character;
-    }
-  }
-  // a cursor over typed text has nothing grey after it
-  if (cursor && !sgrRuns(lines[index]!).some(([run, dim]) => dim && run.trim() !== "")) return null;
-  const suggestion = text.replace(/\u00a0/g, " ").trim();
-  return suggestion === "" ? null : suggestion;
+  return claudeOwnWords([lines[index]!], footerColors(lines.slice(index + 2)));
 }
 
 /**
@@ -124,27 +147,34 @@ function claudeGreyInput(ansi: string): string | null {
  * Claude.
  */
 const BOX_LABELED_RULE_RE = /^─{2,}\s.*─$/;
+const isRule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
 
 const boxRowText = (line: string) => Bun.stripANSI(line);
+
+interface ClaudeBoxRows { plain: string[]; raw: string[]; below: string[]; width: number }
 
 /**
  * Claude Code's input box: the rows between the screen's last two rules (a named session labels
  * its rule). "clipped" when only the bottom rule is on screen, as under a draft taller than the
  * pane; null when the screen has no rule at all.
  */
-function claudeInputBox(screen: string): { plain: string[]; raw: string[]; width: number } | "clipped" | null {
+function claudeInputBox(screen: string): ClaudeBoxRows | "clipped" | null {
+  const box = claudeBoxParts(screen);
+  return box?.cut ? "clipped" : box;
+}
+
+/** claudeInputBox with the rows of a clipped one too: `cut`, those from the edge of the screen down. */
+function claudeBoxParts(screen: string): ClaudeBoxRows & { cut: boolean } | null {
   const raw = screen.split("\n").map((line) => line.replace(/\r$/, ""));
   const plain = raw.map(line => boxRowText(line).trimEnd());
-  const rule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
   let end = plain.length - 1;
-  while (end >= 0 && !rule(plain[end]!)) end--;
+  while (end >= 0 && !isRule(plain[end]!)) end--;
   if (end < 0) return null;
   const width = displayWidth(plain[end]!.trim());
-  const boxRule = (line: string): boolean => rule(line) && !/^\s/.test(line) && displayWidth(line.trim()) >= width;
+  const boxRule = (line: string): boolean => isRule(line) && !/^\s/.test(line) && displayWidth(line.trim()) >= width;
   let start = end - 1;
   while (start >= 0 && !boxRule(plain[start]!)) start--;
-  if (start < 0) return "clipped";
-  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end), width };
+  return { plain: plain.slice(start + 1, end), raw: raw.slice(start + 1, end), below: raw.slice(end + 1), width, cut: start < 0 };
 }
 
 const CLAUDE_TIP_ROW_RE = /^Try "[^"]+"$/;
@@ -185,27 +215,7 @@ export function claudeInputDraft(live: string, colors: string | null): boolean {
   // Under NO_COLOR (#926) the tip is not dim: only its exact form as the box's whole one row, on a
   // screen drawn without any color, tells it from typed words. Typed `Try "…"` reads the same there.
   if (box.plain.length === 1 && CLAUDE_TIP_ROW_RE.test(afterPill.replace(/\u00a0/g, " ").trim()) && colorless(colors)) return false;
-  let prompt = false;
-  let pill = idePillChars(box.plain[0]!.slice(1));
-  let first = true;
-  let cursor = false;
-  let grey = false;
-  for (const row of shown.raw) {
-    for (const [run, dim, inverse] of sgrRuns(row)) {
-      for (const character of run) {
-        if (!prompt) { prompt = character === "❯"; continue; }
-        if (pill > 0) { pill--; continue; }
-        if (character.trim() === "" || character === "\u00a0") continue;
-        if (dim) grey = true;
-        // the cursor Claude draws itself sits inverse on the first grey character
-        else if (first && inverse) cursor = true;
-        else return true;
-        first = false;
-      }
-    }
-  }
-  // a cursor over a typed character has nothing grey after it
-  return cursor && !grey;
+  return claudeOwnWords(shown.raw, footerColors(shown.below)) === null;
 }
 
 export function claudeInputEmpty(live: string, colors: string | null): boolean {
@@ -255,17 +265,69 @@ export function claudeDraftRows(live: string): string | null {
   return box && box !== "clipped" ? box.raw.map(boxRowText).join("\n") : null;
 }
 
+/** How `claude --ax-screen-reader` starts its prompt: `$` and two columns, or `$` alone. A message's own `$ ` keeps its one. */
+const READER_PROMPT_RE = /^\$(?:\s{2}|\s*$)/;
+
+/** The rows of a screen without Claude's box, and those of them that start as that prompt does. */
+function claudeReaderRows(live: string): { rows: string[]; prompts: number[] } {
+  const rows = claudeInputBox(live) === null ? screenLines(live).split("\n") : [];
+  return { rows, prompts: rows.flatMap((row, at) => READER_PROMPT_RE.test(row) ? [at] : []) };
+}
+
+/** The rows above the last prompt. Claude can leave old prompts among them, and prints on behind each (2.1.354). */
+export function claudeReaderPast(live: string): string[] {
+  const { rows, prompts } = claudeReaderRows(live);
+  return rows.slice(0, prompts.at(-1) ?? 0);
+}
+
+/**
+ * The live prompt, from its `$` down to the screen's end. `past`: the rows above it when a paste went in. Some may have
+ * left at the top since; the first prompt that is not one of theirs is live, whatever stands in it. Without `past` it is
+ * the last. Null when only old ones are there: a screen just cleared, which the runtime fills up from the history.
+ */
+function claudeReaderBody(live: string, past?: readonly string[]): string[] | null {
+  const { rows, prompts } = claudeReaderRows(live);
+  if (!past) return prompts.length === 0 ? null : rows.slice(prompts.at(-1));
+  const old = past.filter((row) => READER_PROMPT_RE.test(row));
+  /** Whether the first `count` prompts on the screen are old ones, from the one at `from` on. */
+  const areOld = (count: number, from: number): boolean => from >= 0 && prompts.slice(0, count).every((at, i) => rows[at] === old[from + i]);
+  let last = prompts.length - 1;
+  while (last > 0 && !areOld(last, old.length - last)) last--;
+  const at = prompts[last];
+  if (at === undefined) return null;
+  // the same words again: new only where the empty prompt stood, under the same rows, with none lost but at the top
+  const inPlace = at > 0 && rows.length > past.length && rows.slice(0, at).every((row, i) => row === past[past.length - at + i]);
+  return inPlace || !old.some((_, from) => areOld(last + 1, from)) ? rows.slice(at) : null;
+}
+
+/**
+ * What stands behind that prompt, as Claude's box would hold it: `❯` alone, or `❯ ` and the words. A row that wraps goes on
+ * without an indent.
+ */
+export function claudeReaderPrompt(live: string, past?: readonly string[]): string | null {
+  const body = claudeReaderBody(live, past);
+  return body && `❯${body.join("\n").slice(1).replace(/\u00a0/g, " ").trimEnd()}`;
+}
+
+/** Whether that prompt holds `pasted` and nothing else, blanks aside: where a row wraps, one is missing. */
+export function claudeReaderPasteMatches(live: string, pasted: string, past: readonly string[] = []): boolean {
+  const compact = (text: string): string => text.normalize("NFC").replace(/\s+/gu, "");
+  const ours = compact(`$${pasted.replace(CLAUDE_UNDRAWN_RE, "").replace(CLAUDE_DIRECTION_RE, "\ufffd")}`);
+  return ours !== "$" && compact(claudeReaderBody(live, past)?.join("") ?? "") === ours;
+}
+
 /** Claude Code's placeholder for a paste or an image it folded, whole: `[Pasted text #1 +12 lines]`, `[Pasted text #1]`, `[Image #1]`, `[...Truncated text #1 +40 lines...]`. */
 const FOLDED_WHOLE = /\[(?:Pastedtext#\d+(?:\+\d+lines?)?|Image#\d+)\]|\[\.\.\.Truncatedtext#\d+(?:\+\d+lines?)?\.\.\.\]/;
 const FOLDED_START = /\[(?:Pastedtext#\d+|Image#\d+|(?:\.\.\.)?Truncatedtext#\d+)/;
 const FOLDED_PASTE_ONLY = /^\[(?:Pastedtext#\d+(?:\+(\d+)lines?)?|\.\.\.Truncatedtext#\d+\+(\d+)lines?\.\.\.)\]$/;
 const FOLDED_SINGLE_LINE_MIN = 800;
 
-/** Whether the live box holds only a single folded text placeholder consistent with `pasted`. */
-export function claudeFoldedPasteMatches(live: string, pasted: string): boolean {
+/** Whether the live box, or the prompt of a Claude without one, holds only a single folded text placeholder consistent with `pasted`. */
+export function claudeFoldedPasteMatches(live: string, pasted: string, past?: readonly string[]): boolean {
   const box = claudeInputBox(live);
-  if (box === null || box === "clipped" || !box.plain[0]?.startsWith("❯")) return false;
-  const compact = [withoutIdePill(box.plain[0]!.slice(1)), ...box.plain.slice(1)].join("").replace(/[\s\u00a0]+/g, "");
+  const rows = box === null ? claudeReaderPrompt(live, past)?.split("\n") : box === "clipped" ? undefined : box.plain;
+  if (!rows?.[0]?.startsWith("❯")) return false;
+  const compact = [withoutIdePill(rows[0].slice(1)), ...rows.slice(1)].join("").replace(/[\s\u00a0]+/g, "");
   const match = FOLDED_PASTE_ONLY.exec(compact);
   if (match === null) return false;
   const normalized = pasted.replace(/\r\n?/g, "\n");
@@ -278,8 +340,25 @@ export function claudeFoldedPasteMatches(live: string, pasted: string): boolean 
 /** Columns of its box Claude Code never writes on: the `❯ ` or the indent before a row, and two inside the rule. */
 const CLAUDE_BOX_MARGIN = 4;
 
-/** `text` as Claude Code's box holds a paste of it: a tab is four spaces, an accent is composed. */
-const claudePasted = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").normalize("NFC");
+/** Invisible characters Claude Code never draws. It keeps them until the Enter, and then takes them out of the message itself. */
+const CLAUDE_UNDRAWN_RE = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u1160\u180e\u200b\u200e\u200f\u2060-\u2065\u206a-\u206f\ufeff\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e001f}]/gu;
+/** The marks that turn the direction of writing, which it draws as `\ufffd`. A message of several rows with one is cut to its first. */
+const CLAUDE_DIRECTION_RE = /[\u061c\u202a-\u202e\u2066-\u2069]/g;
+/** What its box does not draw either: a soft hyphen, an Arabic number sign, a variation selector on a character that takes none. */
+const CLAUDE_BOX_UNDRAWN_RE = /[\u00ad\u0600-\u0605\u06dd\u070f\u08e2]|(?<!\p{Emoji})[\ufe0e\ufe0f]|(?<=[0-9#*])\ufe0f(?!\u20e3)/gu;
+/** A zero-width joiner that joins nothing. It is drawn inside an emoji, and after an Indic virama. */
+const LOOSE_JOINER_RE = /(?<![\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca\u200d])\u200d+$/;
+
+/**
+ * `text` as Claude Code's box shows a paste of it: a tab is four spaces, an accent is composed, and what it does not draw is
+ * left out, so that a message with a zero-width space gets its Enter too. Nothing else is: an emoji never equals its parts.
+ * Measured character by character on 2.1.330, 2.1.353 and 2.1.354; Herdr 1 and herdr-core read the same.
+ */
+function claudePasted(text: string): string {
+  const shown = text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(CLAUDE_UNDRAWN_RE, "").replace(CLAUDE_BOX_UNDRAWN_RE, "")
+    .replace(CLAUDE_DIRECTION_RE, "\ufffd").replace(/[\u2028\u2029]/g, " ").normalize("NFC");
+  return shown.includes("\u200d") ? Array.from(graphemes.segment(shown), ({ segment }) => segment.replace(LOOSE_JOINER_RE, "")).join("") : shown;
+}
 
 /**
  * The rows Claude Code draws `text` on in a box as wide as `width`, without their indent. This is Claude's own rule
@@ -304,14 +383,15 @@ function claudeLayout(text: string, width: number, lead = 0): { rows: string[]; 
 interface LaidRow { row: string; soft: boolean }
 
 /**
- * Whether the break between two rows can be told from what is drawn of them: a line break with no space before it, or a wrap
- * that takes one space at most and comes where the next word, or character, did not fit after the drawn text. Any other
- * hides spaces, and a draft typed differently there looks the same.
+ * Whether the break between two rows can be told from what is drawn of them: a line break, or a wrap that takes one space at
+ * most and comes where the next word, or character, did not fit after the drawn text. Any other hides spaces, and a draft
+ * typed differently there looks the same. The spaces that end a line (a tab is drawn as spaces) are hidden too, but no word
+ * can be: only those a wrap put on a row of their own do not count, as that blank row can be a line break somebody typed.
  */
 function breakShown({ row, soft }: LaidRow, next: LaidRow, columns: number): boolean {
   const text = (soft ? row.trimStart() : row).trimEnd();
   const spaces = row.length - row.trimEnd().length;
-  if (!next.soft) return spaces === 0;
+  if (!next.soft) return spaces === 0 || ((text !== "" || !soft) && /^ +$/.test(row.slice(-spaces)));
   const after = next.row.trimStart();
   const hidden = spaces + next.row.length - after.length;
   const width = Bun.stringWidth(text);
@@ -433,6 +513,33 @@ export function claudePasteEndMatches(live: string, pasted: string): boolean {
 }
 
 /**
+ * For a clipped box whose rows on screen are the last ones of `pasted`: `lines`, how many of the terminal's rows hold the
+ * whole of it, and `words`, what it then holds. Null for any other screen. Claude's classic display never scrolls its box: it
+ * draws every row, and the first of them leave a low pane at the top. Never enough by itself, as claudePasteEndMatches.
+ */
+export function claudePasteCut(live: string, pasted: string): { lines: number; words: string } | null {
+  const box = claudeBoxParts(live);
+  if (!box?.cut) return null;
+  const laid = claudeLayout(pasted.trimEnd(), box.width).rows;
+  const drawn = drawnRows(box);
+  // only the rule itself may have left
+  const rows = unindented([drawn[0]?.replace(/^❯ ?/, "  ") ?? "", ...drawn.slice(1)]);
+  while (rows?.at(-1)?.trim() === "") rows.pop();
+  if (!rows?.length || !drawnAs(rows, { rows: laid.slice(-rows.length), full: false })) return null;
+  return { lines: live.split("\n").length + laid.length + 2, words: `❯ ${laid.join("\n")}` };
+}
+
+/**
+ * The screen `live` under the rows that left it at the top, from a read of the terminal's stored rows, which end in the
+ * screen. Null when `stored` does not: Claude has drawn between the two reads, or the pane has another size since.
+ */
+export function claudeTallScreen(live: string, stored: string): string | null {
+  const screen = screenLines(live).split("\n"), rows = screenLines(stored).split("\n");
+  const above = rows.slice(0, -screen.length);
+  return rows.slice(above.length).join("\n") === screen.join("\n") ? [...above, live].join("\n") : null;
+}
+
+/**
  * Claude wraps its box at the pane's width, also inside a placeholder, between words or inside one, any number of
  * times: the text is read with every space and row break taken out, as are the placeholder patterns. Only the whole
  * placeholder counts (`whole`, for Send anyway: a typed `[Image #1` is not one); the draft checks take its start.
@@ -494,8 +601,8 @@ export function claudeRestoredDraft(live: string, colors: string | null, sent: s
 /**
  * Whether a colored read shows the live screen. Without scroll from herdr (herdr-core), the two reads must be the same
  * height and, from `from` rows above the bottom down (the rows the decision reads: Claude's box and what is under it,
- * claudeBoxRows), the same text: the colored read and the text read may lay out rows above them a row apart after a
- * redraw (#4321). Without `from`, the whole screen.
+ * claudeBoxRows), the same text but for Claude's counts (uncounted): the colored read and the text read may lay out rows
+ * above them a row apart after a redraw (#4321). Without `from`, the whole screen.
  */
 export function viewportShowsLive(scrollBefore: { offset_from_bottom: number } | null, scrollAfter: { offset_from_bottom: number } | null,
   colors: string, before: string, live: string, from?: number | null): boolean {
@@ -507,15 +614,28 @@ export function viewportShowsLive(scrollBefore: { offset_from_bottom: number } |
   return from !== undefined && from !== null && sameBottom(screenLines(before).split("\n"), screenLines(live).split("\n"), from);
 }
 
-/** Whether two plain screen reads have identical Claude input box and footer rows (from `from` rows above the bottom). */
+/**
+ * The last `from` rows, Claude's box and what it draws below it, each number below the box's bottom rule read as the same
+ * one: a Claude at work counts on there several times a second (`263 background tasks`, `waiting on 4 shells`) with
+ * nothing in its box changing (#7442). The box itself, every other word, a row that comes or goes and the colors stay as
+ * they are. Only for whether two reads show the same box: what a read shows is told from that read, numbers and all.
+ */
+function uncounted(rows: readonly string[], from: number): string {
+  const shown = rows.slice(-from);
+  let bottom = shown.length - 1;
+  while (bottom >= 0 && !isRule(Bun.stripANSI(shown[bottom]!))) bottom--;
+  return shown.map((row, index) => bottom >= 0 && index > bottom ? row.replace(/(\u001b\[[\d;:]*m)|\d+/g, (_, color?: string) => color ?? "0") : row).join("\n");
+}
+
+/** Whether two plain screen reads show the same Claude input box and, but for its counts, the same below it (from `from` rows above the bottom). */
 export function samePlainBottom(a: string, b: string, from: number | null): boolean {
   if (a === b) return true;
   if (from === null || from <= 0) return false;
   const la = screenLines(a).split("\n"), lb = screenLines(b).split("\n");
-  return la.length >= from && lb.length >= from && la.slice(-from).join("\n") === lb.slice(-from).join("\n");
+  return la.length >= from && lb.length >= from && uncounted(la, from) === uncounted(lb, from);
 }
 
-/** Whether two ANSI screen reads have identical colors and text from `from` rows above the bottom down. */
+/** The same for two ANSI screen reads, colors included. */
 export function sameAnsiBottom(a: string, b: string, from: number | null): boolean {
   if (a === b) return true;
   if (from === null || from <= 0) return false;
@@ -525,24 +645,23 @@ export function sameAnsiBottom(a: string, b: string, from: number | null): boole
     return rows;
   };
   const la = trim(a), lb = trim(b);
-  return la.length >= from && lb.length >= from && la.slice(-from).join("\n") === lb.slice(-from).join("\n");
+  return la.length >= from && lb.length >= from && uncounted(la, from) === uncounted(lb, from);
 }
 
 function sameBottom(colors: string[], live: string[], from?: number | null): boolean {
   if (from === undefined || from === null) return colors.join("\n") === live.join("\n");
-  return colors.length === live.length && colors.slice(-from).join("\n") === live.slice(-from).join("\n");
+  return colors.length === live.length && uncounted(colors, from) === uncounted(live, from);
 }
 
 /** How many rows from the bottom Claude's input box starts (its top rule), or null without a whole box. */
 export function claudeBoxRows(screen: string): number | null {
   const plain = screenLines(screen).split("\n");
-  const rule = (line: string): boolean => SOLID_RULE_RE.test(line.trim()) || BOX_LABELED_RULE_RE.test(line.trim());
   let end = plain.length - 1;
-  while (end >= 0 && !rule(plain[end]!)) end--;
+  while (end >= 0 && !isRule(plain[end]!)) end--;
   if (end < 0) return null;
   const width = displayWidth(plain[end]!.trim());
   let start = end - 1;
-  while (start >= 0 && !(rule(plain[start]!) && !/^\s/.test(plain[start]!) && displayWidth(plain[start]!.trim()) >= width)) start--;
+  while (start >= 0 && !(isRule(plain[start]!) && !/^\s/.test(plain[start]!) && displayWidth(plain[start]!.trim()) >= width)) start--;
   return start < 0 ? null : plain.length - start;
 }
 

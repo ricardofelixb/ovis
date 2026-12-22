@@ -112,7 +112,7 @@ export function useSelectionMark({ selectedMachineId, selectedPaneId }: { select
   return { selectionRef, movingPanes };
 }
 
-export function useSelectTarget({ selectedMachineId, setConnected, setConnectedBefore, setSelectedMachineId, setSelectedPaneId, setAutoSelected, setDrawerOpen, setOutputStopped, setNotificationViewTarget, setTerminalPeek, pendingLink, pendingFile, setLinkLanded, selectionHint, selectionSince, rosterSeq, snapshot, selectedMachine, selectedPaneId, setHeaderNote, linkTick, movingPanes, onPick, onLinkMiss }: {
+export function useSelectTarget({ selectedMachineId, setConnected, setConnectedBefore, setSelectedMachineId, setSelectedPaneId, setAutoSelected, setDrawerOpen, setOutputStopped, setNotificationViewTarget, setTerminalPeek, pendingLink, pendingFile, setLinkLanded, selectionHint, selectionSince, rosterSeq, snapshot, selectedMachine, selectedPaneId, setHeaderNote, linkTick, movingPanes, onPick, onLinkMiss, onGo, closeTo }: {
   selectedMachineId: string;
   setConnected: Dispatch<SetStateAction<boolean>>;
   setConnectedBefore: Dispatch<SetStateAction<boolean>>;
@@ -137,8 +137,14 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
   movingPanes: RefObject<Set<string>>;
   onPick?: (paneId: string | null) => void;
   onLinkMiss?: () => void;
+  /** a pane was asked for by name, wherever it is drawn now */
+  onGo?: (machineId: string, paneId: string | null) => void;
+  /** the pane to show once the selected one is gone from this roster, where the usual one is wrong */
+  closeTo?: (roster: NonNullable<Machine["snapshot"]>) => string | null;
 }) {
   const onPickRef = useRef(onPick); onPickRef.current = onPick;
+  const onGoRef = useRef(onGo); onGoRef.current = onGo;
+  const closeToRef = useRef(closeTo); closeToRef.current = closeTo;
   const onLinkMissRef = useRef(onLinkMiss); onLinkMissRef.current = onLinkMiss;
   const selectedMachineRef = useRef(selectedMachineId);
   selectedMachineRef.current = selectedMachineId;
@@ -151,8 +157,12 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
     lastStoredSelection.current = { machineId, paneId };
     storeSelection(machineId, paneId);
   }, []);
+  // A link that names only a pane this PC does not have selects no pane: what is typed next would go to another one.
+  // State, not a ref: it is set with the selection it holds empty, so no render sees one without the other
+  const [missedLink, setMissedLink] = useState(false);
   const selectTarget = useCallback((machineId: string, paneId: string | null, view?: PaneView, keepNote = false, focusInput = true) => {
     const samePane = machineId === selectedMachineRef.current && paneId === selectedPaneRef.current;
+    onGoRef.current?.(machineId, paneId);
     holdSelected(machineId, paneId);
     if (!samePane) startPaneTiming(keepNote || !focusInput || paneId === null ? null : paneStorageId(machineId, paneId));
     if (focusInput) {
@@ -163,6 +173,7 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
     // on the same PC keeps the connected socket, which never reports again: resetting here
     // left the header on "reconnecting" after every pane switch.
     if (machineId !== selectedMachineRef.current) { setConnected(false); setConnectedBefore(false); }
+    setMissedLink(false);
     setSelectedMachineId(machineId); setSelectedPaneId(paneId); setAutoSelected(!focusInput);
     if (focusInput) setDrawerOpen(false);
     setOutputStopped(false);
@@ -214,8 +225,9 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
   useEffect(() => {
     // An offline PC's cached roster cannot invalidate a selection.
     if (!snapshot || selectedMachine?.state !== "connected") return;
+    if (missedLink && selectedPaneId !== null) setMissedLink(false);
     const seen = lastSeen.current?.machine === selectedMachineId && lastSeen.current.pane === selectedPaneId ? lastSeen.current : null;
-    const fallback = (current: typeof snapshot) => ((seen && paneAfterClose(seen.roster, current, seen.pane, seen.previous, (scope, id) => lastViewedPane(scope, selectedMachineId, id)))
+    const fallback = (current: typeof snapshot) => (closeToRef.current?.(current) ?? (seen && paneAfterClose(seen.roster, current, seen.pane, seen.previous, (scope, id) => lastViewedPane(scope, selectedMachineId, id)))
       ?? current.panes.find((pane) => pane.pane_id === current.focused_pane_id)?.pane_id ?? current.panes[0]?.pane_id ?? null);
     if (selectedPaneId !== null && snapshot.panes.some((pane) => pane.pane_id === selectedPaneId)) {
       const last = lastSeen.current?.machine === selectedMachineId ? lastSeen.current : null;
@@ -270,6 +282,7 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
           const { current, confirmed } = read;
           if (land(confirmed)) return;
           if (current.panes.some((pane) => pane.pane_id === selectedPaneId)) return;
+          if (linked.pane && !linked.workspace) { setMissedLink(true); setSelectedPaneId(null); return; }
           setSelectedPaneId(fallback(current));
           if (selectedPaneId !== null) setAutoSelected(true);
         });
@@ -277,7 +290,7 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
       }
     }
     if (snapshot.panes.some((pane) => pane.pane_id === selectedPaneId)) return;
-    if (selectedPaneId === null) { setSelectedPaneId(fallback(snapshot)); return; }
+    if (selectedPaneId === null) { if (!missedLink) setSelectedPaneId(fallback(snapshot)); return; }
     const moving = (): boolean => movingPanes.current.has(paneStorageId(selectedMachineId, selectedPaneId));
     if (moving()) return;
     // The combined roster is cached: a newly created pane can be selected before it
@@ -305,12 +318,12 @@ export function useSelectTarget({ selectedMachineId, setConnected, setConnectedB
       }
     }).catch(() => { /* a failed read is not evidence that the pane disappeared */ });
     return () => { cancelled = true; };
-  }, [snapshot, selectedPaneId, selectedMachineId, selectedMachine?.state, linkTick]);
+  }, [snapshot, selectedPaneId, selectedMachineId, selectedMachine?.state, linkTick, missedLink]);
   useEffect(() => {
     persistSelection(selectedMachineId, selectedPaneId);
     if (selectedPaneId !== null) rememberViewedPane("pc", selectedMachineId, selectedMachineId, selectedPaneId);
   }, [selectedMachineId, selectedPaneId, persistSelection]);
-  return { selectedMachineRef, selectTarget, selectTargetRef, picks, takesKeyboard };
+  return { selectedMachineRef, selectTarget, selectTargetRef, picks, takesKeyboard, noPane: missedLink && selectedPaneId === null };
 }
 
 export function useSelectPane({ pendingLink, pendingFile, setLinkLanded, selectionHint, selectedPaneId, setSelectedPaneId, setNotificationViewTarget, setTerminalPeek, setAutoSelected, setDrawerOpen, setHeaderNote, onPick }: {

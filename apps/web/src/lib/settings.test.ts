@@ -60,30 +60,28 @@ describe("settings saved across app versions", () => {
   });
 
   it("migrates the fork's saved device preferences without writing defaults over them", () => {
-    const legacy = { followOmarchy: true, fileBrowser: "panel", uiFontFamily: "system-ui", sidebarFilter: false,
+    const legacy = { followOmarchy: true, uiFontFamily: "system-ui", sidebarFilter: false,
       terminalMirrorWrap: false, foldWork: true, expandThinking: true, composerArtifacts: true,
       terminalFontSize: 20, theme: "dark", palette: "catppuccin" };
     putOld(legacy);
     const before = records.get(main);
     const settings = loadSettings();
-    expect(settings).toMatchObject({ followOmarchy: true, filesPanel: true, uiFontFamily: "system-ui",
+    expect(settings).toMatchObject({ followOmarchy: true, uiFontFamily: "system-ui",
       sidebarFilter: false, terminalMirrorWrap: false, foldWork: true, expandThinking: true,
       composerArtifacts: true, terminalFontSize: 20, theme: "dark", palette: "catppuccin" });
     expect(records.get(main)).toBe(before);
     expect(saveSettings(settings)).toBe(true);
     expect(loadSettings()).toEqual(settings);
-    expect(JSON.parse(records.get("ovis:files-panel")!)).toBe(true);
   });
 
   it("keeps newer device choices ahead of the fork's old main-record settings", () => {
     saveSettings(sanitizeSettings({ uiFontFamily: "", sidebarFilter: true, terminalMirrorWrap: null,
-      filesPanel: false, foldWork: false, expandThinking: false, composerArtifacts: false }));
+      foldWork: false, expandThinking: false, composerArtifacts: false }));
     putOld({ uiFontFamily: "system-ui", sidebarFilter: false, terminalMirrorWrap: false,
-      fileBrowser: "panel", foldWork: true, expandThinking: true, composerArtifacts: true, followOmarchy: true });
+      foldWork: true, expandThinking: true, composerArtifacts: true, followOmarchy: true });
     expect(loadSettings()).toMatchObject({ uiFontFamily: "", sidebarFilter: true, terminalMirrorWrap: null,
-      filesPanel: false, foldWork: false, expandThinking: false, composerArtifacts: false,
+      foldWork: false, expandThinking: false, composerArtifacts: false,
       followOmarchy: false });
-    expect(sanitizeSettings({ fileBrowser: "panel", filesPanel: false }).filesPanel).toBe(false);
   });
 
   it("keeps every legacy look readable by the pinned old sanitizer (e)", () => {
@@ -375,7 +373,8 @@ describe("settings saved across app versions", () => {
     ["expandThinking", "ovis:expand-thinking", false, true],
     ["foldWork", "ovis:fold-work", true, false],
     ["foldUpdates", "ovis:fold-updates", false, true],
-    ["filesPanel", "ovis:files-panel", false, true],
+    ["showDelegatedTasks", "ovis:show-delegated-tasks", false, true],
+    ["fileOpen", "ovis:file-open", "split", "popup"],
     ["reuseExternalLinkTab", "ovis:reuse-external-link-tab", false, true],
   ] satisfies SeparateSetting[];
 
@@ -676,9 +675,9 @@ it("accepts only booleans for switches and keeps device choices local", () => {
   const switches = [
     ["device", false, [
       "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
-      "composerArtifacts", "composerPasteSend", "expandThinking", "foldUpdates", "keepScreenOn", "terminalKeyboardOnRequest",
+      "composerArtifacts", "composerPasteSend", "expandThinking", "foldUpdates", "showDelegatedTasks", "keepScreenOn", "terminalKeyboardOnRequest",
       "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton",
-      "suggestionChip", "alertSound", "wrapCode", "filesPanel", "reuseExternalLinkTab",
+      "suggestionChip", "alertSound", "wrapCode", "reuseExternalLinkTab",
     ]],
     ["device", true, ["foldWork", "composerAttachLongPaste", "predictiveEchoUnderline", "paneClipboard", "alertsOn"]],
     ["shared", false, ["showQuickReplies", "showUsage"]],
@@ -714,7 +713,7 @@ it("keeps only supported choices and falls back to each setting's default", () =
     ["usageGlance", "session", ["week"], ["nearest"]],
     ["usageSort", "manual", ["remaining", "used"], ["alphabetical"]],
     ["defaultView", "auto", ["chat", "terminal"], ["split"]],
-    ["fileOpen", "popup", ["panel"], ["tab"]],
+    ["fileOpen", "split", ["popup"], ["tab", "panel"]],
     ["webLinks", "tab", ["panel"], ["popup"]],
     ["markdownStyle", "editorial", ["tinted", "colorful", "plain"], ["Editorial", "classic"]],
     ["workingStyle", "wool", WORKING_STYLES, ["Wool", "pulse"]],
