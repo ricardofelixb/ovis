@@ -1,6 +1,14 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `3d8d9f089c0b8418982f18ae44279c3e380403fc`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `abcc41b2fd4111cb75702a193d8157de53f6b5b5`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to abcc41b2f
+
+| Conflict | Resolution |
+| --- | --- |
+| `.claude/skills/verify-status-collector/pins.json` | Regenerate the pins for upstream's status collection across subscription gaps while retaining the fork's destination workspace on pane moves. |
+
+No fork feature is replaced.
 
 ## Upstream sync to 3d8d9f089
 
