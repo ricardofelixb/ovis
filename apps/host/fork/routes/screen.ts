@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { jsonResponse } from "../../platform/http.ts";
+import { socketHandler } from "../../platform/socket-handler.ts";
 import { requestOrigin, tailnetDomain } from "../../routes/static.ts";
 
 /**
@@ -124,16 +125,17 @@ function openScreen(ws: ServerWebSocket<ScreenSocketData>): void {
   upstream.binaryType = "arraybuffer";
   ws.data.upstream = upstream;
   ws.data.waiting = [];
-  upstream.addEventListener("open", () => {
+  const close = () => ws.close();
+  upstream.addEventListener("open", socketHandler(() => {
     for (const message of ws.data.waiting ?? []) upstream.send(message);
     delete ws.data.waiting;
-  });
-  upstream.addEventListener("message", (event) => {
+  }, close));
+  upstream.addEventListener("message", socketHandler((event: MessageEvent) => {
     // 0: Bun dropped it, the browser that far behind; a VNC stream short of bytes is broken, so it ends and the view reconnects
-    if (ws.send(typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer)) === 0) ws.close();
-  });
-  upstream.addEventListener("close", () => ws.close());
-  upstream.addEventListener("error", () => ws.close());
+    if (ws.send(typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer)) === 0) close();
+  }, close));
+  upstream.addEventListener("close", socketHandler(close, close));
+  upstream.addEventListener("error", socketHandler(close, close));
 }
 
 /** The app's socket handlers, with a screen's sockets passed on to its bridge instead. */
