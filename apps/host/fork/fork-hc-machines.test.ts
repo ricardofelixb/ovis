@@ -21,7 +21,7 @@ function connected(manager: MachineManager, name: string): Promise<void> {
 
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "ovis-hc-machines-"));
-  const manager = new MachineManager(dir, {} as PushService, {} as CompletionTracker, async () => { throw new Error("isolated local offline"); });
+  const manager = new MachineManager(dir, { seed() {} } as unknown as PushService, {} as CompletionTracker, async () => { throw new Error("isolated local offline"); });
   const observe = spyOn(manager as unknown as { observe(runtime: { machine: { state: string } }): Promise<void> }, "observe").mockImplementation(async (runtime) => { runtime.machine.state = "connected"; });
   const events: string[] = [];
   cleanups.push(async () => { await manager.stop(); observe.mockRestore(); rmSync(dir, { recursive: true, force: true }); });
