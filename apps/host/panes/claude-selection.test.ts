@@ -23,6 +23,12 @@ const pane = "claude-selection";
 const original = crypto.randomUUID();
 const next = crypto.randomUUID();
 
+/** Give a same-size rewrite a new timestamp even if the filesystem hasn't ticked. */
+function ageRecord(path: string): void {
+  const now = Date.now() / 1000;
+  utimesSync(path, now, now - 1);
+}
+
 describe.skipIf(process.platform !== "linux")("foreground Claude selection", () => {
   let root: string;
   let front: ReturnType<typeof Bun.spawn>;
@@ -382,16 +388,17 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
     });
 
     it.each(["the job's worker died and left its record", "a terminal's journal was written again in place"])("stops a write once %s", async what => {
+      const journal = what.startsWith("the job") ? undefined : join(journals(), readdirSync(journals())[0]!);
+      if (journal) ageRecord(journal);
       let unchanged = () => false;
       expect((await foregroundChoice(pane, undefined, check => { unchanged = check; }))?.value).toBe(moved);
       expect(unchanged()).toBe(true);
-      if (what.startsWith("the job")) {
+      if (journal) {
+        writeFileSync(journal, readFileSync(journal, "utf8").replace("fleet", "other"));
+      } else {
         const child = children.find(one => one.pid === pid)!;
         child.kill("SIGKILL");
         await child.exited;
-      } else {
-        const file = join(journals(), readdirSync(journals())[0]!);
-        writeFileSync(file, readFileSync(file, "utf8").replace("fleet", "other"));
       }
       expect(unchanged()).toBe(false);
     });
@@ -1652,6 +1659,7 @@ describe.skipIf(process.platform !== "linux")("foreground Claude selection", () 
     });
 
     it("is not what a check says whose record was written again while another read ran", async () => {
+      ageRecord(join(root, "sessions", `${front.pid}.json`));
       const target = claudeWriteTarget(pane, (await foregroundChoice(pane))?.selection);
       expect(await target.confirm(async () => { select(original); await foregroundChoice(pane); return true; })).toBe(false);
       expect([target.selected(), target.rewritten()]).toEqual([true, true]);
