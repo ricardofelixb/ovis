@@ -10,8 +10,8 @@ import { nativeCallAudio } from "./nativeApp.ts";
  * a Linux audio computer over SSH; here the "computer" is a browser (see
  * src/live/remote/README.md in pi-better-openai).
  *
- * The reply arrives about 8 dB quieter than Read aloud, so it plays through the Web Audio graph,
- * raised and limited. Chrome's browser-wide echo cancellation, and Android's own, hear that
+ * The reply arrives quiet, its speech measured at about -28 dBFS, so it plays through the Web Audio
+ * graph, raised and limited. Chrome's browser-wide echo cancellation, and Android's own, hear that
  * output too. The <audio> element still holds the stream, muted: without it Chrome gives a
  * remote stream's Web Audio source silence.
  *
@@ -25,7 +25,7 @@ const LEASE_MS = 20_000;
 const LEVELS_MS = 100;
 const DEFAULT_OPEN_WAIT_MS = 60_000;
 const MAX_ERROR = 500;
-/** +8 dB: the reply's speech level measured against Read aloud's */
+/** +8 dB: brings the reply's speech from about -28 to -20 dBFS */
 const REPLY_GAIN = 2.5;
 
 export interface PiVoiceTimers {

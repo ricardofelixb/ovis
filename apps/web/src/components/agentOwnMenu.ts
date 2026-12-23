@@ -12,7 +12,6 @@ import { paneMuteKey } from "../lib/paneMutes.ts";
 import { useSettings } from "../lib/settings.ts";
 import { currentSidebarPins, pruneSidebarPins, setSidebarPins, sidebarPinKey, subscribeSidebarPins, toggleSidebarPin } from "../lib/sidebarPins.ts";
 import { forkHideItem } from "../fork/hidden/hideItem.ts";
-import { forkSpeakRepliesItem } from "../fork/voice/speakReplies.tsx";
 import type { RowMenuItem } from "./RowMenu.tsx";
 
 /**
@@ -121,7 +120,7 @@ export function useAgentOwnMenu(machines: readonly Machine[], watching: boolean)
       },
       t,
     });
-    return own.concat(forkHideItem(machine.id, entry.pane, t, watching || machine.view_only === true), forkSpeakRepliesItem(key, settings, updateSettings, t));
+    return own.concat(forkHideItem(machine.id, entry.pane, t, watching || machine.view_only === true));
   };
   /** the row of a pane on a PC, as the host tree names it */
   const rowOf = (machineId: string, paneId: string): AgentRow | undefined => allRows.find(({ machine, entry }) => machine.id === machineId && entry.pane.pane_id === paneId);

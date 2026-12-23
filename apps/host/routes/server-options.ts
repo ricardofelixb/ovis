@@ -21,7 +21,6 @@ import type { AlertTiming } from "../services/notify/push-payload.ts";
 import type { BackgroundAgentDeps } from "../panes/background-agent.ts";
 import type { ShellAgentLocator } from "../agents/shell-agents.ts";
 import type { AgentDetector } from "../panes/agent-catalog-detect.ts";
-import type { ForkServices } from "../fork/routes/services.ts";
 import type { KeyPair } from "../../../packages/crypto/vendor/paseo-e2ee/e2ee.ts";
 import type { StateFolderHold } from "../platform/state-folder.ts";
 
@@ -87,8 +86,6 @@ export type ServerOptions = {
   /** Tests use a disposable credential home and stand-in CLI binaries. */
   usageLogin?: UsageLoginService;
   voice?: VoiceService;
-  /** Tests can pass a stand-in for the read-aloud engine. */
-  speech?: ForkServices["speech"];
   machines?: boolean;
   pcUpdateTimings?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number };
   /** how long this PC, added to an account over SSH, waits for its relay to come online before it answers (30 s) */

@@ -970,37 +970,33 @@ tab/rename  POST
   wrong  400 method_not_allowed "use POST"
   beside 14 15 15 2 2 2 1 1 14 15 15 2 64 64 15
 
-speech  POST
-  wrong  405 method_not_allowed "Use POST <path>" allow=POST
-  beside 1 2 2 1 2 2 1 1 1 3 3 2 81 82 2
-
 telemetry  GET POST
   wrong  404 not_found "This server sends no telemetry"
   beside 1 2 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 updates  GET
   wrong  405 method_not_allowed "Use GET <path>, <path>/notes or <path>/installed, or POST <path>/check, /install or /cancel"
-  beside 1 83 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 81 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 updates/cancel  POST
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  beside 1 83 83 5 2 2 1 1 1 83 83 2 84 83 83
+  beside 1 81 81 5 2 2 1 1 1 81 81 2 82 81 81
 
 updates/check  POST
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
-  beside 1 83 83 5 2 2 1 1 1 83 83 2 85 86 83
+  beside 1 81 81 5 2 2 1 1 1 81 81 2 83 84 81
 
 updates/install  POST
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
-  beside 1 83 83 5 2 2 1 1 1 83 83 2 87 88 83
+  beside 1 81 81 5 2 2 1 1 1 81 81 2 85 86 81
 
 updates/installed  GET
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>, or POST /api/updates/check, /install or /cancel"
-  beside 1 83 83 5 2 2 1 1 1 83 83 2 4 5 83
+  beside 1 81 81 5 2 2 1 1 1 81 81 2 4 5 81
 
 updates/notes  GET
   wrong  405 method_not_allowed "Use GET /api/updates, <path> or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  beside 1 83 83 5 2 2 1 1 1 83 83 2 4 5 83
+  beside 1 81 81 5 2 2 1 1 1 81 81 2 4 5 81
 
 usage  GET
   wrong  405 method_not_allowed "Use GET <path>" allow=GET
@@ -1008,7 +1004,7 @@ usage  GET
 
 usage/accounts  POST DELETE
   wrong  405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 89 90 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 87 88 2
 
 usage/login  GET POST
   wrong  400 method_not_allowed "Use GET or POST"
@@ -1016,11 +1012,11 @@ usage/login  GET POST
 
 usage/login/cancel  POST
   wrong  400 method_not_allowed "Use POST"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 91 92 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 89 90 2
 
 usage/login/code  POST
   wrong  400 method_not_allowed "Use POST"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 91 92 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 89 90 2
 
 usage/login/prompt  GET
   wrong  400 method_not_allowed "Use GET"
@@ -1028,7 +1024,7 @@ usage/login/prompt  GET
 
 usage/peer  POST
   wrong  405 method_not_allowed "Use POST <path>" allow=POST
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 81 82 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 91 92 2
 
 usage/shared  GET
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -1054,7 +1050,7 @@ voice/config  PUT
 
 voice/transcribe  POST
   wrong  405 method_not_allowed "Use POST <path>" allow=POST
-  beside 1 1 1 5 2 2 1 1 1 1 1 2 81 82 1
+  beside 1 1 1 5 2 2 1 1 1 1 1 2 91 92 1
 
 workspace/clone  POST
   lists  pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no
@@ -1579,18 +1575,18 @@ The answers by their number:
   78 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 unavailable "This server has no screen bridge."
   79 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 unavailable "This server has no screen bridge."
   80 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET a route
-  81 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use POST <path>" allow=POST
-  82 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use POST <path>" allow=POST
-  83 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  84 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  85 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
-  86 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
-  87 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
-  88 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
-  89 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
-  90 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
-  91 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "Use POST"
-  92 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "Use POST"
+  81 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
+  82 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
+  83 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
+  84 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
+  85 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
+  86 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
+  87 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
+  88 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
+  89 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "Use POST"
+  90 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "Use POST"
+  91 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use POST <path>" allow=POST
+  92 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use POST <path>" allow=POST
   93 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use PUT <path>" allow=PUT
   94 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use PUT <path>" allow=PUT
   95 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "not found"

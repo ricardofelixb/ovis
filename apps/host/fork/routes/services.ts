@@ -3,20 +3,17 @@ import type { DeviceStore } from "../../services/access/devices.ts";
 import { OmarchyThemeStore } from "../services/omarchy-themes.ts";
 import { PiVoiceHub, withPiVoiceSockets, type PiVoiceSocketData } from "../services/pi-voice.ts";
 import { withScreenSockets, type ScreenSocketData } from "./screen.ts";
-import { SpeechService } from "../services/speech.ts";
 import type { VirtualSocketHandlers } from "../../relay/virtual-socket.ts";
 
 export type ForkSocketData = ScreenSocketData | PiVoiceSocketData;
 export interface ForkServices {
   readonly omarchyThemes: OmarchyThemeStore;
-  readonly speech: SpeechService;
   readonly piVoice: PiVoiceHub;
 }
 
-export function createForkServices(stateDir: string, devices: DeviceStore, speech?: SpeechService): ForkServices {
+export function createForkServices(stateDir: string, devices: DeviceStore): ForkServices {
   return {
     omarchyThemes: new OmarchyThemeStore(stateDir),
-    speech: speech ?? new SpeechService({ stateDir }),
     piVoice: new PiVoiceHub({ onRevoke: (id, close) => devices.onRevoke(id, close) }),
   };
 }

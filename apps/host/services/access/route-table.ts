@@ -226,7 +226,6 @@ export const ROUTES = {
   "tab/move": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "tab/move-to-workspace": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "tab/rename": { pc: "api", wait: "short", local: true, watcher: "passes" },
-  "speech": { pc: null, local: false, watcher: "passes" },
   "telemetry": { pc: null, local: false, watcher: "passes" },
   "updates": { pc: null, local: false, watcher: "passes" },
   "updates/cancel": { pc: null, local: false, watcher: "passes" },

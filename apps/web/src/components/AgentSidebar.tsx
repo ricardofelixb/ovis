@@ -45,7 +45,6 @@ import { AgentMark, hasAgentMark } from "./AgentMark.tsx";
 import { ForkRolePicture } from "../fork/sidebar/AgentRole.tsx";
 import { ForkFoldCount, ForkHelpersFace } from "../fork/sidebar/HelpersFace.tsx";
 import { forkAgentsRoster } from "../fork/sidebar/treeRows.ts";
-import { ForkSpeaksMark } from "../fork/voice/speakReplies.tsx";
 import { CollieFace } from "./CollieFace.tsx";
 import { useIsCollie } from "../lib/collie.ts";
 import type { AppActions } from "../lib/actions.ts";
@@ -137,7 +136,7 @@ export function blockedLabel(pane: Pick<HerdrPane, "agent_kind" | "agent_message
 }
 
 /** The picture, words and state of an agent row; the fork's Hidden agents draw theirs with it. */
-export function AgentRowBody({ mark, markKind, title, face = null, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, role, forkFolded = 0, forkSpeaks, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps & { forkFolded?: number; forkSpeaks?: string }) {
+export function AgentRowBody({ mark, markKind, title, face = null, name, context, tokens, backgroundTasks, plan, paneContext, status, note = null, muted, locked = false, blockedNote: blocked = null, blockedLabel: blockedShort = null, progress, helper = false, since = null, role, forkFolded = 0, oneLine, twoLineGrid, online, selected, picked, filterContext, stateSaid, stateOwn }: AgentRowBodyProps & { forkFolded?: number }) {
   const t = useT();
   const showProgress = progress !== undefined && isAgentBusy(status);
   const mutedContext = online && filterContext;
@@ -175,7 +174,6 @@ export function AgentRowBody({ mark, markKind, title, face = null, name, context
     </span>
     <span className="agent-row-status inline-flex flex-none items-center">
       {note !== null && <span className={FILTER_NOTE_CLASS}>{note}</span>}<BackgroundBadge count={backgroundTasks} /><PlanBadge plan={plan} /><ContextBadge context={paneContext} />
-      <ForkSpeaksMark pinKey={forkSpeaks} />
       {locked && <span className={mutedIconClass} title={t("Locked")} data-testid="agent-locked"><Lock aria-hidden="true" /><span className="visually-hidden">{t("Locked")}</span></span>}
       {muted && <span className={mutedIconClass} title={t("Alerts muted")} data-testid="alerts-muted"><BellOff aria-hidden="true" /><span className="visually-hidden">{t("Alerts muted")}</span></span>}
     </span>
@@ -501,7 +499,7 @@ const AgentItem = memo(function AgentItem({ base, agent, agentLabel, count, rowT
       }}>
       {missingContext && <span className="visually-hidden">{missingContext} · </span>}
       {picked && <span className="visually-hidden">{t("In selection")} · </span>}
-      <AgentRowBody mark={mark} markKind={markKind} role={pane.agent_role} forkFolded={forkFolded} forkSpeaks={pinKey} title={title} face={isCollie ? <CollieFace /> : null} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
+      <AgentRowBody mark={mark} markKind={markKind} role={pane.agent_role} forkFolded={forkFolded} title={title} face={isCollie ? <CollieFace /> : null} name={name} context={context} tokens={tokens} backgroundTasks={online ? pane.background_tasks : 0} plan={online ? pane.plan : undefined} paneContext={online && sidebarContext ? pane.context : undefined} status={status} note={filterContext && selected ? t("Selected") : null} muted={muted} locked={locked} blockedNote={blocked} blockedLabel={blockedShort} progress={online ? pane.agent_progress : undefined} helper={depth > 0} since={since} oneLine={oneLine} twoLineGrid={twoLineGrid} online={online} selected={selected} picked={picked} filterContext={filterContext} stateSaid={stateSaid} stateOwn={stateOwn} />
     </button>
     <div className={cn(
       "agent-actions flex items-center flex-none",

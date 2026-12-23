@@ -188,7 +188,6 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "tab/move": "POST",
   "tab/move-to-workspace": "POST",
   "tab/rename": "POST",
-  "speech": "POST",
   "telemetry": "GET POST",
   "updates": "GET",
   "updates/cancel": "POST",

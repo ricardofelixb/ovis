@@ -14,7 +14,6 @@ export function forkDemoRoute(url: URL, method: string, demo: ForkDemo): Respons
   const { pathname: path } = url;
   const { snapshot, repositories, body } = demo;
   if (path === "/api/screen") return error("unavailable", "The demo has no desktop to show.", 404);
-  if (path === "/api/speech") return error("unavailable", "The demo cannot read aloud", 503);
   if (path === "/api/fork/notes" || path === "/api/fork/notes/file") return method === "GET" || method === "DELETE" ? demoNotes(method, url, undefined) : body().then((request) => demoNotes(method, url, request));
   if (path === "/api/fork/github/pulls") return method === "GET" ? json(demoGithubPulls(snapshot().workspaces)) : error("method_not_allowed", "use GET", 400);
   if (path === "/api/fork/github/pull") {
