@@ -339,4 +339,12 @@ export const COMPOSER_KO: Record<string, string> = {
   "Attached 1 line ({chars} chars) as {name}.": "1줄({chars}자)을 {name} 파일로 첨부했습니다.",
   "Paste as text": "텍스트로 붙여넣기",
   "Reasoning": "추론 강도",
+  "Worktree open beside this chat: {worktree}": "이 대화 옆에 열린 워크트리: {worktree}",
+  "Worktree I looked at last: {worktree}": "내가 마지막으로 본 워크트리: {worktree}",
+  "Beside this chat: {name}": "이 대화 옆: {name}",
+  "Looked at last: {name}": "마지막으로 본 워크트리: {name}",
+  "Leave {name} out of your messages": "메시지에서 {name} 빼기",
+  "Worktree named in your message": "메시지에 함께 적히는 워크트리",
+  "Goes with your message: {line}": "메시지와 함께 보냅니다: {line}",
+  "Not sent with a command or an answer": "명령이나 답변에는 붙지 않습니다",
 };

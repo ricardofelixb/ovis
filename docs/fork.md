@@ -1,6 +1,17 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `f6a71e452862f8e95b33ceb254b5d3f9e9257b06`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a9f37f769fe8f0204aea3309301820f2eaf2a55d`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to a9f37f769
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Feed waiting questions into upstream's push alert handler. Keep `StatusHubOptions`, the sub-agent mute and the inbox hook. |
+| `apps/web/src/App.tsx` | Read raw status for incoming events while keeping hidden agents in the full roster used by alerts. |
+| `apps/web/src/AppPaneSlots.tsx` | Keep OpenCode and zoe drag handling. Pass the agent's actual status into Chat, separate from the waiting mark. |
+| `apps/web/src/lib/useAlertSignals.ts` | Route waiting-question alerts through the existing sub-agent mute. Keep upstream's separate worker-finish policy. |
+
+No fork feature was replaced. Upstream did not change the lockfile.
 
 ## Upstream sync to f6a71e452
 
