@@ -5,7 +5,7 @@
  * the same objects its queue, leases and receipts live in, so a message typed here is one the delivery holds.
  */
 import { servedSelection, servedStatus } from "../approvals/codex.ts";
-import { agySelection } from "../panes/agy-selection.ts";
+import { agySelectionToSend } from "./agy-redraw.ts";
 import { claudeWriteTarget, localClaude } from "../agents/claude/claude-selection.ts";
 import { agentDriver } from "../agents/agent-driver.ts";
 import { codexDisagrees, confirmCodexMessage } from "../agents/codex/codex-send.ts";
@@ -345,7 +345,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       const target = identity.agySelection;
       let agyDraft = false;
       const confirmAgy = target === undefined ? undefined : async () => {
-        changed = target !== await agySelection(paneId, identity.agyPasted).catch(() => null);
+        changed = target !== await agySelectionToSend(paneId, identity.agyPasted).catch(() => null);
         if (changed) return false;
         // A false confirmation reaches both transports as cancelled. Retain the
         // specific refusal only for a failed editor check before the first byte.
@@ -420,7 +420,6 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
           }
           throw error;
         });
-        redraw.waited = false;
         wrote = true;
         if (firstAgy) identity.agyPasted = closeMention(sent);
       }
@@ -540,6 +539,7 @@ export function createPendingTextDispatch({ messageWriter, options, lastTyped, q
       };
       const pasteConfirm = confirm(beforeEnter.pane);
       const enterConfirm = readsBox ? async () => (pasteConfirm === undefined || await pasteConfirm()) && await boxHolds() : pasteConfirm;
+      redraw.pasted();
       const drawn = claude && claudePasteDrawn(claude, redraw, paneId, lease.cols, closeMention(sent), () => mayAskAgain(typedBefore), claudePaste);
       const enterTarget = drawn ? withFinalConfirm(writer, drawn.confirm, drawn.ask) : { writer, confirm: enterConfirm };
       await (steeringClaude && lease.windows === true

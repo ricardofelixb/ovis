@@ -1,6 +1,17 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `eb258d4f9e51a40abd6fd199224e32bd030e8b73`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `f6a71e452862f8e95b33ceb254b5d3f9e9257b06`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to f6a71e452
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Restore local mutes by socket and runtime lifetime as upstream does. Keep the extracted status options and the inbox widget's push hook. |
+| `apps/host/runtime/capabilities.ts` | Use upstream's prompt-screen rules, including reads just after Claude Code rests on Herdr. Keep the fork's runtime labels. |
+| `apps/host/services/machines/remote-bundle.ts`, `apps/host/services/machines/remote-bundle.test.ts` | Use upstream's helper download errors and retry coverage. Keep source builds, revision validation and the release-version alias. |
+| `apps/web/src/lib/notifications.ts` | Use upstream's dismissal of resolved phone alerts where the push plugin supports it. Keep alerts and permission handling for the companion without the push plugin. |
+
+`953e38db7` replaces the fork's `DETECTED_PROMPT_CARDS` dispatch table with `READ_ON_HERDR`. No fork setting or runtime feature is retired. Upstream did not change the lockfile.
 
 ## Upstream sync to eb258d4f9
 
