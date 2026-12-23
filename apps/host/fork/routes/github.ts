@@ -98,7 +98,7 @@ export function mergeGithubPulls(listings: GithubPulls[], failed: string[] = [])
 
 type Run = typeof runGithub;
 /** Answers kept for `ttl` per key, the 50 asked for last; a failed one is forgotten at once. */
-function cached<T>(now: () => number, ttl = 20_000): ((key: string, read: () => Promise<T>) => Promise<T>) & { forget(key: string): void } {
+function cached<T>(now: () => number, ttl = 20_000): ((key: string, read: () => Promise<T>) => Promise<T>) & { forget(key: string): void; forgetWhere(gone: (key: string) => boolean): void } {
   const cache = new Map<string, { until: number; value: Promise<T> }>();
   return Object.assign((key: string, read: () => Promise<T>) => {
     const hit = cache.get(key);
@@ -110,7 +110,10 @@ function cached<T>(now: () => number, ttl = 20_000): ((key: string, read: () => 
     if (cache.size > 50) cache.delete(cache.keys().next().value!);
     value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
     return value;
-  }, { forget: (key: string) => { cache.delete(key); } });
+  }, {
+    forget: (key: string) => { cache.delete(key); },
+    forgetWhere: (gone: (key: string) => boolean) => { for (const key of cache.keys()) if (gone(key)) cache.delete(key); },
+  });
 }
 
 /** The accounts gh is signed in with on github.com and each one's token, kept two minutes: asking gh takes up to half a
@@ -136,6 +139,8 @@ export function createGithubAuth(run: Run = runGithub, now = Date.now) {
       return token.stdout.trim();
     }),
     forget: (account: string): void => { accounts.forget(""); tokens.forget(account); },
+    /** The next call asks gh for this account's token again. */
+    forgetToken: (account: string): void => { tokens.forget(account); },
   };
 }
 type Auth = ReturnType<typeof createGithubAuth>;
@@ -441,14 +446,16 @@ export function createGithubPullReader(run: Run = runGithub, now = Date.now, aut
     return parseGithubPull(output, repository);
   });
   return Object.assign(read, {
-    /** Every account reads it at once; the answer is the first in gh's order that could, so a pull request two accounts
-     * see is always read, and acted on, as the same one. */
+    /** Every account reads it at once; the first to read it answers. None could: it fails as gh's first account did. */
     any: async (repository: string, number: number): Promise<GithubPullDetail> => {
       const reads = (await auth.accounts()).map((account) => read(repository, number, account));
-      for (const pull of reads) try { return await pull; } catch { /* another account may see it */ }
-      return reads[0]!;
+      return Promise.any(reads).catch(() => reads[0]!);
     },
-    forget: (repository: string, number: number, account: string) => cache.forget(`${account}\n${repository}#${number}`),
+    /** As every account: any of them may answer the next read. */
+    forget: (repository: string, number: number) => {
+      const pull = `\n${repository}#${number}`.toLowerCase();
+      cache.forgetWhere((key) => key.toLowerCase().endsWith(pull));
+    },
   });
 }
 
@@ -563,8 +570,7 @@ async function followMerge(run: Run, auth: Auth, account: string, repository: st
 }
 
 /** POST /api/fork/github/pull/action: comments, reviews or merges with the account that listed the pull request. */
-export async function handleGithubAction(request: Request, readOnly: boolean, run: Run = runGithub, wait: (ms: number) => Promise<void> = Bun.sleep): Promise<Response> {
-  const auth = run === runGithub ? sharedAuth : createGithubAuth(run);
+export async function handleGithubAction(request: Request, readOnly: boolean, run: Run = runGithub, wait: (ms: number) => Promise<void> = Bun.sleep, auth = run === runGithub ? sharedAuth : createGithubAuth(run)): Promise<Response> {
   if (readOnly) return jsonResponse({ error: { code: "read_only", message: "This device only watches" } }, 403);
   if (request.method !== "POST") return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST" } }, 405);
   let asked: { repo?: unknown; number?: unknown; account?: unknown };
@@ -575,13 +581,15 @@ export async function handleGithubAction(request: Request, readOnly: boolean, ru
   const args = /^[\w.-]+\/[\w.-]+$/.test(repository) && Number.isSafeInteger(number) && number > 0 && /^[\w-]+$/.test(account) ? githubActionArgs(repository, number, asked) : null;
   if (args === null) return jsonResponse({ error: { code: "bad_request", message: "Name a repository, a pull request, an account and an action with what it needs" } }, 400);
   try {
+    // gh drops an account it signs out without revoking its token: a kept one could still write
+    auth.forgetToken(account);
     const answer = await ghAs(run, auth, account, args, "GitHub did not take it");
     if ((asked as { action?: unknown }).action === "merge") await followMerge(run, auth, account, repository, number, answer, wait);
   } catch (error) {
     return conflictResponse(error instanceof PullRequestError ? error.code : "gh_failed", error instanceof PullRequestError ? error.message : "GitHub did not take it");
   } finally {
     // the next read shows what changed, whatever GitHub answered
-    readPull.forget(repository, number, account);
+    readPull.forget(repository, number);
     readPulls.forget();
   }
   return jsonResponse({ ok: true });

@@ -407,7 +407,7 @@ test("an action's effect is read again whichever account asks", async () => {
   await Promise.all([read("o/r", 1, "me"), read("O/R", 1, "work"), read("o/r", 11, "me")]);
   read.forget("o/r", 1);
   await Promise.all([read("o/r", 1, "me"), read("O/R", 1, "work"), read("o/r", 11, "me")]);
-  expect(asked.read).toEqual(["me", "work", "me", "me", "work"]);
+  expect(asked.read.sort()).toEqual(["me", "me", "me", "work", "work"]);
 });
 
 test("an action asks gh for the token again, so an account signed out on this PC writes nothing", async () => {

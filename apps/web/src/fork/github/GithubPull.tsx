@@ -15,7 +15,7 @@ import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
 import { GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
 import { GithubCloneDialog } from "./GithubClone.tsx";
 import { GithubFiles, prefetchPatches, type FilesJump } from "./GithubFiles.tsx";
-import { ago, githubPageCache, useKeptScroll, type OpenGithubPull } from "./github.ts";
+import { ago, githubPageCache, readFor, useKeptScroll, type GithubPageRead, type OpenGithubPull } from "./github.ts";
 import "./GithubPull.css";
 
 const { createWorktree, listWorktrees, openWorktree } = host.workspaces;
@@ -103,9 +103,11 @@ const FRESH_MS = 5000;
 /** One pull request, drawn from GitHub's API in Ovis's own design: the wide pane's page, or the phone's screen. */
 export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }: { pull: OpenGithubPull; wide: boolean; watching: boolean; actions: PullPageActions; onOpened(this: void, opened: WorktreeOpened): void }) {
   const t = useT();
-  const [detail, setDetail] = useState<GithubPullDetail | null>(() => githubPageCache.get(row.url)?.detail ?? null);
+  const [last, setLast] = useState<GithubPageRead | null>(() => githubPageCache.get(row.url) ?? null);
+  const read = readFor(row, last);
+  const detail = read?.detail ?? null;
   // a followed link knows only the repository and number: the page itself says the rest, and which account read it
-  const pull: OpenGithubPull = detail === null ? row : { ...row, account: row.account ?? detail.viewer ?? undefined, branch: detail.head, fork: detail.fork, title: detail.title };
+  const pull: OpenGithubPull = read === null || detail === null ? row : { ...row, account: read.account, branch: detail.head, fork: detail.fork, title: detail.title };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTabState] = useState<Tab>(() => tabs.get(pull.url) ?? "overview");
@@ -126,21 +128,26 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
     setReload((value) => value + 1); actions.refreshListing();
   };
   useEffect(() => {
-    const kept = githubPageCache.get(row.url);
-    if (reload === 0 && kept && Date.now() - kept.at < FRESH_MS) return;
+    const kept = readFor(row, githubPageCache.get(row.url));
+    if (reload === 0 && kept && Date.now() - kept.at < FRESH_MS) { setLast(kept); return; }
     let cancelled = false;
     setError(null);
-    // read again as the account that read it before; with none known, the server finds one that can
-    const account = row.account ?? kept?.detail.viewer;
+    // after an action, as the account that acted; a page opened with none named is any's that can read it now
+    const account = row.account ?? (reload > 0 ? read?.account : undefined);
     const query = new URLSearchParams({ repo: row.repository, number: String(row.number), ...account ? { account } : {} });
     getJson<GithubPullDetail>(`/api/fork/github/pull?${query}`, { cache: "no-store" }).then(
       (next) => {
-        githubPageCache.set(row.url, { detail: next, at: Date.now() });
+        const page = { detail: next, at: Date.now(), account: account ?? next.viewer ?? undefined };
+        githubPageCache.set(row.url, page);
         if (cancelled) return;
-        setDetail(next);
-        if (!watching) prefetchPatches({ ...row, account: row.account ?? next.viewer ?? undefined }, next);
+        setLast(page);
+        if (!watching) prefetchPatches({ ...row, account: page.account }, next);
       },
-      (reason: unknown) => { if (!cancelled && !githubPageCache.has(row.url)) setError(reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed"); },
+      (reason: unknown) => {
+        const code = reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed";
+        // the copy kept stays up through a failed read, except that a sign-out is said: nothing on it works until then
+        if (!cancelled && (kept === null || code === "gh_signed_out")) setError(code);
+      },
     );
     return () => { cancelled = true; };
   }, [row.repository, row.number, row.account, row.url, reload]);
