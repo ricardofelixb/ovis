@@ -166,6 +166,14 @@ describe("alerts in the desktop app", () => {
     expect(tray).toEqual([]);
   });
 
+  it("takes back a finish alert when another turn starts in the same tick", async () => {
+    windowIs("away");
+    desktopApp();
+    await Promise.all([showPaneStatusNotification("w1:p1", "Desk · build", "done"), dismissPaneNotifications("w1:p1", "local", "done")]);
+    expect(made).toHaveLength(1);
+    expect(tray).toEqual([]);
+  });
+
   it("tells while its window is covered, and not while it is in use", async () => {
     desktopApp();
     windowIs("front");
