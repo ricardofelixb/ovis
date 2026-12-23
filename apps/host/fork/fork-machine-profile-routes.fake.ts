@@ -15,5 +15,4 @@ export const forkLocalRouteCases = [
   ["GET", "/api/screen", 404, "unavailable"],
   ["POST", "/api/screen", 404, "unavailable"],
   ["PUT", "/api/screen", 404, "unavailable"],
-  ["POST", "/api/speech", 400, "invalid_request"],
 ] as const;

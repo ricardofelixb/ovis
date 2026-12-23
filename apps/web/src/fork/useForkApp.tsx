@@ -6,22 +6,16 @@ import { useNotificationState } from "../lib/useNotifications.ts";
 import { useForkNotificationState } from "./notifications.ts";
 import { forgetComputerLogins, useComputerView } from "./computer/computerSettings.ts";
 import { PiVoiceView } from "./voice/PiVoiceView.tsx";
-import { useSpeakReplies } from "./voice/speakReplies.tsx";
 import { useInboxWidget } from "./inboxWidget.ts";
 
 const ComputerView = lazy(() => import("./computer/ComputerView.tsx").then(({ ComputerView }) => ({ default: ComputerView })));
 
 /** The fork's desktop, phone voice and alert hooks. */
-export function useForkApp({ machines, allMachines }: {
-  machines: Machine[];
-  /** The roster with the hidden agents, for the read-aloud replies that must not lose them. */
-  allMachines: Machine[];
-}) {
+export function useForkApp({ machines }: { machines: Machine[] }) {
   const notificationState = useNotificationState();
   useForkNotificationState(notificationState.notifications, notificationState.setNotifications);
   const [screenMachineId, setScreenMachineId, keptScreenId] = useComputerView();
   const machineName = (id: string) => machines.find((item) => item.id === id)?.name ?? id;
-  useSpeakReplies(allMachines);
   useInboxWidget();
   const desktopId = screenMachineId ?? keptScreenId;
   const desktopName = desktopId === null ? null : machineName(desktopId);

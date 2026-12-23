@@ -1,4 +1,4 @@
-/** Exercise fork opt-ins over the demo, never a live session. Audio/desktop services are fixtures;
+/** Exercise fork opt-ins over the demo, never a live session. The desktop service is a fixture;
  * Pi uses a fake Chromium microphone and a local protocol peer, not OpenAI or the user's devices. */
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
@@ -18,22 +18,13 @@ function installServices() {
     requests.push({ path, body: typeof init?.body === "string" ? JSON.parse(init.body) : {} });
     document.documentElement.dataset["forkRequests"] = JSON.stringify(requests);
   };
-  // A long silent WAV gives the user controls time to pause/resume/stop without a timing race.
-  const wav = new ArrayBuffer(44 + 16_000 * 2 * 30);
-  const view = new DataView(wav);
-  const word = (offset: number, text: string) => Array.from(text).forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
-  word(0, "RIFF"); view.setUint32(4, wav.byteLength - 8, true); word(8, "WAVE"); word(12, "fmt ");
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, 16_000, true); view.setUint32(28, 32_000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  word(36, "data"); view.setUint32(40, wav.byteLength - 44, true);
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
-    if (["/api/fork/github/pulls", "/api/speech", "/api/screen", "/api/pane/pi-voice", "/api/worktree/pull-request-fetch", "/api/worktree/create", "/api/worktree/open"].includes(path)) record(path, init);
+    if (["/api/fork/github/pulls", "/api/screen", "/api/pane/pi-voice", "/api/worktree/pull-request-fetch", "/api/worktree/create", "/api/worktree/open"].includes(path)) record(path, init);
     if (path === "/api/fork/github/pulls") {
       const pr = { number: 18, title: "Improve inbox", url: "https://github.com/demo/ovis/pull/18", branch: "docs/release-steps", repository: "demo/ovis", workspace_id: "w1C", checks: "failing", review: "review_required", updated_at: "2026-01-02", draft: false, fork: false };
       return Response.json({ accounts: ["demo"], review: [pr], yours: [{ ...pr, number: 19, title: "Remote PR", url: "https://github.com/other/tools/pull/19", repository: "other/tools", workspace_id: undefined, checks: "pending" }], team: [] });
     }
-    if (path === "/api/speech") return new Response(wav, { headers: { "content-type": "audio/wav" } });
     if (path === "/api/screen") return Response.json({ path: "/fork-desktop.html" });
     if (path === "/api/pane/pi-voice") return Response.json({ available: true, busy: false });
     return demoFetch(input, init);
@@ -52,22 +43,6 @@ const openMenu = async (page: Page) => {
   await page.locator('.workspace-group[data-workspace="w1C"] .row-menu-toggle').first().click();
   await page.locator(".row-sheet").waitFor();
 };
-
-async function checkReadAloud(page: Page) {
-  const reply = page.locator(".chat-turn-agent").filter({ has: page.getByRole("button", { name: "Read aloud", exact: true }) }).first();
-  await reply.locator(".markdown > p").first().tap();
-  await reply.getByRole("button", { name: "Read aloud", exact: true }).tap();
-  await page.getByRole("button", { name: "Pause reading", exact: true }).waitFor();
-  const speech = (await requests(page)).filter((request) => request.path === "/api/speech");
-  assert.ok(speech.length > 0);
-  assert.ok(speech.every(({ body }) => typeof body["text"] === "string" && body["text"].length > 0 && typeof body["voice"] === "string"));
-  await page.getByRole("button", { name: "Pause reading", exact: true }).click();
-  await page.getByRole("button", { name: "Resume reading", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Resume reading", exact: true }).click();
-  await page.getByRole("button", { name: "Pause reading", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Stop reading", exact: true }).click();
-  await page.getByRole("button", { name: "Stop reading", exact: true }).waitFor({ state: "detached" });
-}
 
 async function checkComputer(page: Page) {
   await openDrawer(page);
@@ -200,14 +175,12 @@ await withDemoBrowser({
       await page.locator(".conn-live").waitFor({ state: "attached" });
       await page.locator(".chat-turn-agent").first().waitFor();
       if (!legacy) {
-        assert.equal(await page.locator(".chat-speak").count(), 0);
         await openMenu(page);
         assert.equal(await page.locator(".machine-screen").count(), 0);
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         assert.deepEqual(await requests(page), [], "disabled features make no service requests");
       } else {
-        await checkReadAloud(page);
         await checkComputer(page);
       }
       await page.goto(`${url}?pane=${encodeURIComponent(panes.cli)}&view=chat`);
@@ -235,7 +208,7 @@ await withDemoBrowser({
       if (!legacy) await checkGithub(page, url, false);
       await checkGithub(page, url, true);
       assert.deepEqual(errors, []);
-      console.log(`PASS ${legacy ? "migrated fork" : "upstream defaults"}: read aloud, Computer, pull requests, GitHub inbox and Pi voice`);
+      console.log(`PASS ${legacy ? "migrated fork" : "upstream defaults"}: Computer, pull requests, GitHub inbox and Pi voice`);
     } finally { await context.close(); }
   }
 });

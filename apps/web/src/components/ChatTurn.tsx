@@ -42,7 +42,6 @@ import { toolPathLabel } from "../lib/workspacePath.ts";
 import { turnSkills } from "../lib/skillActivity.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { plainText } from "../lib/plainText.ts";
-import { SpeakButton } from "../fork/voice/SpeakButton.tsx";
 import { answerItems, formatWorkDuration, runNames, splitTurn, turnSegments, type WorkSegment, visibleWorkParts, workBlockStartsOpen } from "../lib/workBlocks.ts";
 import { formatGoalTime, goalWaitSources, goalWaitUntil, turnGoal, type GoalState, type GoalStatus } from "../lib/goals.ts";
 import { teammateMessageParts, type TeammateMessage } from "../lib/teammateMessage.ts";
@@ -787,7 +786,6 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
       {/* a mouse reads one copy glyph and the words "Plain text"; touch reads the two formats */}
       <CopyButton className={CHAT_AGENT_META_BTN_CLS} text={answerText} label={t("Copy as markdown")} onResult={copied}><span className="chat-meta-fmt [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:hidden">MD</span></CopyButton>
       <CopyButton className={`${CHAT_AGENT_META_BTN_CLS} chat-meta-plain [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:text-xs [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:font-normal [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:tracking-normal [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:[&:not(.is-copied)_svg]:hidden`} getText={() => plainText(answerText)} label={t("Copy as plain text")} onResult={copied}><span className="chat-meta-fmt [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:hidden">TXT</span><span className="chat-meta-word hidden [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:inline">{t("Plain text")}</span></CopyButton>
-      {!live && <SpeakButton paneId={paneId} turn={turn} />}
       {time}
     </div>}
     {copyError}

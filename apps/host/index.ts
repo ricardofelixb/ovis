@@ -388,7 +388,7 @@ export function createServer(
   // the machine profile has no open install: from its first answer only the caller on its owner's socket and a device through the relay with its proof get in
   if (options.profile === "machine") { devices.startOver(); devices.closeGate(); }
   const preferences = new PreferenceStore(stateDir);
-  const forkServices = createForkServices(stateDir, devices, options.speech);
+  const forkServices = createForkServices(stateDir, devices);
   readOmpHeldFilesSetting(() => preferences.get().settings.ompHeldFiles === true);
   // hc's settings file is the person's own too: it takes only the choice they made here, and the one amount it names
   // where they named none, the history hc keeps for each terminal (as much as a browser keeps). A choice made once is
@@ -650,7 +650,6 @@ export function createServer(
   const forkWebsocket = withForkSockets(core.websocket, forkServices);
   const listeners: Bun.Server<SocketData | ForkSocketData>[] = [];
   async function stopHost(stopBridges?: () => void): Promise<void> {
-    void forkServices.speech.stop();
     accountMove?.stop();
     accountMailbox.stop();
     accountRows?.stop();

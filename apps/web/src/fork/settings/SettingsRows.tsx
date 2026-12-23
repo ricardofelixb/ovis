@@ -1,11 +1,10 @@
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { isPiVoice, PI_VOICES } from "../../../../../packages/protocol/pi-voice.ts";
-import { SPEECH_VOICES, type SpeechVoice } from "../../../../../packages/protocol/speech.ts";
 import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, BellOff, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, BellOff, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, type LucideIcon } from "lucide-react";
 import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
@@ -38,8 +37,6 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
         <Segmented label={t("Reply animation")} value={settings.replyAnimation} onChange={(replyAnimation) => update({ replyAnimation })}
           options={REPLY_ANIMATIONS.map((mode) => ({ value: mode, label: t(mode === "paragraph" ? "Fade" : "Word by word") }))} />
       </SettingsRow>
-      {toggle("readAloud", t("Read aloud"), Volume2, t("A speaker button under a reply reads it aloud."))}
-      {settings.readAloud && <ReadAloudVoiceRow />}
       {toggle("piLiveVoice", t("Pi live voice"), AudioLines, t("A call button in a Pi pane, to talk with it live."))}
       {settings.piLiveVoice && <LiveVoiceRow />}
       {assistantMachines && <AssistantSettings machines={assistantMachines} />}
@@ -76,18 +73,6 @@ export function OmarchyRow() {
   return (
     <SettingsRow label={t("Follow Omarchy")} description={description}>
       <Toggle label={t("Follow Omarchy")} checked={settings.followOmarchy} onChange={(followOmarchy) => update({ followOmarchy })} />
-    </SettingsRow>
-  );
-}
-
-function ReadAloudVoiceRow() {
-  const { settings, update } = useSettings();
-  const t = useT();
-  return (
-    <SettingsRow label={t("Voice")} description={t("The speaker button under a reply reads it on this device. Pocket TTS speaks on the server, free and offline; the first time it takes a few minutes to set up.")} htmlFor="settings-speech-voice">
-      <SettingsSelect id="settings-speech-voice" value={settings.speechVoice} onChange={(event) => update({ speechVoice: event.target.value as SpeechVoice })}>
-        {SPEECH_VOICES.map((voice) => <option key={voice} value={voice}>{voice.split("_").map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`).join(" ")}</option>)}
-      </SettingsSelect>
     </SettingsRow>
   );
 }
