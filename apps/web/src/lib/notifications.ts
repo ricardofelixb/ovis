@@ -210,7 +210,8 @@ export async function closeAlerts(over: (alert: { machineId: string; paneId: str
  * of one tag the same ID, so the first one's closing marks the second as closed and it could not be taken back.
  */
 async function show(paneId: string | null, title: string, notice: { body: string; kind?: AlertKind | undefined }, onClick?: () => void, machineId = "local", workspaceId?: string): Promise<void> {
-  if (await forkAlert(paneId, title, notice.body, machineId, workspaceId)) return;
+  // Only the companion may wait; desktop alerts must be registered before a same-tick dismissal.
+  if (nativeAlerts() && await forkAlert(paneId, title, notice.body, machineId, workspaceId)) return;
   if (typeof globalThis.Notification === "undefined") return;
   if (globalThis.Notification.permission !== "granted") return;
   const desktop = inDesktopApp();
