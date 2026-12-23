@@ -679,6 +679,12 @@ test("resting on a row reads its page once, before and through the press that op
   await act(() => Bun.sleep(150));
   expect(details).toBe(0);
   await over("pointerover");
+  await act(async () => forgetPlaceLists());
+  await act(() => Bun.sleep(150));
+  expect(details).toBe(0);
+  await act(async () => setPlace("github"));
+  await over("pointerout");
+  await over("pointerover");
   await actUntil(() => details === 1);
   await click("Fix this");
   await act(async () => answer(Response.json(detailOf(605))));

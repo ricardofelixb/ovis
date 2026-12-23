@@ -81,8 +81,10 @@ export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { b
     return () => { cancelled = true; };
   }, [tries]);
   const create = async (): Promise<void> => {
+    const asked = forgotten;
     try {
       const file = await newNote();
+      if (asked !== forgotten) return;
       kept(file);
       openNote(file.path);
       onOpenItem?.();
@@ -169,6 +171,9 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
   const [title, setTitle] = useState(() => noteTitle(path));
   const [deleting, setDeleting] = useState(false);
   const where = useRef(path);
+  // what is typed when the notes are forgotten is still saved, but the answer is not kept
+  const opened = useRef(forgotten);
+  const keep = useCallback((next: NoteFile, was: string): void => { if (opened.current === forgotten) kept(next, was); }, []);
   const saved = useRef<string | null>(file?.text ?? null);
   const pending = useRef<(() => string) | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -199,8 +204,8 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
     if (text === saved.current) return Promise.resolve();
     saved.current = text;
     const at = where.current;
-    return saveNote(at, text, keepalive).then((next) => { kept(next, at); setFailed(null); }, () => { saved.current = null; setFailed(t("Not saved: check the connection")); });
-  }, [t]);
+    return saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => { saved.current = null; setFailed(t("Not saved: check the connection")); });
+  }, [keep, t]);
   useEffect(() => {
     const hidden = () => { if (document.visibilityState === "hidden") void flush(true); };
     document.addEventListener("visibilitychange", hidden);
@@ -223,7 +228,7 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
       const next = await renameNote(was, name);
       where.current = next.path;
       setTitle(noteTitle(next.path));
-      kept(next, was);
+      keep(next, was);
     } catch (reason) {
       setFailed(reason instanceof ApiError && reason.code === "name_taken" ? t("Another note has that name") : t("Could not rename this note"));
       setTitle(noteTitle(was));

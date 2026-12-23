@@ -138,7 +138,7 @@ function forgetListing(): void { listingCache = null; listingRead = null; keptGi
 /** After an action on a pull request: the list is read again, now if it shows, else when it next does. */
 let listingVersion = 0;
 export function refreshGithubListing(): void { listingCache = null; listingRead = null; listingVersion += 1; emit(); }
-onPlaceListsForgotten(() => { forgetListing(); forgetGithubPages(); closeGithubPull(); });
+onPlaceListsForgotten(() => { clearTimeout(resting); forgetListing(); forgetGithubPages(); closeGithubPull(); });
 const useListingVersion = () => useSyncExternalStore(subscribe, () => listingVersion, () => 0);
 
 /** A pointer resting on a row, or a finger pressing it, this long reads its page ahead; one passing over, or a scroll, does not. */

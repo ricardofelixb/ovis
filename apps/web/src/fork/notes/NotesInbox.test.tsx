@@ -4,7 +4,8 @@ import type { Note } from "../../../../../packages/protocol/fork/notes.ts";
 import { actUntil, openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { setPlace } from "../navigation/place.ts";
-import { closeNote, forgetNotes, NotesInbox, NotesPane } from "./NotesInbox.tsx";
+import { forgetPlaceLists } from "../navigation/placeList.ts";
+import { closeNote, forgetNotes, NotesInbox, NotesPane, openNote } from "./NotesInbox.tsx";
 
 let page: Page;
 beforeEach(() => { page = openPage(); forgetNotes(); });
@@ -82,5 +83,31 @@ test("a note on its way when the list is refused stays off the screen", async ()
   await act(async () => body(Response.json({ path: "Todo.md", updated_at: "2026-01-04T00:00:00Z", text: "a private line" })));
   await actUntil(() => page.one(".fork-note").textContent.includes("Could not read this note"));
   expect(page.container.textContent).not.toContain("a private line");
+  await act(async () => { closeNote(); setPlace("workspaces"); });
+});
+
+test("a note left unsaved by a sign-out is saved, and its text is not kept", async () => {
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
+  const saved: string[] = [];
+  let read: Promise<Response> | null = null;
+  page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: async (url: string, init?: RequestInit) => {
+    if (url === "/api/fork/notes") return Response.json({ notes: [note("", "Todo", 4)] });
+    if (init?.method === "PUT") { saved.push(url); return Response.json({ path: "Todo.md", updated_at: "2026-01-05T00:00:00Z", text: "a private line" }); }
+    return read ?? Response.json({ path: "Todo.md", updated_at: "2026-01-04T00:00:00Z", text: "" });
+  } });
+  setPlace("notes");
+  const view = <SettingsProvider><NotesInbox wide watching={false} /><NotesPane wide watching={false} /></SettingsProvider>;
+  await page.render(view);
+  await act(async () => page.one<HTMLButtonElement>(".fork-github-summary").click());
+  await actUntil(() => page.container.querySelector(".ProseMirror") !== null);
+  const editor = (page.one(".ProseMirror") as HTMLElement & { editor: { commands: { insertContent(text: string): void } } }).editor;
+  await act(async () => editor.commands.insertContent("a private line"));
+  await act(async () => forgetPlaceLists());
+  await actUntil(() => saved.length === 1);
+  read = new Promise<Response>(() => {});
+  await act(async () => setPlace("notes"));
+  await act(async () => openNote("Todo.md"));
+  expect(page.container.textContent).not.toContain("a private line");
+  expect(page.container.querySelector(".fork-note .skeleton")).not.toBeNull();
   await act(async () => { closeNote(); setPlace("workspaces"); });
 });
