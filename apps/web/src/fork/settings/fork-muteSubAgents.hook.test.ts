@@ -65,7 +65,7 @@ async function mountSignals(muteSubAgents: boolean) {
   const take = { current: (_target: NotificationTarget) => {} };
 
   function Harness() {
-    const selectionRef = useRef({ machineId: "local", paneId: "other" });
+    const selectionRef = useRef({ machineId: "local", paneId: "other", generation: 0 });
     const drawerOpenRef = useRef(false);
     const splitRef = useRef(null);
     const splitShownRef = useRef(false);
