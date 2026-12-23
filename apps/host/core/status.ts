@@ -8,6 +8,7 @@ import { possibleRest, TurnHistory } from "./status-turns.ts";
 import { basename, join } from "node:path";
 import type { AgentStatus, CoreStatusTime, HerdrPane, PaneContext, PlanSummary, ServerMessage, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { alertStatus, paneAlertsMuted, pushPaneTitle } from "../../../packages/protocol/notify-policy.ts";
+import { helperAlertsMuted } from "../../../packages/protocol/fork/alerts.ts";
 import { holdsTaskTurn, isTaskAgent } from "../../../packages/protocol/task-agents.ts";
 import { AgentTaskStatus } from "../panes/agent-tasks.ts";
 import { resolveAgentTasks } from "../panes/agent-task-session.ts";
@@ -73,6 +74,7 @@ import type { UsageService } from "../services/usage/usage.ts";
 import { broadcastMessage, type Client } from "./connections.ts";
 import type { TelemetryIngress, TelemetrySurface } from "../../../packages/protocol/telemetry.ts";
 import { paneLastWords, stopInbox, watchInbox } from "../fork/services/inbox-widget.ts";
+import { forkAlertPanes, watchAlertPanes } from "../fork/services/alert-panes.ts";
 import { readRawSnapshot, type RawSnapshotHub } from "./status-raw-snapshot.ts";
 import { statusCollectorArgs } from "./status-collector.ts";
 import { plain } from "../agents/claude/claude-subagent-files.ts";
@@ -120,8 +122,10 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   const canDeliver = (id: string | null | undefined): boolean => id === null || (id === undefined ? !devices.gated : devices.has(id));
   const alertWebhook = createAlertWebhook({ stateDir: options.stateDir ?? defaultStateDir(), canDeliver });
   const mutes = lifetime.register(keepPaneMutes(options.stateDir ?? defaultStateDir(), preferences), kept => kept.resetLocal());
+  // fork: keep on upstream sync — tracks hc parent_pane_id across push seed/resync/moved for muteSubAgents (distinct from upstream worker-finish)
+  const alertPanes = forkAlertPanes();
   // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
-  const push: PushService = lifetime.register(watchInbox(createPushService({
+  const push: PushService = lifetime.register(watchInbox(watchAlertPanes(alertPanes, createPushService({
     stateDir: options.stateDir ?? defaultStateDir(),
     webhook: alertWebhook,
     serverId: options.serverId,
@@ -133,7 +137,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     canAnswer: (id) => id === null || (id === undefined ? !devices.gated : devices.canDrive(id)),
     lookupPrompt: (paneId, signal) => currentPrompt(paneId, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: options.openCodeState, signal }),
     inUse: () => present.size > 0,
-    muted: (machineId, paneId) => paneAlertsMuted(preferences.get().muted_panes, machineId, paneId),
+    // fork: keep on upstream sync — mutes all alerts for hc parent_pane_id sub-agents (distinct from upstream worker-finish)
+    muted: (machineId, paneId) => paneAlertsMuted(preferences.get().muted_panes, machineId, paneId) || helperAlertsMuted(preferences.get().settings.muteSubAgents, alertPanes.pane(machineId, paneId)),
     // another PC says it with its rows, as it says it to the pages
     finishAlert: (machineId, paneId): string | undefined => machineId === LOCAL_MACHINE ? workers?.alertOf(paneId)
       : machines?.list().find((machine) => machine.id === machineId)?.snapshot?.panes.find((pane) => pane.pane_id === paneId)?.finish_alert,
@@ -148,7 +153,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
       return { title: pushPaneTitle(pane), ...(kind ? { agent_kind: kind } : {}) };
     },
     onAlertDelivered: () => options.telemetry?.tally("alerts_delivered"),
-  }), { stateDir: options.stateDir ?? defaultStateDir(), serverId: options.serverId, now: options.statusNow, lastWords: paneLastWords(options, (id) => machines?.endpoint(id)) }), service => service.resetLocal());
+  })), { stateDir: options.stateDir ?? defaultStateDir(), serverId: options.serverId, now: options.statusNow, lastWords: paneLastWords(options, (id) => machines?.endpoint(id)) }), service => service.resetLocal());
   const stopMutes = preferences.subscribe(() => push.mutesChanged());
 
   // on herdr-core every status is the program's own report (completion.ts reportedOnly)

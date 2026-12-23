@@ -24,6 +24,12 @@ export interface ForkSettings {
   readAloud: boolean;
   /** The agents (sidebarPinKey) that read their new replies aloud on this device (voice/speakReplies.tsx). */
   speakingAgents: string[];
+  /**
+   * KEEP ON UPSTREAM SYNC: shared across devices (`packages/protocol/fork/alerts.ts`).
+   * Mutes every alert from any pane with `parent_pane_id` (hc / external orchestrator sub-agents),
+   * unlike upstream's per-device `Task for another agent finished` which only quiets finishes of Ovis tasks.
+   */
+  muteSubAgents: boolean;
   notes: boolean;
 }
 
@@ -34,11 +40,12 @@ export const FORK_DEFAULTS: ForkSettings = {
   foldSubAgents: false, hideBrand: false,
   piLiveVoice: false, replyAnimation: "paragraph",
   computerView: false, readAloud: false, speakingAgents: [],
-  notes: false,
+  muteSubAgents: true, notes: false,
 };
 
 export const FORK_SCOPE = {
   ...(Object.fromEntries(Object.keys(FORK_DEFAULTS).map((key) => [key, "device"])) as Record<keyof ForkSettings, "device">),
+  muteSubAgents: "shared",
 } as const;
 
 export function sanitizeForkSettings(record: Record<string, unknown>): ForkSettings {
