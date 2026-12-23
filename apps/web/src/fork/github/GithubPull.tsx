@@ -15,7 +15,7 @@ import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
 import { GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
 import { GithubCloneDialog } from "./GithubClone.tsx";
 import { GithubFiles, prefetchPatches, type FilesJump } from "./GithubFiles.tsx";
-import { ago, githubPageCache, keptGithubList, readFor, readGithubPage, useKeptScroll, type GithubPageRead, type OpenGithubPull } from "./github.ts";
+import { ago, forgetGithubPages, githubPageCache, keptGithubList, readFor, readGithubPage, useKeptScroll, type GithubPageRead, type OpenGithubPull } from "./github.ts";
 import { pullRequestWords } from "./pullRequestWords.ts";
 import { PlaceReadFailed, PlaceTextLoading } from "../navigation/PlaceLoading.tsx";
 import { signedOutOf } from "../navigation/placeList.ts";
@@ -167,11 +167,14 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
         if (!watching) prefetchPatches({ ...row, account: page.account }, page.detail);
       },
       (reason: unknown) => {
+        const refused = signedOutOf(reason);
         // the list may still show what that account read
-        if (signedOutOf(reason)) { keptGithubList.set(null); actions.refreshListing(); }
+        if (refused) { forgetGithubPages(); keptGithubList.set(null); actions.refreshListing(); }
         const code = reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed";
-        // the copy kept stays up through a failed read, except that a sign-out is said: nothing on it works until then
-        if (!cancelled && (kept === null || code === "gh_signed_out")) setError(code);
+        if (cancelled) return;
+        // the copy kept stays up through a failed read, but not through a refused one
+        if (refused) setLast(null);
+        if (refused || kept === null) setError(code);
       },
     );
     return () => { cancelled = true; };

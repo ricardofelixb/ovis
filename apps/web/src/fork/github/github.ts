@@ -13,14 +13,19 @@ export const readFor = (row: GithubPull, read: GithubPageRead | null | undefined
   read && (row.account === undefined || row.account === read.account) ? read : null;
 
 const pageReads = new Map<string, { account: string | undefined; page: Promise<GithubPageRead> }>();
+let forgotten = 0;
+/** No page read before now is shown any more, nor one on its way. */
+export function forgetGithubPages(): void { forgotten++; githubPageCache.clear(); pageReads.clear(); }
 /** Reads a page as `account`, or as any that can. One being read is joined, unless an action asks for it `anew`. */
 export function readGithubPage(row: GithubPull, account: string | undefined, anew = false): Promise<GithubPageRead> {
   const running = pageReads.get(row.url);
   if (!anew && running && running.account === account) return running.page;
   const query = new URLSearchParams({ repo: row.repository, number: String(row.number), ...account ? { account } : {} });
   // a read that a later one replaced keeps nothing: it may be from before an action
+  const asked = forgotten;
   const latest = (): boolean => pageReads.get(row.url)?.page === page;
   const page: Promise<GithubPageRead> = getJson<GithubPullDetail>(`/api/fork/github/pull?${query}`, { cache: "no-store" }).then((detail) => {
+    if (asked !== forgotten) throw new Error("the page was forgotten while it was read");
     const read = { detail, at: Date.now(), account: account ?? detail.viewer ?? undefined };
     if (latest()) githubPageCache.set(row.url, read);
     return read;
@@ -28,9 +33,6 @@ export function readGithubPage(row: GithubPull, account: string | undefined, ane
   pageReads.set(row.url, { account, page });
   return page;
 }
-
-/** One being read keeps nothing either. */
-export function forgetGithubPages(): void { githubPageCache.clear(); pageReads.clear(); }
 
 /** The open pull request; `placing` while the list that says which workspace has its repository is still being read. */
 export type OpenGithubPull = GithubPull & { placing?: boolean };

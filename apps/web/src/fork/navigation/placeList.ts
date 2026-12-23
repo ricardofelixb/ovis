@@ -1,6 +1,7 @@
 import { createKept, type Kept } from "../../lib/kept.ts";
 import { serverIdOfPath, shellMode } from "../../lib/shellMode.ts";
 import { ApiError } from "@ovis/sdk/host";
+import { closePlace } from "./place.ts";
 
 const PREFIX = "ovis:fork-list:";
 
@@ -17,8 +18,10 @@ const forgets = new Set<() => void>();
 /** What a place holds in memory goes with its kept list. */
 export const onPlaceListsForgotten = (forget: () => void): void => { forgets.add(forget); };
 
-/** No list stays on a device that is no longer signed in. */
+/** No list stays on a device that is no longer signed in. The place closes first: one still open would ask for its
+    list again, and the PC may answer until the sign-out reaches it. */
 export function forgetPlaceLists(): void {
+  closePlace();
   for (const forget of forgets) forget();
   try {
     for (const name of Object.keys(window.localStorage)) if (name.startsWith(PREFIX)) window.localStorage.removeItem(name);

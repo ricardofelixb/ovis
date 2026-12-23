@@ -35,10 +35,7 @@ const useOpen = () => useSyncExternalStore(subscribe, () => open, () => null);
 function setNotes(next: Note[]): void { notes = next; keepNotes(next); }
 /** A device that may no longer read the notes keeps none of them. */
 export function forgetNotes(): void { notes = null; listRead = false; forgotten++; files.clear(); keepNotes(null); emit(); }
-/** Signed out: the open note goes too, and a list that still shows is asked for again. */
-let signOuts = 0;
-const useSignOuts = () => useSyncExternalStore(subscribe, () => signOuts, () => 0);
-onPlaceListsForgotten(() => { open = null; signOuts++; forgetNotes(); });
+onPlaceListsForgotten(() => { open = null; forgetNotes(); });
 
 /** A note as the server now has it: kept, and moved to the top of the list. */
 function kept(file: NoteFile, was = file.path): void {
@@ -73,7 +70,6 @@ export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { b
   const search = useRef<HTMLInputElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
   const scroll = useKeptScroll<HTMLDivElement>("notes", list !== null);
-  const signedOut = useSignOuts();
   useEffect(() => {
     // coming back shows the last list at once and reads it again behind it: an agent may have written one
     let cancelled = false;
@@ -83,7 +79,7 @@ export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { b
       if (!cancelled) setError(true);
     });
     return () => { cancelled = true; };
-  }, [tries, signedOut]);
+  }, [tries]);
   const create = async (): Promise<void> => {
     try {
       const file = await newNote();

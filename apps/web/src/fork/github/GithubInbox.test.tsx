@@ -559,21 +559,50 @@ test("a kept list that is damaged reads as none, and a sign-out forgets it", asy
   await closeAll();
 });
 
-test("signing out takes the rows and the open page off the screen, and a list on its way does not bring them back", async () => {
+test("signing out closes the section, and asks for nothing the PC could still answer", async () => {
   const answers: ((reply: Response) => void)[] = [];
   const list = () => Response.json({ accounts: ["me"], review: [keptRow(607)], yours: [], team: [] });
   Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => url.startsWith(DETAIL) ? Response.json(detailOf(607)) : url === "/api/fork/github/pulls" ? new Promise<Response>((resolve) => { answers.push(resolve); }) : Response.json({ files: [] }) });
-  await wideGithub();
+  setPlace("github");
+  await page.render(<SettingsProvider>
+    <ForkPlaceSection wide drawerOpen={false} watching={false} onOpened={() => {}}><div className="workspaces" /></ForkPlaceSection>
+    <ForkPlacePane wide watching={false} onOpenList={() => {}} onOpened={() => {}} />
+  </SettingsProvider>);
   await act(async () => answers[0]!(list()));
   await click("Fix this");
   await click("Refresh");
   await act(async () => forgetPlaceLists());
   await act(async () => answers[1]!(list()));
+  expect(page.container.querySelector(".workspaces")).not.toBeNull();
   expect(page.container.textContent).not.toContain("Fix this");
-  expect(window.localStorage.getItem(LIST_KEY) ?? "null").toBe("null");
-  // still signed in after all: the list it asked for since is drawn
-  await act(async () => answers[2]!(list()));
-  expect(button("Fix this")).toBeDefined();
+  expect(window.localStorage.getItem(LIST_KEY)).toBeNull();
+  expect(answers).toHaveLength(2);
+  await closeAll();
+});
+
+test("a page on its way when the list is refused is not shown", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(610)], yours: [], team: [] }));
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/610");
+  await chat.of("/api/fork/github/pulls")[0]!.answer({}, 403);
+  await chat.details()[0]!.answer(detailOf(610, { body: "a private line" }));
+  expect(page.container.textContent).not.toContain("a private line");
+  expect(button("Try again")).toBeDefined();
+  await closeAll();
+});
+
+test("a page read before goes, with its actions, once reading it again is refused", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/611");
+  await chat.details()[0]!.answer(detailOf(611, { body: "a private line", can_write: true, merge_methods: ["squash"] }));
+  await act(async () => closeGithubPull());
+  setSystemTime(Date.now() + 60_000);
+  await chat.follow("https://github.com/owner/repo/pull/611");
+  expect(button("Squash and merge")).toBeDefined();
+  await chat.details()[1]!.answer({}, 403);
+  expect(page.container.textContent).not.toContain("a private line");
+  expect(button("Squash and merge")).toBeUndefined();
+  expect(button("Try again")).toBeDefined();
   await closeAll();
 });
 
