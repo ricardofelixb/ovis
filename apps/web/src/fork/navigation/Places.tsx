@@ -16,8 +16,9 @@ function PlaceButton({ label, icon: Icon, onClick }: { label: string; icon: Luci
 export function ForkPlaceButtons() {
   const { settings } = useSettings();
   const t = useT();
+  // KEEP ON UPSTREAM SYNC: reads fork `pullRequests`, not upstream `showPullRequests`.
   return <>
-    {settings.showPullRequests && <PlaceButton label={t("Pull requests")} icon={GitPullRequest} onClick={() => setPlace("github")} />}
+    {settings.pullRequests && <PlaceButton label={t("Pull requests")} icon={GitPullRequest} onClick={() => setPlace("github")} />}
     {settings.notes && <PlaceButton label={t("Notes")} icon={Notebook} onClick={() => setPlace("notes")} />}
   </>;
 }
@@ -30,7 +31,7 @@ export function ForkPlaceSection({ children, drawerOpen, onOpenItem, ...props }:
   const hasOpenNote = useHasOpenNote();
   const hasOpen = (place === "github" && hasOpenPull) || (place === "notes" && hasOpenNote);
   const t = useT();
-  const current = (place === "github" && settings.showPullRequests) || (place === "notes" && settings.notes);
+  const current = (place === "github" && settings.pullRequests) || (place === "notes" && settings.notes);
   const shown = current && (props.wide || drawerOpen);
   usePhoneSheetBack(closePlace, shown && !props.wide, true, true);
   const wasDrawerOpen = useRef(drawerOpen);

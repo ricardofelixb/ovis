@@ -16,8 +16,8 @@ async function open({ newContext, baseUrl }: DemoBrowserSession, viewport: { wid
   const context = await newContext({ viewport, isMobile: true, hasTouch: true });
   try {
     await context.addInitScript((theme) => {
-      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, theme, showPullRequests: true }));
-      localStorage.setItem("ovis:fork-settings", JSON.stringify({ notes: true }));
+      localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, theme }));
+      localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: true, notes: true }));
     }, theme);
     const page = await context.newPage();
     const errors: string[] = [];

@@ -89,7 +89,8 @@ export function ForkGithubPane({ wide, watching, onOpened, onOpenList }: ViewPro
   const open = useOpenPull();
   const fromLink = useLinked();
   const t = useT();
-  const detailOnPhone = settings.showPullRequests && !wide && open !== null && (fromLink || current === "github");
+  // KEEP ON UPSTREAM SYNC: reads fork `pullRequests`, independent of upstream `showPullRequests`.
+  const detailOnPhone = settings.pullRequests && !wide && open !== null && (fromLink || current === "github");
   const closeOnPhone = useCallback(() => {
     const returnToList = !fromLink;
     closeGithubPull();
@@ -98,19 +99,19 @@ export function ForkGithubPane({ wide, watching, onOpened, onOpenList }: ViewPro
   usePhoneSheetBack(closeOnPhone, detailOnPhone);
   const phoneActions = useMemo(() => ({ ...pullPageActions, close: closeOnPhone }), [closeOnPhone]);
   useEffect(() => {
-    if (settings.showPullRequests) return;
+    if (settings.pullRequests) return;
     if (current === "github") closePlace();
     if (open !== null) closeGithubPull();
-  }, [current, open, settings.showPullRequests]);
+  }, [current, open, settings.pullRequests]);
   useEffect(() => {
-    if (!settings.showPullRequests || watching || onOpenList === undefined) return;
+    if (!settings.pullRequests || watching || onOpenList === undefined) return;
     setPullLinkOpener(openLinked(onOpenList));
     return () => setPullLinkOpener(null);
-  }, [onOpenList, settings.showPullRequests, watching]);
+  }, [onOpenList, settings.pullRequests, watching]);
   if (detailOnPhone) {
     return <div className="fork-github-pane"><GithubPullPage key={open.url} actions={phoneActions} pull={open} wide={false} watching={watching} onOpened={(opened) => { if (fromLink) closeGithubPull(); else closePlace(); onOpened(opened); }} /></div>;
   }
-  if (!settings.showPullRequests || !wide || current !== "github") return null;
+  if (!settings.pullRequests || !wide || current !== "github") return null;
   return <div className="fork-github-pane">
     {open === null ? <p className="inbox-unchosen" role="status">{t("Choose a pull request to open it here.")}</p>
       : <GithubPullPage key={open.url} actions={pullPageActions} pull={open} wide watching={watching} onOpened={(opened) => { closePlace(); onOpened(opened); }} />}

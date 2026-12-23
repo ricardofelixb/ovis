@@ -378,7 +378,8 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
   const machineId = useContext(MachineContext);
   const settingsRef = useSettingsRef();
   const webClick = (href: string) => (event: MouseEvent<HTMLAnchorElement>): void => {
-    if (openPullLink(event, href, settingsRef.current.showPullRequests)) return;
+    // KEEP ON UPSTREAM SYNC: in-app PR links belong to the fork Pull requests place (`pullRequests`), not upstream `showPullRequests`.
+    if (openPullLink(event, href, settingsRef.current.pullRequests)) return;
     if (shouldOpenWebPage(event, href, openWebPage, machineId)) event.preventDefault();
     else if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && isWebLink(href) && settingsRef.current.reuseExternalLinkTab) {
       event.preventDefault();

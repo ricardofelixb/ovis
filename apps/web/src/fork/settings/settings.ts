@@ -25,6 +25,13 @@ export interface ForkSettings {
    * unlike upstream's per-device `Task for another agent finished` which only quiets finishes of Ovis tasks.
    */
   muteSubAgents: boolean;
+  /**
+   * KEEP ON UPSTREAM SYNC: device-local switch under Settings → Fork → Places.
+   * Controls the fork's cross-account Pull requests place (sidebar footer button, inbox, review/merge/checkout
+   * page, and in-app chat PR links), independent of upstream's shared `showPullRequests` (which controls
+   * workspace PR badges, the header Pull requests overview, and the Files dialog tab).
+   */
+  pullRequests: boolean;
   notes: boolean;
 }
 
@@ -35,7 +42,7 @@ export const FORK_DEFAULTS: ForkSettings = {
   foldSubAgents: false, hideBrand: false,
   piLiveVoice: false, replyAnimation: "paragraph",
   computerView: false,
-  muteSubAgents: true, notes: false,
+  muteSubAgents: true, pullRequests: false, notes: false,
 };
 
 export const FORK_SCOPE = {
@@ -64,7 +71,7 @@ export function migrateForkSettings(raw: unknown): unknown {
   // Once a new setting is explicit it always wins, including false and a reset to upstream defaults.
   return { ...keyBarDefaults, squareCorners: true, moreViewToggle: true,
     foldSubAgents: true, hideBrand: true,
-    piLiveVoice: true, computerView: true, notes: true, ...record };
+    piLiveVoice: true, computerView: true, pullRequests: true, notes: true, ...record };
 }
 
 /** Kept apart from the main record: an older upstream tab must not erase fork choices on save. */
