@@ -69,3 +69,18 @@ test("a note the device may no longer read takes the kept list with it", async (
   await actUntil(() => window.localStorage.getItem(LIST_KEY) === "null");
   await act(async () => { closeNote(); setPlace("workspaces"); });
 });
+
+test("a note on its way when the list is refused stays off the screen", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify([note("", "Todo", 4)]));
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
+  let list: (reply: Response) => void = () => {}, body: (reply: Response) => void = () => {};
+  page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: (url: string) => new Promise<Response>((resolve) => { if (url === "/api/fork/notes") list = resolve; else body = resolve; }) });
+  setPlace("notes");
+  await page.render(<SettingsProvider><NotesInbox wide watching={false} /><NotesPane wide watching={false} /></SettingsProvider>);
+  await act(async () => page.one<HTMLButtonElement>(".fork-github-summary").click());
+  await act(async () => list(Response.json({}, { status: 403 })));
+  await act(async () => body(Response.json({ path: "Todo.md", updated_at: "2026-01-04T00:00:00Z", text: "a private line" })));
+  await actUntil(() => page.one(".fork-note").textContent.includes("Could not read this note"));
+  expect(page.container.textContent).not.toContain("a private line");
+  await act(async () => { closeNote(); setPlace("workspaces"); });
+});

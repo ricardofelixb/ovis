@@ -33,10 +33,11 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 let pull: OpenGithubPull | null = null;
 let linked = false;
 const emit = () => { for (const listener of listeners) listener(); };
-function openPull(next: OpenGithubPull, fromLink = false): void {
+/** `clones`: a list that cannot be read leaves it Clone, as a link always had; a kept row, which may have a workspace,
+    waits for one that can. */
+function openPull(next: OpenGithubPull, fromLink = false, clones = false): void {
   pull = next; linked = fromLink; emit();
-  // a list that cannot be read leaves a link its clone, while a kept row, which may have a workspace, waits for one that can
-  if (next.placing) readListing().catch(() => { if (pull === next && next.branch === "") place(next); });
+  if (next.placing) readListing().catch(() => { if (pull === next && clones) place(next); });
 }
 const place = (placing: OpenGithubPull, workspace_id?: string): void => openPull({ ...placing, workspace_id, placing: false }, linked);
 export function closeGithubPull(): void { pull = null; linked = false; emit(); }
@@ -52,9 +53,9 @@ function openLinkedPull(repository: string, number: number, fromLink: boolean): 
   const last = lastListing();
   const rows = last === null ? [] : rowsOf(last.value, repository);
   const listed = rows.find((row) => row.number === number);
-  if (listed) { openPull(listed, fromLink); return; }
+  if (listed) { openPull(listed, fromLink, true); return; }
   openPull({ repository, number, url: `https://github.com/${repository}/pull/${number}`, title: `${repository} #${number}`, branch: "", author: null, draft: false, fork: false,
-    updated_at: "", checks: "none", review: "none", checkout: null, account: rows[0]?.account, workspace_id: workspaceOf(rows), placing: listingCache === null }, fromLink);
+    updated_at: "", checks: "none", review: "none", checkout: null, account: rows[0]?.account, workspace_id: workspaceOf(rows), placing: listingCache === null }, fromLink, true);
 }
 const rowsOf = (listing: GithubPulls, repository: string): GithubPull[] =>
   [...listing.review, ...listing.yours, ...listing.team ?? []].filter((row) => row.repository.toLowerCase() === repository.toLowerCase());
@@ -134,10 +135,10 @@ function readListing(): Promise<GithubPulls> {
 }
 /** The list, in memory and on the device; one being read is not kept. */
 function forgetListing(): void { listingCache = null; listingRead = null; keptGithubList.set(null); }
-onPlaceListsForgotten(() => { forgetListing(); forgetGithubPages(); });
 /** After an action on a pull request: the list is read again, now if it shows, else when it next does. */
 let listingVersion = 0;
 export function refreshGithubListing(): void { listingCache = null; listingRead = null; listingVersion += 1; emit(); }
+onPlaceListsForgotten(() => { forgetListing(); forgetGithubPages(); closeGithubPull(); refreshGithubListing(); });
 const useListingVersion = () => useSyncExternalStore(subscribe, () => listingVersion, () => 0);
 
 /** A pointer resting on a row, or a finger pressing it, this long reads its page ahead; one passing over, or a scroll, does not. */
@@ -202,6 +203,8 @@ export function GithubInbox({ wide, back, onOpenItem }: ViewProps & { back?: Rea
     if (refresh === 0 && listingCache !== null && Date.now() - listingCache.at < 60_000) return;
     let cancelled = false;
     setLoading(true); setError(null);
+    // forgotten since they were drawn: the rows go too
+    if (lastListing() === null) setListing(null);
     readListing().then((next) => {
       if (cancelled) return;
       setListing(next); setLoading(false);
