@@ -16,7 +16,7 @@ import { GithubThreadView, onDiff } from "./GithubConversation.tsx";
 // Ovis's own diff view, loaded with the first file opened, as the diff viewer loads it.
 const RepoDiff = lazy(() => import("../../components/RepoDiff.tsx"));
 
-/** Every file's patch of a pull request at one head commit, read once and kept for this visit to the app. */
+/** Every file's patch of a pull request at one head commit, read once and kept for this visit to the app: the last 20. */
 const patchCache = new Map<string, Promise<Map<string, GithubFilePatch>>>();
 /** The same patches once read, so a page opened again draws its open files at once. */
 const patchesRead = new Map<string, Map<string, GithubFilePatch>>();
@@ -25,10 +25,20 @@ function readPatches(pull: GithubPull, key: string, head: string, base: string):
   if (hit) return hit;
   const query = new URLSearchParams({ repo: pull.repository, number: String(pull.number), account: pull.account ?? "", head, base });
   const value = getJson<{ files: GithubFilePatch[] }>(`/api/fork/github/pull/files?${query}`, { cache: "no-store" })
-    .then(({ files }) => { const read = new Map(files.map((file) => [file.path, file])); patchesRead.set(key, read); return read; });
+    .then(({ files }) => { const read = new Map(files.map((file) => [file.path, file])); if (patchCache.get(key) === value) patchesRead.set(key, read); return read; });
   patchCache.set(key, value);
-  value.catch(() => patchCache.delete(key));
+  if (patchCache.size > 20) {
+    const oldest = patchCache.keys().next().value!;
+    patchCache.delete(oldest); patchesRead.delete(oldest);
+  }
+  value.catch(() => { if (patchCache.get(key) === value) patchCache.delete(key); });
   return value;
+}
+const patchKey = (pull: GithubPull, detail: GithubPullDetail): string => `${pull.url}@${detail.base}@${detail.head_sha}`;
+/** Reads a page's patches before its Files tab is opened. A failure says nothing here: the tab reads them again. */
+export function prefetchPatches(pull: GithubPull, detail: GithubPullDetail): void {
+  if (!pull.account || !detail.head_sha || !detail.base || detail.changed_files === 0) return;
+  readPatches(pull, patchKey(pull, detail), detail.head_sha, detail.base).catch(() => {});
 }
 
 /** How long a jump waits for its file's patch and diff to draw the thread, in frames (about 3s) */
@@ -100,7 +110,7 @@ export function GithubFiles({ pull, detail, jump = null }: { pull: GithubPull; d
   const { settings, resolvedEntry } = useSettings();
   const narrow = useMediaQuery(SHEET_QUERY);
   // a new head commit has new patches: they are read again for it
-  const key = `${pull.url}@${detail.base}@${detail.head_sha}`;
+  const key = patchKey(pull, detail);
   const kept = views.get(pull.url);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => kept?.open ?? new Set());
   const [patches, setPatches] = useState<Patches>(() => { const read = patchesRead.get(key); return read ? { status: "ready", files: read } : { status: "idle" }; });

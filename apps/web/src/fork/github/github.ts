@@ -2,8 +2,11 @@ import { useLayoutEffect, useRef } from "react";
 
 import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../../../packages/protocol/github.ts";
 
-/** Pages read this visit, including details preloaded when following a chat link. */
-export const githubPageCache = new Map<string, GithubPullDetail>();
+/** Pages read this visit, and when: one read a moment ago is not read again. */
+export const githubPageCache = new Map<string, { detail: GithubPullDetail; at: number }>();
+
+/** The open pull request; `placing` while the list that says which workspace has its repository is still being read. */
+export type OpenGithubPull = GithubPull & { placing?: boolean };
 
 /** "3 hours ago", in the browser's language. */
 export function ago(iso: string): string {

@@ -430,14 +430,13 @@ test("a page just read has its patches read ahead with the account that read it,
   expect(chat.files()).toHaveLength(2);
 });
 
-test("an old copy of a page reads no patches ahead, and a new read clears the last one's error", async () => {
+test("an old copy of a page shows while it is read again, and reads no patches ahead", async () => {
   const chat = await phoneChat();
   await chat.follow("https://github.com/owner/repo/pull/510");
   await chat.details()[0]!.answer({ error: { code: "gh_failed", message: "Unread" } }, 409);
   expect(page.container.querySelector('[role="alert"]')).not.toBeNull();
   await act(async () => closeGithubPull());
   await chat.follow("https://github.com/owner/repo/pull/510");
-  expect(page.container.querySelector('[role="alert"]')).toBeNull();
   await chat.details()[1]!.answer(detailOf(510));
   expect(chat.files()).toHaveLength(1);
   await act(async () => closeGithubPull());
@@ -445,4 +444,18 @@ test("an old copy of a page reads no patches ahead, and a new read clears the la
   await chat.follow("https://github.com/owner/repo/pull/510");
   expect(page.one("h1").textContent).toBe("Fix this");
   expect([chat.details().length, chat.files().length]).toEqual([3, 1]);
+});
+
+test("an action reads the page again as the account it was read with, clearing the last error", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/511");
+  await chat.of("/api/fork/github/pulls")[0]!.answer(payload);
+  await chat.details()[0]!.answer(detailOf(511, { state: "closed", viewer: "work", author: "work", changed_files: 0 }));
+  await click("Checkout");
+  await chat.of("/api/worktree/list")[0]!.answer({ error: { code: "not_git_repository", message: "Gone" } }, 404);
+  expect(page.container.querySelector('[role="alert"]')).not.toBeNull();
+  await click("Reopen");
+  await chat.of("/api/fork/github/pull/action")[0]!.answer({ ok: true });
+  expect(page.container.querySelector('[role="alert"]')).toBeNull();
+  expect(chat.details()[1]!.url).toBe("/api/fork/github/pull?repo=owner%2Frepo&number=511&account=work");
 });
