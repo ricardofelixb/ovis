@@ -346,7 +346,7 @@ export function App() {
     : null;
   const pcSettingsShown = settingsOpen && settingsPage === "environments";
   const pcListShown = pcSettingsShown || (wideScreen ? !sidebarCollapsed : drawerOpen);
-  // a phone's open drawer: the header's toggle is the New workspace +, and its title the PC and workspace
+  // a phone's open drawer: the header's toggle is the Ovis mark, and its title the PC and workspace
   const drawerHead = !wideScreen && drawerOpen;
 
 
