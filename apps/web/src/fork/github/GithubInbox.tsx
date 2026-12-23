@@ -11,12 +11,12 @@ import { getJson } from "../../lib/api.ts";
 import { useT } from "../../lib/i18n.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { ago, githubGroups, githubPageCache, githubSearched, githubStacks, keptGithubList, loadGithubRepo, readFor, readGithubPage, saveGithubRepo, useKeptScroll, type OpenGithubPull } from "./github.ts";
+import { ago, forgetGithubPages, githubGroups, githubPageCache, githubSearched, githubStacks, keptGithubList, loadGithubRepo, readFor, readGithubPage, saveGithubRepo, useKeptScroll, type OpenGithubPull } from "./github.ts";
 import { setPullLinkOpener } from "./pullLinks.ts";
 import { pullRequestWords } from "./pullRequestWords.ts";
 import { closePlace, onPlaceLeft, setPlace, usePlace } from "../navigation/place.ts";
 import { PlaceReadFailed, PlaceRowsLoading } from "../navigation/PlaceLoading.tsx";
-import { signedOutOf } from "../navigation/placeList.ts";
+import { onPlaceListsForgotten, signedOutOf } from "../navigation/placeList.ts";
 import "./GithubInbox.css";
 
 const loadPullPage = () => import("./GithubPull.tsx");
@@ -35,11 +35,10 @@ let linked = false;
 const emit = () => { for (const listener of listeners) listener(); };
 function openPull(next: OpenGithubPull, fromLink = false): void {
   pull = next; linked = fromLink; emit();
-  if (!next.placing) return;
-  // another pull request opened meanwhile, or this one closed, stays as it is
-  const place = (workspace_id?: string): void => { if (pull === next) openPull({ ...next, workspace_id, placing: false }, linked); };
-  readListing().then((listing) => place(workspaceOf(rowsOf(listing, next.repository))), () => place());
+  // a list that cannot be read leaves a link its clone, while a kept row, which may have a workspace, waits for one that can
+  if (next.placing) readListing().catch(() => { if (pull === next && next.branch === "") place(next); });
 }
+const place = (placing: OpenGithubPull, workspace_id?: string): void => openPull({ ...placing, workspace_id, placing: false }, linked);
 export function closeGithubPull(): void { pull = null; linked = false; emit(); }
 onPlaceLeft((from) => { if (from === "github" && !linked) closeGithubPull(); });
 const useOpenPull = () => useSyncExternalStore(subscribe, () => pull, () => null);
@@ -125,12 +124,17 @@ let listingRead: Promise<GithubPulls> | null = null;
 function readListing(): Promise<GithubPulls> {
   if (listingRead !== null) return listingRead;
   const read = getJson<GithubPulls>("/api/fork/github/pulls", { cache: "no-store" })
-    .then((next) => { if (listingRead === read) { listingCache = { value: next, at: Date.now() }; keptGithubList.set(next); } return next; },
-      (reason: unknown) => { if (signedOutOf(reason)) keptGithubList.set(null); throw reason; })
+    .then((next) => { if (listingRead === read) { listingCache = { value: next, at: Date.now() }; keptGithubList.set(next); }
+      if (pull?.placing) place(pull, workspaceOf(rowsOf(next, pull.repository)));
+      return next;
+    }, (reason: unknown) => { if (signedOutOf(reason) && listingRead === read) forgetListing(); throw reason; })
     .finally(() => { if (listingRead === read) listingRead = null; });
   listingRead = read;
   return read;
 }
+/** The list, in memory and on the device; one being read is not kept. */
+function forgetListing(): void { listingCache = null; listingRead = null; keptGithubList.set(null); }
+onPlaceListsForgotten(() => { forgetListing(); forgetGithubPages(); });
 /** After an action on a pull request: the list is read again, now if it shows, else when it next does. */
 let listingVersion = 0;
 export function refreshGithubListing(): void { listingCache = null; listingRead = null; listingVersion += 1; emit(); }
@@ -204,6 +208,7 @@ export function GithubInbox({ wide, back, onOpenItem }: ViewProps & { back?: Rea
       setRepo((previous) => { const selected = githubGroups(next, previous).selected; saveGithubRepo(selected); return selected; });
     }, (reason: unknown) => {
       if (cancelled) return;
+      if (signedOutOf(reason)) setListing(null);
       setLoading(false); setError(reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed");
     });
     return () => { cancelled = true; };

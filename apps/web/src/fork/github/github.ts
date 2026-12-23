@@ -29,6 +29,9 @@ export function readGithubPage(row: GithubPull, account: string | undefined, ane
   return page;
 }
 
+/** One being read keeps nothing either. */
+export function forgetGithubPages(): void { githubPageCache.clear(); pageReads.clear(); }
+
 /** The open pull request; `placing` while the list that says which workspace has its repository is still being read. */
 export type OpenGithubPull = GithubPull & { placing?: boolean };
 

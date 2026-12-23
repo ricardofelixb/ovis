@@ -3,7 +3,8 @@ import { act } from "react";
 import type { Note } from "../../../../../packages/protocol/fork/notes.ts";
 import { actUntil, openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
-import { forgetNotes, NotesInbox } from "./NotesInbox.tsx";
+import { setPlace } from "../navigation/place.ts";
+import { closeNote, forgetNotes, NotesInbox, NotesPane } from "./NotesInbox.tsx";
 
 let page: Page;
 beforeEach(() => { page = openPage(); forgetNotes(); });
@@ -54,4 +55,17 @@ test("a first read shows placeholder rows, and Try again reads after it fails", 
   await act(async () => button("Try again")!.click());
   await actUntil(() => page.container.querySelector(".fork-github-row-title") !== null);
   expect(page.one(".fork-github-row-title").textContent).toBe("Todo");
+});
+
+test("a note the device may no longer read takes the kept list with it", async () => {
+  let refused = false;
+  page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: async () => refused ? Response.json({}, { status: 403 }) : Response.json({ notes: [note("", "Todo", 4)] }) });
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
+  setPlace("notes");
+  await page.render(<SettingsProvider><NotesInbox wide watching={false} /><NotesPane wide watching={false} /></SettingsProvider>);
+  expect(window.localStorage.getItem(LIST_KEY)).toContain("Todo");
+  refused = true;
+  await act(async () => page.one<HTMLButtonElement>(".fork-github-summary").click());
+  await actUntil(() => window.localStorage.getItem(LIST_KEY) === "null");
+  await act(async () => { closeNote(); setPlace("workspaces"); });
 });

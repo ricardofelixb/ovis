@@ -11,7 +11,7 @@ import { useKeptScroll } from "../github/github.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { closePlace, onPlaceLeft, usePlace } from "../navigation/place.ts";
 import { PlaceReadFailed, PlaceRowsLoading, PlaceTextLoading } from "../navigation/PlaceLoading.tsx";
-import { signedOutOf } from "../navigation/placeList.ts";
+import { onPlaceListsForgotten, signedOutOf } from "../navigation/placeList.ts";
 import { deleteNote, keepNotes, keptNotes, listNotes, newNote, readNote, renameNote, saveNote, searchedNotes } from "./notes.ts";
 import "./Notes.css";
 
@@ -21,6 +21,8 @@ const NoteEditor = lazy(() => import("./NoteEditor.tsx"));
 let notes: Note[] | null = null;
 /** read this visit: the list an earlier one left on this device has no texts to search */
 let listRead = false;
+/** counts the times they were forgotten: a list asked for before is not kept after */
+let forgotten = 0;
 const files = new Map<string, NoteFile>();
 let open: string | null = null;
 let searched = "";
@@ -32,7 +34,8 @@ const useOpen = () => useSyncExternalStore(subscribe, () => open, () => null);
 
 function setNotes(next: Note[]): void { notes = next; keepNotes(next); }
 /** A device that may no longer read the notes keeps none of them. */
-export function forgetNotes(): void { notes = null; listRead = false; files.clear(); keepNotes(null); emit(); }
+export function forgetNotes(): void { notes = null; listRead = false; forgotten++; files.clear(); keepNotes(null); emit(); }
+onPlaceListsForgotten(forgetNotes);
 
 /** A note as the server now has it: kept, and moved to the top of the list. */
 function kept(file: NoteFile, was = file.path): void {
@@ -70,7 +73,8 @@ export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { b
   useEffect(() => {
     // coming back shows the last list at once and reads it again behind it: an agent may have written one
     let cancelled = false;
-    listNotes().then((next) => { if (!cancelled) { setNotes(next); listRead = true; setError(false); emit(); } }, (reason: unknown) => {
+    const asked = forgotten;
+    listNotes().then((next) => { if (!cancelled && asked === forgotten) { setNotes(next); listRead = true; setError(false); emit(); } }, (reason: unknown) => {
       if (signedOutOf(reason)) forgetNotes();
       if (!cancelled) setError(true);
     });
@@ -176,6 +180,7 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
       if (cancelled || pending.current !== null) return;
       files.set(read.path, read); saved.current = read.text; setFile(read);
     }, (reason: unknown) => {
+      if (signedOutOf(reason)) forgetNotes();
       if (cancelled || files.get(path) !== undefined) return;
       if (reason instanceof ApiError && reason.status === 404) setFailed(t("This note is gone"));
       else setUnread(true);

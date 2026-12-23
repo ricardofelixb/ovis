@@ -13,8 +13,13 @@ export function keptPlaceList<T>(place: string, parse: (value: unknown) => T | n
   }, (raw) => { try { return raw === null ? null : parse(JSON.parse(raw)); } catch { return null; } });
 }
 
+const forgets = new Set<() => void>();
+/** What a place holds in memory goes with its kept list. */
+export const onPlaceListsForgotten = (forget: () => void): void => { forgets.add(forget); };
+
 /** No list stays on a device that is no longer signed in. */
 export function forgetPlaceLists(): void {
+  for (const forget of forgets) forget();
   try {
     for (const name of Object.keys(window.localStorage)) if (name.startsWith(PREFIX)) window.localStorage.removeItem(name);
   } catch { /* storage may be disabled */ }

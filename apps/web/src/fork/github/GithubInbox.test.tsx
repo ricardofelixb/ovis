@@ -10,6 +10,7 @@ import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } fr
 import { openPullLink, setPullLinkOpener } from "./pullLinks.ts";
 import { ForkPlaceButtons, ForkPlacePane, ForkPlaceSection } from "../navigation/Places.tsx";
 import { setPlace } from "../navigation/place.ts";
+import { forgetPlaceLists } from "../navigation/placeList.ts";
 import { closeNote } from "../notes/NotesInbox.tsx";
 import { ForkPage } from "../settings/SettingsRows.tsx";
 import { pickForkTab } from "../settings/page.ts";
@@ -547,8 +548,41 @@ test("a kept list that is damaged reads as none, and a sign-out forgets it", asy
   await closeAll();
   window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(602)], yours: [], team: [] }));
   await wideGithub();
-  expect(button("Fix this")).toBeDefined();
+  expect(button("Fix this")).toBeUndefined();
   expect(window.localStorage.getItem(LIST_KEY)).toBe("null");
+  // coming back shows none of it either, and asks again
+  await unmount();
+  const before = calls;
+  await wideGithub();
+  expect(button("Fix this")).toBeUndefined();
+  expect(calls).toBe(before + 1);
+  await closeAll();
+});
+
+test("a list on its way when the device signs out is not kept", async () => {
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  await wideGithub();
+  await act(async () => forgetPlaceLists());
+  await act(async () => answer(Response.json(payload)));
+  expect(window.localStorage.getItem(LIST_KEY) ?? "null").toBe("null");
+  await closeAll();
+});
+
+test("a kept row offers no clone while the list cannot be read, and Checkout once it can", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(606)], yours: [], team: [] }));
+  let fails = true;
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
+    if (url.startsWith(DETAIL)) return Response.json(detailOf(606));
+    if (url !== "/api/fork/github/pulls") return Response.json({ files: [] });
+    return fails ? Response.json({ error: { code: "gh_failed", message: "No" } }, { status: 503 }) : Response.json({ accounts: ["me"], review: [{ ...keptRow(606), workspace_id: "w1" }], yours: [], team: [] });
+  } });
+  await openPull();
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  expect(button("Clone and checkout")).toBeUndefined();
+  fails = false;
+  await click("Refresh");
+  await actUntil(() => button("Checkout") !== undefined);
   await closeAll();
 });
 
