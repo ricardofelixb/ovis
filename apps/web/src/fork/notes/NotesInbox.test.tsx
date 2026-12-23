@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { act } from "react";
 import type { Note } from "../../../../../packages/protocol/fork/notes.ts";
-import { openPage, type Page } from "../../lib/page.fixture.ts";
+import { actUntil, openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
-import { NotesInbox } from "./NotesInbox.tsx";
+import { forgetNotes, NotesInbox } from "./NotesInbox.tsx";
 
 let page: Page;
-beforeEach(() => { page = openPage(); });
+beforeEach(() => { page = openPage(); forgetNotes(); });
 afterEach(() => page.close());
 
 const note = (folder: string, title: string, day: number): Note =>
@@ -23,4 +24,34 @@ test("lists every note once, in the server's order, with its folder as a prefix"
   }));
   expect(rows).toEqual(notes.map(({ title, folder }) => ({ title, folder })));
   expect(page.container.querySelectorAll(".inbox-scroll :is(section, h3)")).toHaveLength(0);
+});
+
+const button = (name: string) => [...page.container.querySelectorAll("button")].find((node) => node.textContent === name);
+const LIST_KEY = "ovis:fork-list:notes";
+
+test("the list is kept on the device without the notes' text, and draws at once on the next visit", async () => {
+  page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: async () => Response.json({ notes: [{ ...note("", "Todo", 4), text: "a private line" }] }) });
+  await page.render(<SettingsProvider><NotesInbox wide watching={false} /></SettingsProvider>);
+  const stored = window.localStorage.getItem(LIST_KEY)!;
+  expect(stored).toContain("Todo");
+  expect(stored).not.toContain("a private line");
+
+  // a reload: nothing in memory, the kept list still on the device
+  await page.render(null);
+  forgetNotes();
+  window.localStorage.setItem(LIST_KEY, stored);
+  page.setGlobals({ fetch: () => new Promise<Response>(() => {}) });
+  await page.render(<SettingsProvider><NotesInbox wide watching={false} /></SettingsProvider>);
+  expect(page.one(".fork-github-row-title").textContent).toBe("Todo");
+});
+
+test("a first read shows placeholder rows, and Try again reads after it fails", async () => {
+  let fails = true;
+  page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: async () => fails ? Response.json({}, { status: 500 }) : Response.json({ notes: [note("", "Todo", 4)] }) });
+  await page.render(<SettingsProvider><NotesInbox wide watching={false} /></SettingsProvider>);
+  await actUntil(() => button("Try again") !== undefined);
+  fails = false;
+  await act(async () => button("Try again")!.click());
+  await actUntil(() => page.container.querySelector(".fork-github-row-title") !== null);
+  expect(page.one(".fork-github-row-title").textContent).toBe("Todo");
 });

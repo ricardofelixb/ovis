@@ -165,9 +165,11 @@
   font-weight: 600;
 }
 .fork-github-merge svg { width: 16px; height: 16px; flex: none; }
-.fork-github-merge.is-clean { color: var(--status-done); }
+.fork-github-merge:is(.is-clean, .is-checks-passing) { color: var(--status-done); }
+.fork-github-merge.is-checks-failing,
 .fork-github-merge.is-conflicts,
 .fork-github-merge.is-blocked { color: var(--status-blocked); }
+.fork-github-merge.is-checks-pending,
 .fork-github-merge.is-behind,
 .fork-github-merge.is-unstable { color: var(--status-working); }
 .fork-github-merge.is-draft,
@@ -483,6 +485,8 @@
 }
 
 .fork-github-merge-row > .fork-github-merge { margin: 0; }
+/* before the page is read: the room its buttons will take */
+.fork-github-merge-row.is-loading { min-height: var(--control-h); }
 .fork-github-merge-do { display: grid; gap: var(--space-1); justify-items: end; }
 .fork-github-merge-actions { display: flex; flex-wrap: wrap; align-items: start; gap: var(--space-2); margin-inline-start: auto; }
 

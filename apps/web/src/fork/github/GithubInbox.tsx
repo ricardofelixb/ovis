@@ -11,10 +11,12 @@ import { getJson } from "../../lib/api.ts";
 import { useT } from "../../lib/i18n.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { ago, githubGroups, githubSearched, githubStacks, loadGithubRepo, saveGithubRepo, useKeptScroll, type OpenGithubPull } from "./github.ts";
+import { ago, githubGroups, githubPageCache, githubSearched, githubStacks, keptGithubList, loadGithubRepo, readFor, readGithubPage, saveGithubRepo, useKeptScroll, type OpenGithubPull } from "./github.ts";
 import { setPullLinkOpener } from "./pullLinks.ts";
 import { pullRequestWords } from "./pullRequestWords.ts";
 import { closePlace, onPlaceLeft, setPlace, usePlace } from "../navigation/place.ts";
+import { PlaceReadFailed, PlaceRowsLoading } from "../navigation/PlaceLoading.tsx";
+import { signedOutOf } from "../navigation/placeList.ts";
 import "./GithubInbox.css";
 
 const loadPullPage = () => import("./GithubPull.tsx");
@@ -33,6 +35,10 @@ let linked = false;
 const emit = () => { for (const listener of listeners) listener(); };
 function openPull(next: OpenGithubPull, fromLink = false): void {
   pull = next; linked = fromLink; emit();
+  if (!next.placing) return;
+  // another pull request opened meanwhile, or this one closed, stays as it is
+  const place = (workspace_id?: string): void => { if (pull === next) openPull({ ...next, workspace_id, placing: false }, linked); };
+  readListing().then((listing) => place(workspaceOf(rowsOf(listing, next.repository))), () => place());
 }
 export function closeGithubPull(): void { pull = null; linked = false; emit(); }
 onPlaceLeft((from) => { if (from === "github" && !linked) closeGithubPull(); });
@@ -44,16 +50,12 @@ export const useHasOpenGithubPull = (): boolean => useSyncExternalStore(subscrib
     and workspace the list knows its repository by. A list not read yet is read behind it, for that workspace alone. */
 function openLinkedPull(repository: string, number: number, fromLink: boolean): void {
   loadPullPage().catch(() => { /* LazySurface shows why it did not load */ });
-  const rows = listingCache === null ? [] : rowsOf(listingCache.value, repository);
+  const last = lastListing();
+  const rows = last === null ? [] : rowsOf(last.value, repository);
   const listed = rows.find((row) => row.number === number);
   if (listed) { openPull(listed, fromLink); return; }
-  const placeholder: OpenGithubPull = { repository, number, url: `https://github.com/${repository}/pull/${number}`, title: `${repository} #${number}`, branch: "", author: null, draft: false, fork: false,
-    updated_at: "", checks: "none", review: "none", checkout: null, account: rows[0]?.account, workspace_id: workspaceOf(rows), placing: listingCache === null };
-  openPull(placeholder, fromLink);
-  if (!placeholder.placing) return;
-  // another pull request opened meanwhile, or this one closed, stays as it is
-  const place = (workspace_id?: string): void => { if (pull === placeholder) openPull({ ...placeholder, workspace_id, placing: false }, linked); };
-  readListing().then((listing) => place(workspaceOf(rowsOf(listing, repository))), () => place());
+  openPull({ repository, number, url: `https://github.com/${repository}/pull/${number}`, title: `${repository} #${number}`, branch: "", author: null, draft: false, fork: false,
+    updated_at: "", checks: "none", review: "none", checkout: null, account: rows[0]?.account, workspace_id: workspaceOf(rows), placing: listingCache === null }, fromLink);
 }
 const rowsOf = (listing: GithubPulls, repository: string): GithubPull[] =>
   [...listing.review, ...listing.yours, ...listing.team ?? []].filter((row) => row.repository.toLowerCase() === repository.toLowerCase());
@@ -113,12 +115,18 @@ export function ForkGithubPane({ wide, watching, onOpened, onOpenList }: ViewPro
 
 /** The last list read, kept across visits so going back to GitHub draws it at once. */
 let listingCache: { value: GithubPulls; at: number } | null = null;
+/** That one, or the one an earlier visit left on this device, which is always read again. */
+function lastListing(): { value: GithubPulls; at: number } | null {
+  const kept = listingCache === null ? keptGithubList.read() : null;
+  return kept === null ? listingCache : { value: kept, at: 0 };
+}
 let listingRead: Promise<GithubPulls> | null = null;
 /** Reads the list, once for all who ask while it is being read. */
 function readListing(): Promise<GithubPulls> {
   if (listingRead !== null) return listingRead;
   const read = getJson<GithubPulls>("/api/fork/github/pulls", { cache: "no-store" })
-    .then((next) => { if (listingRead === read) listingCache = { value: next, at: Date.now() }; return next; })
+    .then((next) => { if (listingRead === read) { listingCache = { value: next, at: Date.now() }; keptGithubList.set(next); } return next; },
+      (reason: unknown) => { if (signedOutOf(reason)) keptGithubList.set(null); throw reason; })
     .finally(() => { if (listingRead === read) listingRead = null; });
   listingRead = read;
   return read;
@@ -127,6 +135,20 @@ function readListing(): Promise<GithubPulls> {
 let listingVersion = 0;
 export function refreshGithubListing(): void { listingCache = null; listingRead = null; listingVersion += 1; emit(); }
 const useListingVersion = () => useSyncExternalStore(subscribe, () => listingVersion, () => 0);
+
+/** A pointer resting on a row, or a finger pressing it, this long reads its page ahead; one passing over, or a scroll, does not. */
+const REST_MS = 100;
+let resting: ReturnType<typeof setTimeout> | undefined;
+const readsAhead = (row: GithubPull) => ({
+  onPointerEnter: () => {
+    clearTimeout(resting);
+    resting = setTimeout(() => {
+      loadPullPage().catch(() => { /* LazySurface shows why it did not load */ });
+      if (readFor(row, githubPageCache.get(row.url)) === null) readGithubPage(row, row.account).catch(() => { /* its page reads it again, and says why */ });
+    }, REST_MS);
+  },
+  onPointerLeave: () => clearTimeout(resting),
+});
 
 /** The search, kept while the app is open, while navigating between places. */
 let searched = "";
@@ -150,7 +172,7 @@ const checkMarks = { failing: [CircleX, "failing"], pending: [CircleDot, "pendin
 export function GithubInbox({ wide, back, onOpenItem }: ViewProps & { back?: ReactNode; onOpenItem?: ((this: void) => void) | undefined }) {
   const t = useT();
   const open = useOpenPull();
-  const [listing, setListing] = useState<GithubPulls | null>(() => listingCache?.value ?? null);
+  const [listing, setListing] = useState<GithubPulls | null>(() => lastListing()?.value ?? null);
   const [repo, setRepo] = useState(loadGithubRepo);
   const [refresh, setRefresh] = useState(0);
   const version = useListingVersion();
@@ -196,7 +218,7 @@ export function GithubInbox({ wide, back, onOpenItem }: ViewProps & { back?: Rea
     const checks = pr.checks === "failing" || pr.checks === "pending" ? checkMarks[pr.checks] : null;
     const CheckMark = checks?.[0];
     return <div className={`fork-github-row${open?.url === pr.url ? " is-current" : ""}${pr.draft ? " is-draft" : ""}`}>
-      <button type="button" className="fork-github-summary" aria-current={open?.url === pr.url ? "true" : undefined} title={pr.title} onClick={() => { openPull(pr); onOpenItem?.(); }}>
+      <button type="button" className="fork-github-summary" aria-current={open?.url === pr.url ? "true" : undefined} title={pr.title} {...readsAhead(pr)} onClick={() => { openPull(pr); onOpenItem?.(); }}>
         <span className="fork-github-row-title" dir="auto">{pr.draft && <span className="visually-hidden">{t("Draft")}: </span>}{pr.title}</span>
         {checks !== null && CheckMark && <span className={`fork-github-row-mark is-${checks[1]}`} role="img" aria-label={words.checks[pr.checks] ?? ""} title={words.checks[pr.checks] ?? ""}><CheckMark aria-hidden="true" /></span>}
         <span className="fork-github-row-sub">{pr.review === "changes_requested" && <><span className="fork-github-row-review is-failing">{words.reviews.changes_requested}</span> · </>}<span title={pr.repository}>{pr.repository.split("/").pop()} #{pr.number}</span>{pr.author && <> · {pr.author}</>} · {ago(pr.updated_at)}{pr.updated_since_review && <> · <span className="fork-github-row-updated" title={t("New commits since your review")}>{t("New commits")}</span></>}</span>
@@ -273,7 +295,7 @@ export function GithubInbox({ wide, back, onOpenItem }: ViewProps & { back?: Rea
     <div ref={scroll} className="inbox-scroll">
       {error === null && (listing?.failed?.length ?? 0) > 0 && <p className="fork-github-note" role="status">{t("Could not read {accounts}", { accounts: listing!.failed!.join(", ") })}</p>}
       {error !== null && listing !== null && <p className="fork-github-note" role="alert">{errors[error] ?? errors.gh_failed}</p>}
-      {listing === null ? loading || error === null ? <p className="inbox-empty" role="status">{t("Reading pull requests…")}</p> : <p className="inbox-empty" role="alert">{errors[error] ?? errors.gh_failed}</p>
+      {listing === null ? loading || error === null ? <PlaceRowsLoading headed label={t("Reading pull requests…")} /> : <PlaceReadFailed words={errors[error] ?? errors.gh_failed!} onRetry={() => setRefresh((value) => value + 1)} />
         : shown > 0 ? <>{group("review", t("Review requested"), review)}{group("yours", t("Yours"), yours)}{group("team", t("Team"), team)}</>
         : <p className="inbox-empty" role="status">{query.trim() !== "" ? t("No pull requests match") : t("Nothing needs you")}</p>}
     </div>

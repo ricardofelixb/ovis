@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 
 import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../../../packages/protocol/github.ts";
+import { getJson } from "../../lib/api.ts";
+import { keptPlaceList } from "../navigation/placeList.ts";
 
 /** A page as read, when, and the account it was read as, whose permissions it shows. */
 export interface GithubPageRead { detail: GithubPullDetail; at: number; account: string | undefined }
@@ -10,8 +12,38 @@ export const githubPageCache = new Map<string, GithubPageRead>();
 export const readFor = (row: GithubPull, read: GithubPageRead | null | undefined): GithubPageRead | null =>
   read && (row.account === undefined || row.account === read.account) ? read : null;
 
+const pageReads = new Map<string, { account: string | undefined; page: Promise<GithubPageRead> }>();
+/** Reads a page as `account`, or as any that can. One being read is joined, unless an action asks for it `anew`. */
+export function readGithubPage(row: GithubPull, account: string | undefined, anew = false): Promise<GithubPageRead> {
+  const running = pageReads.get(row.url);
+  if (!anew && running && running.account === account) return running.page;
+  const query = new URLSearchParams({ repo: row.repository, number: String(row.number), ...account ? { account } : {} });
+  // a read that a later one replaced keeps nothing: it may be from before an action
+  const latest = (): boolean => pageReads.get(row.url)?.page === page;
+  const page: Promise<GithubPageRead> = getJson<GithubPullDetail>(`/api/fork/github/pull?${query}`, { cache: "no-store" }).then((detail) => {
+    const read = { detail, at: Date.now(), account: account ?? detail.viewer ?? undefined };
+    if (latest()) githubPageCache.set(row.url, read);
+    return read;
+  }).finally(() => { if (latest()) pageReads.delete(row.url); });
+  pageReads.set(row.url, { account, page });
+  return page;
+}
+
 /** The open pull request; `placing` while the list that says which workspace has its repository is still being read. */
 export type OpenGithubPull = GithubPull & { placing?: boolean };
+
+const isRow = (value: unknown): value is GithubPull => {
+  const row = value as Partial<GithubPull> | null;
+  return typeof row === "object" && row !== null && typeof row.number === "number" && [row.url, row.title, row.repository, row.branch, row.updated_at].every((field) => typeof field === "string");
+};
+/** The list of an earlier visit. Its workspaces may be others' by now, so its rows are `placing` until it is read again. */
+export const keptGithubList = keptPlaceList<GithubPulls>("github", (value) => {
+  const list = value as Partial<GithubPulls> | null;
+  const groups = [list?.review, list?.yours, list?.team ?? []].map((rows) => Array.isArray(rows) && rows.every(isRow)
+    ? rows.map((row): OpenGithubPull => ({ ...row, workspace_id: undefined, placing: true })) : null);
+  const [review, yours, team] = groups;
+  return review && yours && team ? { accounts: [], review, yours, team } : null;
+});
 
 /** "3 hours ago", in the browser's language. */
 export function ago(iso: string): string {

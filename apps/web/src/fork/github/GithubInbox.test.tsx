@@ -462,7 +462,9 @@ test("an action reads the page again as the account it was read with, clearing t
 
 test("a page read as one account is read again for a row another account listed, before it offers anything", async () => {
   for (const [number, closes] of [[512, true], [513, false]] as const) {
+    // no list, in memory or kept on the device, says which account the repository is read by
     refreshGithubListing();
+    window.localStorage.removeItem("ovis:fork-list:github");
     const chat = await phoneChat();
     await chat.follow(`https://github.com/owner/repo/pull/${number}`);
     await chat.details()[0]!.answer(detailOf(number, { viewer: "me", author: "me" }));
@@ -516,4 +518,88 @@ test("a press waiting to be confirmed is dropped when the page turns out to be a
   await click("Squash and merge");
   await click("Close");
   expect(chat.of("/api/fork/github/pull/action")).toHaveLength(0);
+});
+
+/** Its own number per test: pages read stay in memory from one to the next. */
+const keptRow = (number: number) => ({ repository: "owner/repo", number, title: "Fix this", url: `https://github.com/owner/repo/pull/${number}`, branch: "topic", author: "me", draft: false, fork: false, updated_at: "2026-01-01", checks: "failing", review: "none", checkout: null, workspace_id: "old" });
+const LIST_KEY = "ovis:fork-list:github";
+
+test("a list kept from an earlier visit draws at once, and Checkout waits for the workspace the new read gives", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(601)], yours: [], team: [] }));
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: (url: string) => url.startsWith(DETAIL) ? Promise.resolve(Response.json(detailOf(601)))
+    : url === "/api/fork/github/pulls" ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(Response.json({ files: [] })) });
+  await openPull();
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  // a workspace id from another visit may name another repository's workspace now
+  expect(button("Checkout")).toBeUndefined();
+  expect(button("Clone and checkout")).toBeUndefined();
+  await act(async () => answer(Response.json({ accounts: ["me"], review: [{ ...keptRow(601), workspace_id: "w1" }], yours: [], team: [] })));
+  await actUntil(() => button("Checkout") !== undefined);
+  await closeAll();
+});
+
+test("a kept list that is damaged reads as none, and a sign-out forgets it", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ review: [{ number: 1 }], yours: [] }));
+  responseCode = 409; payload = { error: { code: "gh_signed_out", message: "Sign in" } };
+  await wideGithub();
+  expect(page.one(".inbox-scroll").textContent).toContain("Sign in on this PC");
+  await closeAll();
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(602)], yours: [], team: [] }));
+  await wideGithub();
+  expect(button("Fix this")).toBeDefined();
+  expect(window.localStorage.getItem(LIST_KEY)).toBe("null");
+  await closeAll();
+});
+
+test("a first read shows placeholder rows, and Try again reads after it fails", async () => {
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  await wideGithub();
+  expect(page.one(".inbox-scroll [role=status]").textContent).toContain("Reading pull requests…");
+  expect(page.container.querySelectorAll(".inbox-scroll .skeleton").length).toBeGreaterThan(0);
+  await act(async () => answer(Response.json({ error: { code: "gh_failed", message: "No" } }, { status: 409 })));
+  await actUntil(() => button("Try again") !== undefined);
+  await click("Try again");
+  await act(async () => answer(Response.json(payload)));
+  await actUntil(() => button("Fix this") !== undefined);
+  await closeAll();
+});
+
+test("a page says what its row knows while it is read, and Try again reads it after it fails", async () => {
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => url.startsWith(DETAIL) ? new Promise<Response>((resolve) => { answer = resolve; }) : Response.json({ ...payload as object, review: [keptRow(604)] }) });
+  await openPull();
+  await actUntil(() => page.container.querySelector(".fork-github-pull-meta") !== null);
+  const words = page.one(".fork-github-pull").textContent;
+  for (const known of ["Open", "me", "topic", "Checks failing"]) expect(words).toContain(known);
+  await act(async () => answer(detailUnread()));
+  await actUntil(() => button("Try again") !== undefined);
+  await click("Try again");
+  await act(async () => answer(Response.json(detailOf(604))));
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  await closeAll();
+});
+
+test("resting on a row reads its page once, before and through the press that opens it", async () => {
+  let details = 0;
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
+    if (!url.startsWith(DETAIL)) return Response.json({ accounts: ["me"], review: [keptRow(605)], yours: [], team: [] });
+    details++;
+    return new Promise<Response>((resolve) => { answer = resolve; });
+  } });
+  await wideGithub();
+  const over = (type: string) => act(async () => { button("Fix this").dispatchEvent(new page.window.MouseEvent(type, { bubbles: true }) as unknown as Event); });
+  await over("pointerover");
+  await over("pointerout");
+  await act(() => Bun.sleep(150));
+  expect(details).toBe(0);
+  await over("pointerover");
+  await actUntil(() => details === 1);
+  await click("Fix this");
+  await act(async () => answer(Response.json(detailOf(605))));
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  expect(details).toBe(1);
+  await closeAll();
 });

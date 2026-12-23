@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, CircleAlert, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink as ExternalLinkIcon, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquare, X } from "lucide-react";
 
 import { Markdown } from "../../components/Markdown.tsx";
@@ -7,7 +7,7 @@ import { Segmented } from "../../components/SettingsControls.tsx";
 import type { GithubCheck, GithubPullDetail } from "../../../../../packages/protocol/github.ts";
 import type { WorktreeOpened } from "../../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
-import { fetchPullRequestBranch, getJson } from "../../lib/api.ts";
+import { fetchPullRequestBranch } from "../../lib/api.ts";
 import { host } from "../../lib/host.ts";
 import { ExternalLink } from "../../lib/externalLink.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";
@@ -15,7 +15,9 @@ import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
 import { GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
 import { GithubCloneDialog } from "./GithubClone.tsx";
 import { GithubFiles, prefetchPatches, type FilesJump } from "./GithubFiles.tsx";
-import { ago, githubPageCache, readFor, useKeptScroll, type GithubPageRead, type OpenGithubPull } from "./github.ts";
+import { ago, githubPageCache, readFor, readGithubPage, useKeptScroll, type GithubPageRead, type OpenGithubPull } from "./github.ts";
+import { pullRequestWords } from "./pullRequestWords.ts";
+import { PlaceReadFailed, PlaceTextLoading } from "../navigation/PlaceLoading.tsx";
 import "./GithubPull.css";
 
 const { createWorktree, listWorktrees, openWorktree } = host.workspaces;
@@ -92,6 +94,29 @@ function StackBox({ detail, openSibling }: { detail: GithubPullDetail; openSibli
   </section>;
 }
 
+/** What the list's row already says, where the page will say it, while the page is read. */
+function PullFromRow({ row, tabs }: { row: OpenGithubPull; tabs: ReactNode }) {
+  const t = useT();
+  const state = stateOf({ state: "open", draft: row.draft }, t);
+  const checks = pullRequestWords(t).checks[row.checks];
+  const CheckIcon = row.checks === "none" ? null : checkIcons[row.checks];
+  return <>
+    {/* a followed link has no row: only its repository and number are known */}
+    {row.branch !== "" && <>
+      <div className="fork-github-pull-meta">
+        <span className={`fork-github-state is-${state.tone}`}><state.icon aria-hidden="true" />{state.label}</span>
+        <span>{row.author ?? t("Someone")} · {row.branch}</span>
+        <span className="fork-github-pull-dim">{t("Updated {when}", { when: ago(row.updated_at) })}</span>
+      </div>
+      <div className="fork-github-merge-row is-loading">
+        {CheckIcon && <p className={`fork-github-merge is-checks-${row.checks}`}><CheckIcon aria-hidden="true" />{checks}</p>}
+      </div>
+      {tabs}
+    </>}
+    <PlaceTextLoading className="fork-github-tab-page" label={t("Reading the pull request…")} />
+  </>;
+}
+
 /** A tab's name with its count, when there is one. */
 const counted = (label: string, count: number): string => count > 0 ? `${label} ${count}` : label;
 
@@ -134,14 +159,11 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
     setError(null);
     // after an action, as the account that acted; a page opened with none named is any's that can read it now
     const account = row.account ?? (reload > 0 ? read?.account : undefined);
-    const query = new URLSearchParams({ repo: row.repository, number: String(row.number), ...account ? { account } : {} });
-    getJson<GithubPullDetail>(`/api/fork/github/pull?${query}`, { cache: "no-store" }).then(
-      (next) => {
-        const page = { detail: next, at: Date.now(), account: account ?? next.viewer ?? undefined };
-        githubPageCache.set(row.url, page);
+    readGithubPage(row, account, reload > 0).then(
+      (page) => {
         if (cancelled) return;
         setLast(page);
-        if (!watching) prefetchPatches({ ...row, account: page.account }, next);
+        if (!watching) prefetchPatches({ ...row, account: page.account }, page.detail);
       },
       (reason: unknown) => {
         const code = reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed";
@@ -181,12 +203,24 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
     gh_missing: t("Install gh on this PC"), gh_signed_out: t("Sign in on this PC with gh auth login"),
     rate_limited: t("GitHub is limiting requests; try again later"), checkout_failed: t("Could not check out this pull request"),
   };
+  // nothing to show but why; a failed Checkout is said above what there is
+  const unread = detail === null && error !== null && error !== "checkout_failed";
   const state = detail && stateOf(detail, t);
   const mergeWords = {
     clean: t("Ready to merge"), conflicts: t("Conflicts with {base}", { base: detail?.base ?? "" }), behind: t("Behind {base}", { base: detail?.base ?? "" }),
     blocked: t("Merging is blocked"), unstable: t("Some checks are not passing"), draft: t("Draft: not ready to merge"), unknown: t("Checking whether it can merge…"),
   };
   const reviewWords = { approved: t("Approved"), changes_requested: t("Changes requested"), commented: t("Commented"), requested: t("Review requested") };
+
+  // wide, it is there before the page is read; on a phone the merge buttons would land under the finger picking a tab
+  const tabBar = <div className="fork-github-tabs">
+    <Segmented<Tab> label={t("Pull request")} value={tab} onChange={setTab} options={[
+      { value: "overview", label: t("Overview") },
+      { value: "conversation", label: counted(t("Conversation"), detail?.conversation?.length ?? 0) },
+      { value: "checks", label: counted(t("Checks"), detail?.check_list.length ?? 0) },
+      { value: "files", label: counted(t("Files"), detail?.changed_files ?? 0) },
+    ]} />
+  </div>;
 
   return <article className={`fork-github-pull${wide ? " is-wide" : ""}`} aria-label={pull.title}>
     <header className="fork-github-pull-top">
@@ -201,8 +235,8 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
     </header>
     <div ref={scroll} className="fork-github-pull-scroll">
       <h1 dir="auto">{pull.title}</h1>
-      {error !== null && <p className="fork-github-pull-error" role="alert">{errors[error] ?? t("Could not read this pull request")}</p>}
-      {detail === null ? error === null && <p className="fork-github-pull-dim" role="status"><LoaderCircle className="fork-github-spin" aria-hidden="true" /> {t("Reading the pull request…")}</p> : <>
+      {error !== null && !unread && <p className="fork-github-pull-error" role="alert">{errors[error] ?? t("Could not read this pull request")}</p>}
+      {detail === null ? unread ? <PlaceReadFailed words={errors[error] ?? t("Could not read this pull request")} onRetry={() => setReload((value) => value + 1)} /> : <PullFromRow row={row} tabs={wide && tabBar} /> : <>
         <div className="fork-github-pull-meta">
           {state && <span className={`fork-github-state is-${state.tone}`}><state.icon aria-hidden="true" />{state.label}</span>}
           <span>{t("{author} wants to merge into {base} from {head}", { author: detail.author ?? t("Someone"), base: detail.base, head: detail.head })}</span>
@@ -216,14 +250,7 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
             <GithubClose pull={pull} detail={detail} watching={watching} onDone={acted} />
           </div>
         </div>}
-        <div className="fork-github-tabs">
-          <Segmented<Tab> label={t("Pull request")} value={tab} onChange={setTab} options={[
-            { value: "overview", label: t("Overview") },
-            { value: "conversation", label: counted(t("Conversation"), detail.conversation?.length ?? 0) },
-            { value: "checks", label: counted(t("Checks"), detail.check_list.length) },
-            { value: "files", label: counted(t("Files"), detail.changed_files) },
-          ]} />
-        </div>
+        {tabBar}
         {tab === "overview" && <>
           <ul className="fork-github-facts">
             <li><GitCommitHorizontal aria-hidden="true" />{t("{count} commits", { count: detail.commits })}</li>
