@@ -8,6 +8,8 @@
  * which the server lays over what it holds, so a setting nobody changed stays each device's own.
  */
 
+import { FORK_SHARED_SETTING_KEYS } from "./fork/alerts.ts";
+
 export const SHARED_SETTING_KEYS = [
   "theme", "palette", "darkTheme", "lightTheme", "customThemes", "markdownStyle", "language", "sidebarRows", "agentOrder", "agentMarks", "agentLocks", "lockedAgents", "pinnedTabs", "opencodeParentEnds", "ompHeldFiles", "restoreReplacedServer", "agentNamedGroups", "agentGroupNames", "agentGroupOf", "autoSendQueued", "autoTabNames",
   "showThinking", "quickReplies", "showQuickReplies", "showUsage", "showPullRequests", "usageCount",
@@ -15,6 +17,8 @@ export const SHARED_SETTING_KEYS = [
   "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort",
   "piApprovals", "agentPermissions", "agentModels",
   "restoreLostScreen",
+  // fork: keep on upstream sync — muteSubAgents silences all alerts for hc parent_pane_id sub-agents (distinct from upstream worker-finish)
+  ...FORK_SHARED_SETTING_KEYS,
 ] as const;
 export type SharedSettingKey = (typeof SHARED_SETTING_KEYS)[number];
 

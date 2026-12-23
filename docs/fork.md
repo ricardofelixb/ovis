@@ -6,12 +6,12 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 
 | Conflict | Resolution |
 | --- | --- |
-| `apps/host/core/status.ts` | Restore local mutes by socket and runtime lifetime as upstream does. Keep the extracted status options and the inbox widget's push hook. |
+| `apps/host/core/status.ts` | Restore local mutes by socket and runtime lifetime as upstream does. Keep the fork's sub-agent muting and the inbox widget's push hook. |
 | `apps/host/runtime/capabilities.ts` | Use upstream's prompt-screen rules, including reads just after Claude Code rests on Herdr. Keep the fork's runtime labels. |
 | `apps/host/services/machines/remote-bundle.ts`, `apps/host/services/machines/remote-bundle.test.ts` | Use upstream's helper download errors and retry coverage. Keep source builds, revision validation and the release-version alias. |
 | `apps/web/src/lib/notifications.ts` | Use upstream's dismissal of resolved phone alerts where the push plugin supports it. Keep alerts and permission handling for the companion without the push plugin. |
 
-`953e38db7` replaces the fork's `DETECTED_PROMPT_CARDS` dispatch table with `READ_ON_HERDR`. No fork setting or runtime feature is retired. Upstream did not change the lockfile.
+`953e38db7` replaces the fork's `DETECTED_PROMPT_CARDS` dispatch table with `READ_ON_HERDR`. The fork's `Mute sub-agents` switch still applies to all alerts from child panes, independently of upstream's per-pane mutes and worker-finish alerts. Upstream did not change the lockfile.
 
 ## Upstream sync to eb258d4f9
 
@@ -35,7 +35,7 @@ No fork runtime behavior or settings are replaced. Upstream did not change the l
 | `apps/web/src/components/ChatView.tsx`, `apps/web/src/components/Composer.tsx`, `apps/web/src/components/Markdown.tsx` | Keep animated replies, Pi voice, draft offsets and inline file and PR links while adopting delegated-task visibility, upload send and Collie worktree links. |
 | `apps/web/src/components/FilePanelResizer.tsx`, `apps/web/src/lib/paletteSettings.ts`, `apps/web/src/lib/panelWidth.ts`, `apps/web/src/lib/settings-sanitize.ts`, `apps/web/src/lib/settings.ts`, `apps/web/src/lib/usePanelResize.ts`, `apps/web/src/lib/useSidebarLayout.ts`, `apps/web/src/styles.css` | Use upstream's document tabs, width handling and settings. Preserve other fork preferences and scoped styles. |
 
-- `040899751` replaces Mute sub-agents. Ovis now keeps quiet about finishes reported to the delegating agent. Questions and errors still alert, and each device can opt into the finished-task alerts. The fork switch, shared setting and parent tracking are retired.
+- `040899751` added upstream's per-device `Task for another agent finished` chip, which only quiets finishes of workers started through Ovis `tasks.start`/`tasks.assign` and still alerts on questions, errors, restarts, parent idle and hc-spawned sub-agents. **Do not retire `Mute sub-agents` (`muteSubAgents`) during future upstream syncs**: it is intentionally kept alongside `040899751` so every alert from any `parent_pane_id` sub-agent stays muted across all devices (`packages/protocol/fork/alerts.ts`, `apps/host/fork/services/alert-panes.ts`, `apps/host/core/status.ts`, `apps/web/src/lib/useAlertSignals.ts`, `apps/web/src/fork/settings/SettingsRows.tsx`).
 - `0a44e8c9f` replaces the docked Files browser and its separate width with documents beside each pane. The old fork setting, width helper and their tests are retired. Places and the pull request inbox remain.
 
 ## Upstream sync to abcc41b2f

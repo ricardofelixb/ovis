@@ -5,7 +5,7 @@ import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
+import { AudioLines, BellOff, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, Volume2, type LucideIcon } from "lucide-react";
 import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
@@ -46,6 +46,8 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
     </SettingsGroup>}
     {shows("fork-agents") && <SettingsGroup title={t("Agents")} section="fork-agents">
       {toggle("foldSubAgents", t("Fold sub-agents"), ListTree, t("Sub-agents fold under the agent that started them in the tabs and sidebar, and show only their title."))}
+      {/* KEEP ON UPSTREAM SYNC: distinct from upstream's "Task for another agent finished" (which only quiets finishes of Ovis tasks.start/assign workers per device); this silences all alerts from any hc parent_pane_id sub-agent on every device. */}
+      {toggle("muteSubAgents", t("Mute sub-agents"), BellOff, t("Sub-agents send no alerts; the agent that started them still does. On every device."))}
     </SettingsGroup>}
     {shows("fork-look") && <SettingsGroup title={t("Look|fork")} section="fork-look">
       {toggle("squareCorners", t("Square corners"), Square, t("Buttons, cards and panels with square corners."))}

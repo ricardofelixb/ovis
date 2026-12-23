@@ -8,6 +8,7 @@ import type { Settings } from "./settings-model.ts";
 import { loadSeen } from "./seenFinishes.ts";
 import type { SelectionMark } from "./selectionMark.ts";
 import { alertIsOver, alertPcAllowed, closeAlerts, dismissedAlertStatus, dismissPaneNotifications, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification, showTerminalsLostNotification } from "./notifications.ts";
+import { helperAlertsMuted } from "../../../../packages/protocol/fork/alerts.ts";
 import { AgentPanes } from "../../../../packages/protocol/agent-panes.ts";
 import { shownPaneMutes as currentPaneMutes, subscribeShownPaneMutes as subscribePaneMutes } from "./otherPcMutes.ts";
 import type { NotificationTarget } from "./notificationTarget.ts";
@@ -71,6 +72,11 @@ export interface AlertSignalsParams {
 }
 
 export function useAlertSignals({ locked, settings, selectionRef, drawerOpenRef, splitRef, splitShownRef, machinesRef, alertsRef, alertsOnRef, pushOnRef, statusRef, turnStartRef, lastTurnRef, alertSoundRef }: AlertSignalsParams) {
+  // fork: keep on upstream sync — mutes every alert channel for hc parent_pane_id sub-agents (distinct from upstream finishDue / Task for another agent finished)
+  const muteHelpersRef = useRef(settings.muteSubAgents);
+  muteHelpersRef.current = settings.muteSubAgents;
+  const paneMuted = useCallback((machineId: string, paneId: string, pane: HerdrPane | undefined): boolean =>
+    paneAlertsMuted(currentPaneMutes(), machineId, paneId) || helperAlertsMuted(muteHelpersRef.current, pane), []);
   const dropIn = useCallback((machine: Machine, pane: HerdrPane, kind: DropletKind) => {
     if (!alertsOnRef.current || document.visibilityState !== "visible") return;
     const open = selectionRef.current;
@@ -93,7 +99,8 @@ export function useAlertSignals({ locked, settings, selectionRef, drawerOpenRef,
     const player = createAlertTurnPlayer({
       play: (kind, key, waiting) => {
         const [machineId, paneId] = JSON.parse(key) as [string, string];
-        const wanted = () => waiting() && alertsOnRef.current && alertSoundRef.current && !paneAlertsMuted(currentPaneMutes(), machineId, paneId);
+        const pane = machinesRef.current.find((machine) => machine.id === machineId)?.snapshot?.panes.find((listed) => listed.pane_id === paneId);
+        const wanted = () => waiting() && alertsOnRef.current && alertSoundRef.current && !paneMuted(machineId, paneId, pane);
         return wanted() && playAlertSound(kind, wanted);
       },
       silence: recheckAlertSounds,
@@ -259,7 +266,7 @@ export function useAlertSignals({ locked, settings, selectionRef, drawerOpenRef,
     // one rule for the card, the sound and the notification: what this device chose to hear
     const tell = (surfaces: { inApp: boolean; notification: boolean }, agentKind?: string, at = { machine, pane, turn: turnAs(message.finish_alert) }): boolean => {
       const { machine, pane, turn } = at;
-      if (paneAlertsMuted(currentPaneMutes(), machine.id, pane.pane_id) || !alertPcAllowed(alertsRef.current, pcAlertKey(machine), machine.name)) return false;
+      if (paneMuted(machine.id, pane.pane_id, pane) || !alertPcAllowed(alertsRef.current, pcAlertKey(machine), machine.name)) return false;
       if (!dropletAllows(alertsRef.current, status, turn, agentKind)) return false;
       if (surfaces.inApp) {
         const kind = status === "blocked" ? "blocked" : status === "failed" ? "failed" : "done";
@@ -299,7 +306,7 @@ export function useAlertSignals({ locked, settings, selectionRef, drawerOpenRef,
     agentPanes.current.delete(key);
     if (!pane || !agentRan || !alertPcAllowed(alertsRef.current, pcAlertKey(machine), machine.name)) return;
     if (finishDue(alertsRef.current, pane.finish_alert) === "never") return;
-    if (paneAlertsMuted(currentPaneMutes(), machine.id, message.pane_id) || !dropletAllows(alertsRef.current, "done", worked)) return;
+    if (paneMuted(machine.id, message.pane_id, pane) || !dropletAllows(alertsRef.current, "done", worked)) return;
     dropIn(machine, pane, "ended");
     chime(machine, pane, "done");
     if (alertsOnRef.current && !pushOnRef.current) void showPaneEndedNotification(message.pane_id, `${machine.name} · ${alertName(machine, pane)}`, () => takeNotificationTargetRef.current({ machine_id: machine.id, pane_id: message.pane_id, view: "chat", workspace_id: pane.workspace_id }), machine.id, pane.workspace_id);
