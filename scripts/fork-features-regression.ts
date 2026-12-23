@@ -76,22 +76,28 @@ async function checkPullRequestsOverview(page: Page) {
   await dialog.waitFor({ state: "detached" });
 }
 
-async function checkGithub(page: Page, url: string, enabled: boolean) {
+async function checkGithub(page: Page, url: string, { forkInbox, upstreamOverview, full = true }: { forkInbox: boolean; upstreamOverview: boolean; full?: boolean }) {
   await page.setViewportSize({ width: 1200, height: 900 });
-  await page.goto(`${url}?pane=${encodeURIComponent(panes.cli)}&view=chat${enabled ? "" : "&hidePullRequests=1"}`);
+  const query = upstreamOverview ? "" : "&hideShowPullRequests=1";
+  await page.goto(`${url}?pane=${encodeURIComponent(panes.cli)}&view=chat${query}`);
   const drawer = page.locator("#workspace-drawer");
   await drawer.locator(".machine-group").first().waitFor();
   const github = drawer.getByRole("button", { name: "Pull requests", exact: true });
-  if (!enabled) {
-    assert.equal(await github.count(), 0, "the shared switch hides the fork inbox");
+  if (upstreamOverview) {
+    await checkPullRequestsOverview(page);
+  } else {
     const more = await openMore(page);
     await more.waitFor();
-    assert.equal(await more.getByRole("menuitem", { name: "Pull requests", exact: true }).count(), 0, "the shared switch hides the workspace overview");
+    assert.equal(await more.getByRole("menuitem", { name: "Pull requests", exact: true }).count(), 0, "upstream showPullRequests hides the workspace overview");
+    await page.keyboard.press("Escape");
+  }
+  if (!forkInbox) {
+    assert.equal(await github.count(), 0, "fork pullRequests defaults off on a new device even when upstream showPullRequests is on");
     return;
   }
-  await checkPullRequestsOverview(page);
   await github.click();
   await page.getByRole("region", { name: "Review requested", exact: true }).waitFor();
+  if (!full) return;
   const view = page.locator(".fork-github");
   await view.locator(".fork-github-summary").filter({ hasText: "Remote PR" }).click();
   let detail = page.locator(".fork-github-pull");
@@ -164,8 +170,8 @@ await withDemoBrowser({
     const context = await newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {
       await context.addInitScript((legacy) => {
-        const hidePullRequests = new URLSearchParams(location.search).has("hidePullRequests");
-        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, ...(legacy ? { contextCircle: true } : {}), ...(hidePullRequests ? { showPullRequests: false } : {}) }));
+        const hideShowPullRequests = new URLSearchParams(location.search).has("hideShowPullRequests");
+        localStorage.setItem("ovis:settings", JSON.stringify({ language: "en", alertsOn: false, ...(legacy ? { contextCircle: true } : {}), ...(hideShowPullRequests ? { showPullRequests: false } : {}) }));
       }, legacy);
       const page = await context.newPage();
       const errors: string[] = [];
@@ -205,8 +211,12 @@ await withDemoBrowser({
         assert.deepEqual(voiceFrames.filter((frame) => frame.type === "set-muted"), [{ type: "set-muted", muted: true }, { type: "set-muted", muted: false }]);
         assert.ok(voiceFrames.some((frame) => frame.type === "stop"));
       }
-      if (!legacy) await checkGithub(page, url, false);
-      await checkGithub(page, url, true);
+      if (!legacy) {
+        await checkGithub(page, url, { forkInbox: false, upstreamOverview: true });
+      } else {
+        await checkGithub(page, url, { forkInbox: true, upstreamOverview: true });
+        await checkGithub(page, url, { forkInbox: true, upstreamOverview: false, full: false });
+      }
       assert.deepEqual(errors, []);
       console.log(`PASS ${legacy ? "migrated fork" : "upstream defaults"}: Computer, pull requests, GitHub inbox and Pi voice`);
     } finally { await context.close(); }

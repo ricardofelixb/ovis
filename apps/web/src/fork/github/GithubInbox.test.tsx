@@ -3,12 +3,16 @@ import { act, useState } from "react";
 import type { WorktreeListing } from "../../../../../packages/protocol/protocol.ts";
 import { createGithubFilesReader } from "../../../../host/fork/routes/github.ts";
 import { GitHubPage } from "../../components/SettingsGitHubPage.tsx";
+import { Markdown } from "../../components/Markdown.tsx";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } from "./GithubInbox.tsx";
+import { setPullLinkOpener } from "./pullLinks.ts";
 import { ForkPlaceButtons, ForkPlacePane, ForkPlaceSection } from "../navigation/Places.tsx";
 import { setPlace } from "../navigation/place.ts";
 import { closeNote } from "../notes/NotesInbox.tsx";
+import { ForkPage } from "../settings/SettingsRows.tsx";
+import { pickForkTab } from "../settings/page.ts";
 
 let page: Page;
 const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -29,6 +33,7 @@ beforeEach(() => {
     if (url.startsWith(DETAIL)) return detailUnread();
     calls++; expect(url).toBe("/api/fork/github/pulls"); return Response.json(payload, { status: responseCode });
   } });
+  window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: true }));
   refreshGithubListing();
   setPlace("workspaces");
 });
@@ -36,6 +41,8 @@ afterEach(async () => {
   await page.close();
   closeGithubPull();
   closeNote();
+  setPullLinkOpener(null);
+  pickForkTab("fork-places");
   for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }
 });
 // A pull request's page reads its detail; these tests are about the list and Checkout, so it stays unread.
@@ -226,32 +233,67 @@ test("creates from the main workspace when only a linked checkout is selected", 
   }
 });
 
-test("the sidebar footer offers Pull requests and Notes when enabled", async () => {
-  window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: true, notes: true }));
+test("the sidebar footer offers Pull requests and Notes only when their fork switches are enabled", async () => {
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: true }));
+  window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: false, notes: false }));
+  await page.render(<SettingsProvider><ForkPlaceButtons /></SettingsProvider>);
+  expect([...page.container.querySelectorAll("button")].map((node) => node.getAttribute("aria-label"))).toEqual([]);
+  await unmount();
+
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: false }));
+  window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: true, notes: true }));
   await page.render(<SettingsProvider><ForkPlaceButtons /></SettingsProvider>);
   const labels = [...page.container.querySelectorAll("button")].map((node) => node.getAttribute("aria-label"));
   expect(labels).toEqual(["Pull requests", "Notes"]);
 });
 
-test("the shared GitHub switch closes the fork inbox and keeps Notes available", async () => {
-  window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
+test("the fork Pull requests switch controls the inbox independently of upstream's Show pull requests", async () => {
+  pickForkTab("fork-places");
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: true }));
+  window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: true, notes: true }));
   await page.render(<SettingsProvider>
     <GitHubPage />
+    <ForkPage />
     <ForkPlaceButtons />
     <ForkPlaceSection wide drawerOpen watching={false} onOpened={() => {}}>Workspace list</ForkPlaceSection>
     <ForkPlacePane wide watching={false} onOpenList={() => {}} onOpened={() => {}} />
   </SettingsProvider>);
-  await click("Pull requests");
+  const placeButton = () => page.container.querySelector<HTMLButtonElement>(".fork-place-button[aria-label='Pull requests']");
+  const forkSwitch = () => page.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Pull requests"]')!;
+  await act(async () => { placeButton()!.click(); });
   await click("Fix this");
   expect(page.container.querySelector(".fork-github-pull")).not.toBeNull();
+  // Turning off upstream's shared Show pull requests switch must leave the fork inbox open.
   await click("Show pull requests");
-  expect(button("Pull requests")).toBeUndefined();
-  expect(button("Notes")).toBeDefined();
+  expect(placeButton()).not.toBeNull();
+  expect(page.container.querySelector(".fork-github-pull")).not.toBeNull();
+  // Turning off the fork's Pull requests switch closes the fork inbox while keeping Notes available.
+  await act(async () => { forkSwitch().click(); });
+  expect(placeButton()).toBeNull();
+  expect(page.container.querySelector(".fork-place-button[aria-label='Notes']")).not.toBeNull();
   expect(page.container.querySelector(".fork-github-pane")).toBeNull();
   expect(page.container.textContent).toContain("Workspace list");
-  await click("Show pull requests");
-  expect(button("Pull requests")).toBeDefined();
+  await act(async () => { forkSwitch().click(); });
+  expect(placeButton()).not.toBeNull();
   expect(page.container.querySelector(".fork-github-pane")).toBeNull();
+});
+
+test("Markdown PR links follow the fork pullRequests switch, not upstream's showPullRequests", async () => {
+  const opened: string[] = [];
+  setPullLinkOpener((repository, number) => opened.push(`${repository}#${number}`));
+
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: true }));
+  window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: false }));
+  await page.render(<SettingsProvider><Markdown>{"https://github.com/owner/repo/pull/1"}</Markdown></SettingsProvider>);
+  await act(async () => { page.one("a").click(); });
+  expect(opened).toEqual([]);
+  await unmount();
+
+  window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: false }));
+  window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: true }));
+  await page.render(<SettingsProvider><Markdown>{"https://github.com/owner/repo/pull/1"}</Markdown></SettingsProvider>);
+  await act(async () => { page.one("a").click(); });
+  expect(opened).toEqual(["owner/repo#1"]);
 });
 
 test("loads once, opens the page beside the list, and refreshes without redirecting", async () => {

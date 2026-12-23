@@ -27,7 +27,7 @@ describe("fork settings compatibility", () => {
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: false, moreViewToggle: false, foldSubAgents: false, hideBrand: false,
       piLiveVoice: false,
-      computerView: false });
+      computerView: false, pullRequests: false, notes: false });
   });
 
   it("preserves implicit fork defaults without changing storage while loading", () => {
@@ -36,7 +36,7 @@ describe("fork settings compatibility", () => {
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: true, moreViewToggle: true, foldSubAgents: true, hideBrand: true,
       piLiveVoice: true,
-      computerView: true });
+      computerView: true, pullRequests: true, notes: true });
     expect(loadSettings().keyBarItems).toContainEqual({ type: "modifier", modifier: "super" });
     expect(records.get("ovis:settings")).toBe(raw);
     expect(records.size).toBe(1);
@@ -112,17 +112,17 @@ describe("fork settings compatibility", () => {
   });
 
   it("keeps explicit choices through saving, reload and reset", () => {
-    records.set("ovis:settings", JSON.stringify({ contextCircle: false, phoneTabs: "header", squareCorners: false }));
+    records.set("ovis:settings", JSON.stringify({ contextCircle: false, phoneTabs: "header", squareCorners: false, pullRequests: false }));
     records.set(PHONE_TABS_STORAGE_KEY, JSON.stringify("row"));
     const settings = loadSettings();
-    expect(settings).toMatchObject({ phoneTabs: "row", squareCorners: false, moreViewToggle: true });
+    expect(settings).toMatchObject({ phoneTabs: "row", squareCorners: false, moreViewToggle: true, pullRequests: false, showPullRequests: true });
     expect(saveSettings(settings)).toBe(true);
     records.set("ovis:settings", JSON.stringify({ language: "en" }));
-    expect(loadSettings()).toMatchObject({ squareCorners: false, moreViewToggle: true });
+    expect(loadSettings()).toMatchObject({ squareCorners: false, moreViewToggle: true, pullRequests: false });
     expect(saveSettings(settings)).toBe(true);
     expect(loadSettings()).toEqual(settings);
     expect(saveSettings(DEFAULT_SETTINGS)).toBe(true);
-    expect(loadSettings()).toMatchObject({ phoneTabs: "row", squareCorners: false, moreViewToggle: false });
+    expect(loadSettings()).toMatchObject({ phoneTabs: "row", squareCorners: false, moreViewToggle: false, pullRequests: false });
   });
 
   it("keeps the reply animation choice on this device and resets it to paragraphs", () => {

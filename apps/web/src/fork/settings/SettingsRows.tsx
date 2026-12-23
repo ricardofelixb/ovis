@@ -4,7 +4,7 @@ import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, BellOff, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, type LucideIcon } from "lucide-react";
+import { AudioLines, BellOff, GitPullRequest, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, type LucideIcon } from "lucide-react";
 import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
 import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
 import { REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
@@ -30,6 +30,8 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
       <Segmented label={forkPageLabel(t)} value={tab} onChange={pickForkTab} options={FORK_TABS.map((group) => ({ value: group, label: tabName(group) }))} />
     </div>}
     {shows("fork-places") && <SettingsGroup title={t("Places|fork")} section="fork-places">
+      {/* KEEP ON UPSTREAM SYNC: distinct from upstream's Settings → GitHub → Show pull requests (`showPullRequests`, which controls workspace badges, header overview, and Files tab); this controls the fork's cross-account Pull requests place and chat PR links. */}
+      {toggle("pullRequests", t("Pull requests"), GitPullRequest, t("Your pull requests and the ones waiting for your review, from every GitHub account gh is signed in to on this PC."))}
       {toggle("notes", t("Notes"), Notebook, t("Markdown notes in ~/Notes on this PC, for you and your agents."))}
     </SettingsGroup>}
     {shows("fork-chat") && <SettingsGroup title={t("Chat")} section="fork-chat">
