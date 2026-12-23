@@ -523,8 +523,9 @@ export function App() {
   useEffect(() => {
     syncAgentStep(selectedPaneId === null ? null : { machineId: selectedMachineId, paneId: selectedPaneId });
   }, [selectedMachineId, selectedPaneId]);
+  const closeComputer = useCallback(() => setScreenMachineId(null), [setScreenMachineId]);
   const actions = useAppActions({
-    computerOpen: screenMachineId !== null, closeComputer: () => setScreenMachineId(null), openWhenListed,
+    computerOpen: screenMachineId !== null, closeComputer, openWhenListed,
     selectPane, snapshotRef, selectedPaneId, selectedMachineId, selectedPane, reorderCoordinator, load, afterTabCreate, settings, updateSettings, resolvedTheme, setView, view,
     terminalPeek, endPeek, setDrawerOpen, setSidebarCollapsed, openSidebarFilter, paneControls, paneActionsRef, setNewSessionMachineId, setNewTab, setNewSessionOpen,
     setSessionHistory, setWorktreeFor, tabStripMounted, appLayout, requestRename, requestCloseTab, selectionRef, movingPanes, selectTarget, picks,
