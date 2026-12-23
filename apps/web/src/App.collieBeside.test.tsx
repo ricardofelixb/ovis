@@ -412,4 +412,11 @@ describe("the pane area while the page draws again with nothing changed", () => 
       expect(await madeAnew()).toEqual([]);
     }, { collie, view: "chat" });
   });
+
+  it("keeps the same props in a regular terminal", async () => {
+    await app(async () => {
+      await shows("m1*");
+      expect(await madeAnew()).toEqual([]);
+    }, { start: "m1", view: "terminal" });
+  });
 });
