@@ -210,7 +210,8 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
         </div>
         {detail.state !== "merged" && <div className="fork-github-merge-row">
           {detail.state === "open" && <p className={`fork-github-merge is-${detail.merge}`}><MergeIcon merge={detail.merge} />{mergeWords[detail.merge]}</p>}
-          <div className="fork-github-merge-actions">
+          {/* a press waiting to be confirmed was for the account it was made as */}
+          <div key={pull.account} className="fork-github-merge-actions">
             {detail.state === "open" && <GithubMerge pull={pull} detail={detail} watching={watching} onDone={acted} />}
             <GithubClose pull={pull} detail={detail} watching={watching} onDone={acted} />
           </div>
