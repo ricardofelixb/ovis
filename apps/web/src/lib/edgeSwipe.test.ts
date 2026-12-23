@@ -97,7 +97,7 @@ describe("watchDrawerSwipe", () => {
   afterEach(() => restore());
 
   const stroke = (points: [number, number][], open = false, target: unknown = null,
-    midway?: () => void, canOpen?: () => boolean) => {
+    midway?: () => void, canOpen?: () => boolean, path?: unknown[]) => {
     const calls: boolean[] = [];
     const stop = watchDrawerSwipe(() => open, (next) => calls.push(next), canOpen);
     let reached = 0;
@@ -106,7 +106,7 @@ describe("watchDrawerSwipe", () => {
       return { touches: [{ clientX: x, clientY: y }], preventDefault: () => { blocked = true; }, stopPropagation: () => { blocked = true; }, get blocked() { return blocked; } };
     };
     const [first, ...rest] = points;
-    listeners.get("touchstart")!({ ...event(first![0], first![1]), target });
+    listeners.get("touchstart")!({ ...event(first![0], first![1]), target, ...(path && { composedPath: () => path }) });
     for (const [index, [x, y]] of rest.entries()) {
       if (index === 1) midway?.();
       const move = event(x, y);
@@ -339,6 +339,55 @@ describe("watchDrawerSwipe", () => {
 
   test("an unchanged scroll container still allows an interior opening", () => {
     expect(stroke([[200, 300], [220, 310], [270, 330]], false, scrollTarget())).toEqual({ reached: 1, calls: [true] });
+  });
+
+  /** A touch inside an open shadow root: the document sees the host as its target, and only the composed path has the rest. */
+  const shadowTouch = (leaf: Record<string, unknown> = {}) => {
+    const outer = Object.assign(scrollTarget(), { nodeType: 1 });
+    const host = { nodeType: 1, parentElement: outer };
+    const root = { nodeType: 11, parentElement: null, host };
+    const code = Object.assign(scrollTarget(), { nodeType: 1 });
+    const line = { nodeType: 1, parentElement: code, ...leaf };
+    const page = { nodeType: 9, parentElement: null };
+    const swipe = (points: [number, number][], open = false, midway?: () => void) => withGlobals({
+      getComputedStyle: (node: { nodeType?: number }) => {
+        if (node.nodeType !== 1) throw new TypeError("parameter 1 is not of type 'Element'");
+        return node === code ? { overflowX: "scroll", overflowY: "clip" }
+          : node === outer ? { overflowX: "hidden", overflowY: "auto" } : { overflowX: "visible", overflowY: "visible" };
+      },
+    }, () => stroke(points, open, host, midway, undefined, [line, code, root, host, outer, page, view]));
+    return { code, outer, swipe };
+  };
+
+  test("a scroller inside a shadow root that is scrolled sideways scrolls back instead", () => {
+    const { code, swipe } = shadowTouch();
+    code.scrollLeft = 40;
+    for (const x of [4, 200]) expect(swipe([[x, 400], [x + 30, 400], [x + 70, 400]])).toEqual({ reached: 2, calls: [] });
+    code.scrollLeft = 0;
+    expect(swipe([[200, 400], [230, 400], [270, 400]])).toEqual({ reached: 1, calls: [true] });
+  });
+
+  test("a pending interior stroke yields when a scroller inside a shadow root moves", () => {
+    const { code, swipe } = shadowTouch();
+    expect(swipe([[200, 300], [220, 310], [270, 330]], false, () => { code.scrollLeft = 10; })).toEqual({ reached: 2, calls: [] });
+  });
+
+  test("a text field or a divider inside a shadow root keeps its stroke", () => {
+    const field = shadowTouch({ tagName: "TEXTAREA" });
+    expect(field.swipe([[4, 400], [24, 400], [90, 400]])).toEqual({ reached: 2, calls: [] });
+    expect(field.swipe([[300, 400], [270, 400], [200, 400]], true)).toEqual({ reached: 2, calls: [] });
+    const divider = shadowTouch({ getAttribute: (name: string) => name === "role" ? "separator" : null });
+    expect(divider.swipe([[200, 300], [230, 300], [280, 300]])).toEqual({ reached: 2, calls: [] });
+  });
+
+  test("an interior opening from a shadow root locks the scrollers on both sides of it", () => {
+    const { code, outer, swipe } = shadowTouch();
+    expect(swipe([[200, 300], [260, 300], [280, 300]], false, () => {
+      expect(code.style.getPropertyValue("overflow-x")).toBe("hidden");
+      expect(outer.style.getPropertyValue("overflow-y")).toBe("hidden");
+    })).toEqual({ reached: 0, calls: [true] });
+    expect(code.style.getPropertyValue("overflow-x")).toBe("");
+    expect(outer.style.getPropertyValue("overflow-y")).toBe("");
   });
 
   test("a late compositor scroll yields the drawer too, instead of letting it stay open over scrolling", () => {
