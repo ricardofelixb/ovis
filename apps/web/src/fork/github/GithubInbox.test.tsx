@@ -495,3 +495,25 @@ test("a link followed again later is read as whichever account can, and says whe
   await chat.details()[2]!.answer({ error: { code: "gh_signed_out", message: "Sign in" } }, 409);
   expect(page.one('[role="alert"]').textContent).toContain("gh auth login");
 });
+
+test("a press waiting to be confirmed is dropped when the page turns out to be another account's", async () => {
+  const chat = await phoneChat();
+  const can = { can_write: true, merge_methods: ["squash"], author: "someone" };
+  await chat.follow("https://github.com/owner/repo/pull/515");
+  await chat.details()[0]!.answer(detailOf(515, { ...can, viewer: "me" }));
+  await act(async () => closeGithubPull());
+  setSystemTime(Date.now() + 6000);
+  await chat.follow("https://github.com/owner/repo/pull/515");
+  const opened = page.one(".fork-github-pull");
+  await click("Squash and merge");
+  await click("Close");
+  expect(button("Confirm: Squash and merge")).toBeDefined();
+  expect(button("Confirm: close")).toBeDefined();
+  await chat.details()[1]!.answer(detailOf(515, { ...can, viewer: "work" }));
+  expect(button("Confirm: Squash and merge")).toBeUndefined();
+  expect(button("Confirm: close")).toBeUndefined();
+  expect(page.one(".fork-github-pull")).toBe(opened);
+  await click("Squash and merge");
+  await click("Close");
+  expect(chat.of("/api/fork/github/pull/action")).toHaveLength(0);
+});
