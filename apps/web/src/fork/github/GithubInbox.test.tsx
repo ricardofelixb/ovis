@@ -459,3 +459,39 @@ test("an action reads the page again as the account it was read with, clearing t
   expect(page.container.querySelector('[role="alert"]')).toBeNull();
   expect(chat.details()[1]!.url).toBe("/api/fork/github/pull?repo=owner%2Frepo&number=511&account=work");
 });
+
+test("a page read as one account is read again for a row another account listed, before it offers anything", async () => {
+  for (const [number, closes] of [[512, true], [513, false]] as const) {
+    refreshGithubListing();
+    const chat = await phoneChat();
+    await chat.follow(`https://github.com/owner/repo/pull/${number}`);
+    await chat.details()[0]!.answer(detailOf(number, { viewer: "me", author: "me" }));
+    expect(button("Close")).toBeDefined();
+    if (closes) await act(async () => closeGithubPull());
+    await chat.of("/api/fork/github/pulls")[0]!.answer({ accounts: ["me", "work"], review: [], yours: [{ ...detailOf(number), branch: "topic", account: "work" }], team: [] });
+    await chat.follow(`https://github.com/owner/repo/pull/${number}`);
+    expect(chat.details()[1]?.url).toBe(`/api/fork/github/pull?repo=owner%2Frepo&number=${number}&account=work`);
+    expect(button("Close")).toBeUndefined();
+    await chat.details()[1]!.answer(detailOf(number, { viewer: "work", can_write: true, merge_methods: ["squash"] }));
+    expect(button("Squash and merge")).toBeDefined();
+    await closeAll();
+  }
+});
+
+test("a link followed again later is read as whichever account can, and says when none is signed in", async () => {
+  const chat = await phoneChat();
+  const again = async () => {
+    await act(async () => closeGithubPull());
+    setSystemTime(Date.now() + 6000);
+    await chat.follow("https://github.com/owner/repo/pull/514");
+  };
+  await chat.follow("https://github.com/owner/repo/pull/514");
+  await chat.details()[0]!.answer(detailOf(514, { viewer: "me" }));
+  await again();
+  expect(chat.details()[1]!.url).toBe("/api/fork/github/pull?repo=owner%2Frepo&number=514");
+  await chat.details()[1]!.answer(detailOf(514, { viewer: "work", head_sha: "b".repeat(40) }));
+  expect(chat.files()[1]!.url).toContain("account=work");
+  await again();
+  await chat.details()[2]!.answer({ error: { code: "gh_signed_out", message: "Sign in" } }, 409);
+  expect(page.one('[role="alert"]').textContent).toContain("gh auth login");
+});

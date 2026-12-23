@@ -372,7 +372,7 @@ const pullRequest = (query: string) => new Request(`http://localhost/api/fork/gi
 
 test("a pull request asked for without an account is read as every one at once, and answers with the first that can", async () => {
   let release: () => void = () => {};
-  const { asked, run } = gh(["gone", "me", "slow"], async (account) => {
+  const { asked, run } = gh(["slow", "gone", "me"], async (account) => {
     if (account === "slow") await new Promise<void>((resolve) => { release = resolve; });
     return account === "gone" ? { code: 1, stdout: "", stderr: "Could not resolve to a Repository" } : ok(page(account));
   });
@@ -399,4 +399,27 @@ test("a pull request no account can read fails as the first did; a bad account a
   for (const account of ["", "bad%20name"]) expect((await handleGithubPull(pullRequest(`repo=o/r&number=1&account=${account}`), false, read)).status).toBe(400);
   expect((await handleGithubPull(pullRequest("repo=o/r&number=1"), true, read)).status).toBe(403);
   expect(asked.read).toEqual([]);
+});
+
+test("an action's effect is read again whichever account asks", async () => {
+  const { asked, run } = gh(["me", "work"], (account) => ok(page(account)));
+  const read = createGithubPullReader(run, () => 0);
+  await Promise.all([read("o/r", 1, "me"), read("O/R", 1, "work"), read("o/r", 11, "me")]);
+  read.forget("o/r", 1);
+  await Promise.all([read("o/r", 1, "me"), read("O/R", 1, "work"), read("o/r", 11, "me")]);
+  expect(asked.read).toEqual(["me", "work", "me", "me", "work"]);
+});
+
+test("an action asks gh for the token again, so an account signed out on this PC writes nothing", async () => {
+  let signedOut = false;
+  const { asked, run } = gh(["me"], () => ok(""));
+  const runs = async (args: string[], env?: Record<string, string>) => signedOut && args[1] === "token" ? { code: 1, stdout: "", stderr: "no oauth token found" } : run(args, env);
+  const auth = createGithubAuth(runs);
+  await auth.token("me");
+  const comment = () => handleGithubAction(new Request("http://x/api/fork/github/pull/action", { method: "POST", body: JSON.stringify({ repo: "o/r", number: 1, account: "me", action: "comment", body: "hi" }) }), false, runs, async () => {}, auth);
+  expect((await comment()).status).toBe(200);
+  expect(asked.read).toEqual(["me"]);
+  signedOut = true;
+  expect(await (await comment()).json()).toMatchObject({ error: { code: "gh_signed_out" } });
+  expect(asked.read).toEqual(["me"]);
 });
