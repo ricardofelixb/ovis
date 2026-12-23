@@ -1,13 +1,13 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { act, useState } from "react";
 import type { WorktreeListing } from "../../../../../packages/protocol/protocol.ts";
 import { createGithubFilesReader } from "../../../../host/fork/routes/github.ts";
 import { GitHubPage } from "../../components/SettingsGitHubPage.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
-import { openPage, type Page } from "../../lib/page.fixture.ts";
+import { actUntil, openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
 import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } from "./GithubInbox.tsx";
-import { setPullLinkOpener } from "./pullLinks.ts";
+import { openPullLink, setPullLinkOpener } from "./pullLinks.ts";
 import { ForkPlaceButtons, ForkPlacePane, ForkPlaceSection } from "../navigation/Places.tsx";
 import { setPlace } from "../navigation/place.ts";
 import { closeNote } from "../notes/NotesInbox.tsx";
@@ -38,6 +38,7 @@ beforeEach(() => {
   setPlace("workspaces");
 });
 afterEach(async () => {
+  setSystemTime();
   await page.close();
   closeGithubPull();
   closeNote();
@@ -70,6 +71,7 @@ function checkoutApi(listings: WorktreeListing[], replies: Record<string, unknow
   } });
   return requests;
 }
+const detailOf = (number: number, over: Record<string, unknown> = {}) => ({ repository: "owner/repo", number, url: `https://github.com/owner/repo/pull/${number}`, title: "Fix this", body: "", state: "open", draft: false, author: "me", created_at: "2026-01-01", updated_at: "2026-01-01", head: "topic", base: "main", fork: false, additions: 1, deletions: 0, changed_files: 1, commits: 1, checks: { passing: 0, failing: 0, pending: 0, skipped: 0 }, check_list: [], merge: "clean", review: "none", reviewers: [], labels: [], head_sha: "a".repeat(40), viewer: "me", can_write: false, merge_methods: [], conversation: [], files: [{ path: "a.txt", additions: 1, deletions: 0, change: "modified" }], ...over });
 /** The wide layout: the list, and the page it opens beside it. */
 async function wideGithub(watching = false, onOpened = (_opened: unknown) => {}) {
   setPlace("github");
@@ -158,10 +160,10 @@ test("reloads open file patches when a cached PR receives a new head", async () 
   const readFiles = createGithubFilesReader(async (args) => {
     if (args[1] === "token") return { code: 0, stdout: "test-token", stderr: "" };
     patchReads++;
-    return { code: 0, stdout: JSON.stringify([{ files: [{ filename: "a.txt", patch: `@@ -1 +1 @@\n-original\n+${patch}` }] }]), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ files: [{ filename: "a.txt", patch: `@@ -1 +1 @@\n-original\n+${patch}` }] }), stderr: "" };
   }, () => 0);
   let resolveDetail: (response: Response) => void = () => {};
-  const detail = { repository: "owner/repo", number: 1, url: "https://github.com/owner/repo/pull/9876", title: "Fix this", body: "", state: "open", draft: false, author: "me", created_at: "2026-01-01", updated_at: "2026-01-01", head: "topic", base: "main", fork: false, additions: 1, deletions: 0, changed_files: 1, commits: 1, checks: { passing: 0, failing: 0, pending: 0, skipped: 0 }, check_list: [], merge: "clean", review: "none", reviewers: [], labels: [], head_sha: "a".repeat(40), viewer: "me", can_write: false, merge_methods: [], conversation: [], files: [{ path: "a.txt", additions: 1, deletions: 0, change: "modified" }] };
+  const detail = detailOf(9876);
   Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
     if (url.startsWith("/api/fork/github/pull/files?")) {
       const params = new URL(url, "http://localhost").searchParams;
@@ -178,7 +180,13 @@ test("reloads open file patches when a cached PR receives a new head", async () 
   await click("Expand all");
   expect(patchReads).toBe(1);
   await closeAll();
+  // read a moment ago, the page is not read again; later it is
   await openPull();
+  expect(detailReads).toBe(1);
+  await closeAll();
+  setSystemTime(Date.now() + 6000);
+  await openPull();
+  expect(detailReads).toBe(2);
   expect(button("Collapse all")).toBeDefined();
   patch = "new head";
   await act(async () => { resolveDetail(Response.json({ ...detail, head_sha: "b".repeat(40) })); });
@@ -327,4 +335,185 @@ test("offers a clone for unknown repos, nothing to observers, and shows empty an
     await click("Refresh");
     expect(page.container.querySelector('[role="alert"]')).not.toBeNull();
   }
+});
+
+/** A phone's chat, whose links open here: each GET it makes, answered when the test says so. */
+async function phoneChat() {
+  const asked: { url: string; answer(body: unknown, status?: number): Promise<void> }[] = [];
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: (url: string) => new Promise<Response>((resolve) => {
+    asked.push({ url, answer: (body, status = 200) => act(async () => resolve(Response.json(body, { status }))) });
+  }) });
+  await page.render(<SettingsProvider><ForkGithubPane wide={false} watching={false} onOpenList={() => {}} onOpened={() => {}} /></SettingsProvider>);
+  const follow = async (href: string) => {
+    await act(async () => { openPullLink({ button: 0, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, preventDefault() {} }, href, true); });
+    await actUntil(() => page.container.querySelector(".fork-github-pull") !== null);
+  };
+  const of = (start: string) => asked.filter(({ url }) => url.startsWith(start));
+  return { follow, of, details: () => of(DETAIL), files: () => of("/api/fork/github/pull/files?") };
+}
+const checkoutButton = () => button("Checkout") ?? button("Clone and checkout");
+
+test("a chat link opens its page before the list or the pull request is read, and offers Checkout once both say how", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/501/files#diff-1");
+  expect(page.one(".fork-github-pull-where").textContent).toBe("owner/repo · #501");
+  expect(page.one("a").getAttribute("href")).toBe("https://github.com/owner/repo/pull/501");
+  expect(chat.details().map(({ url }) => url)).toEqual(["/api/fork/github/pull?repo=owner%2Frepo&number=501"]);
+  expect(checkoutButton()).toBeUndefined();
+  const opened = page.one(".fork-github-pull");
+  await chat.details()[0]!.answer(detailOf(501, { title: "From GitHub" }));
+  expect(page.one("h1").textContent).toBe("From GitHub");
+  expect(checkoutButton()).toBeUndefined();
+  await chat.of("/api/fork/github/pulls")[0]!.answer(payload);
+  // the list knows the repository's workspace: Checkout, not another clone, on the same page
+  expect(button("Checkout")).toBeDefined();
+  expect(page.one(".fork-github-pull")).toBe(opened);
+  expect(chat.details()).toHaveLength(1);
+});
+
+test("a chat link's fork PR never offers Checkout, and an unread list still leaves a clone", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/502#issuecomment-7");
+  await chat.of("/api/fork/github/pulls")[0]!.answer({ error: { code: "gh_failed", message: "Unread" } }, 409);
+  expect(checkoutButton()).toBeUndefined();
+  await chat.details()[0]!.answer(detailOf(502, { fork: true }));
+  expect(checkoutButton()).toBeUndefined();
+  await chat.follow("https://github.com/owner/repo/pull/503");
+  await chat.of("/api/fork/github/pulls")[1]!.answer({ error: { code: "gh_failed", message: "Unread" } }, 409);
+  await chat.details()[1]!.answer(detailOf(503));
+  expect(button("Clone and checkout")).toBeDefined();
+});
+
+test("a slow earlier link never takes the place of a later one, nor reopens a closed page", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/504");
+  await chat.follow("https://github.com/owner/repo/pull/505");
+  await chat.details()[1]!.answer(detailOf(505, { title: "Later" }));
+  await chat.details()[0]!.answer(detailOf(504, { title: "Earlier" }));
+  expect(page.one("h1").textContent).toBe("Later");
+  await act(async () => closeGithubPull());
+  await chat.of("/api/fork/github/pulls")[0]!.answer(payload);
+  expect(page.container.querySelector(".fork-github-pull")).toBeNull();
+});
+
+test("a linked PR the list has opens as its row, with the row's account", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/506");
+  await chat.of("/api/fork/github/pulls")[0]!.answer({ accounts: ["me", "work"], review: [], yours: [{ ...detailOf(507), branch: "topic", account: "work", workspace_id: "w1" }], team: [] });
+  await chat.follow("https://github.com/Owner/Repo/pull/507/commits");
+  expect(page.one("h1").textContent).toBe("Fix this");
+  expect(button("Checkout")).toBeDefined();
+  expect(chat.details()[1]!.url).toBe("/api/fork/github/pull?repo=owner%2Frepo&number=507&account=work");
+  expect(chat.of("/api/fork/github/pulls")).toHaveLength(1);
+});
+
+test("a page just read has its patches read ahead with the account that read it, quietly", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/508");
+  expect(chat.files()).toHaveLength(0);
+  await chat.details()[0]!.answer(detailOf(508, { viewer: "work" }));
+  expect(chat.files().map(({ url }) => url)).toEqual([`/api/fork/github/pull/files?repo=owner%2Frepo&number=508&account=work&head=${"a".repeat(40)}&base=main`]);
+  await chat.files()[0]!.answer({ error: { code: "gh_failed", message: "Unread" } }, 409);
+  expect(page.container.querySelector('[role="alert"]')).toBeNull();
+  // the failed read is forgotten: opening the files reads them again
+  await click("Files 1");
+  await click("Expand all");
+  expect(chat.files()).toHaveLength(2);
+  await chat.files()[1]!.answer({ files: [{ path: "a.txt", previous: null, patch: null }] });
+  // read a moment ago: neither the page nor its patches are read again
+  await act(async () => closeGithubPull());
+  await chat.follow("https://github.com/owner/repo/pull/508");
+  expect([chat.details().length, chat.files().length]).toEqual([1, 2]);
+  // nothing changed, nothing to read ahead
+  await chat.follow("https://github.com/owner/repo/pull/509");
+  await chat.details()[1]!.answer(detailOf(509, { changed_files: 0, files: [] }));
+  expect(chat.files()).toHaveLength(2);
+});
+
+test("an old copy of a page shows while it is read again, and reads no patches ahead", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/510");
+  await chat.details()[0]!.answer({ error: { code: "gh_failed", message: "Unread" } }, 409);
+  expect(page.container.querySelector('[role="alert"]')).not.toBeNull();
+  await act(async () => closeGithubPull());
+  await chat.follow("https://github.com/owner/repo/pull/510");
+  await chat.details()[1]!.answer(detailOf(510));
+  expect(chat.files()).toHaveLength(1);
+  await act(async () => closeGithubPull());
+  setSystemTime(Date.now() + 6000);
+  await chat.follow("https://github.com/owner/repo/pull/510");
+  expect(page.one("h1").textContent).toBe("Fix this");
+  expect([chat.details().length, chat.files().length]).toEqual([3, 1]);
+});
+
+test("an action reads the page again as the account it was read with, clearing the last error", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/511");
+  await chat.of("/api/fork/github/pulls")[0]!.answer(payload);
+  await chat.details()[0]!.answer(detailOf(511, { state: "closed", viewer: "work", author: "work", changed_files: 0 }));
+  await click("Checkout");
+  await chat.of("/api/worktree/list")[0]!.answer({ error: { code: "not_git_repository", message: "Gone" } }, 404);
+  expect(page.container.querySelector('[role="alert"]')).not.toBeNull();
+  await click("Reopen");
+  await chat.of("/api/fork/github/pull/action")[0]!.answer({ ok: true });
+  expect(page.container.querySelector('[role="alert"]')).toBeNull();
+  expect(chat.details()[1]!.url).toBe("/api/fork/github/pull?repo=owner%2Frepo&number=511&account=work");
+});
+
+test("a page read as one account is read again for a row another account listed, before it offers anything", async () => {
+  for (const [number, closes] of [[512, true], [513, false]] as const) {
+    refreshGithubListing();
+    const chat = await phoneChat();
+    await chat.follow(`https://github.com/owner/repo/pull/${number}`);
+    await chat.details()[0]!.answer(detailOf(number, { viewer: "me", author: "me" }));
+    expect(button("Close")).toBeDefined();
+    if (closes) await act(async () => closeGithubPull());
+    await chat.of("/api/fork/github/pulls")[0]!.answer({ accounts: ["me", "work"], review: [], yours: [{ ...detailOf(number), branch: "topic", account: "work" }], team: [] });
+    await chat.follow(`https://github.com/owner/repo/pull/${number}`);
+    expect(chat.details()[1]?.url).toBe(`/api/fork/github/pull?repo=owner%2Frepo&number=${number}&account=work`);
+    expect(button("Close")).toBeUndefined();
+    await chat.details()[1]!.answer(detailOf(number, { viewer: "work", can_write: true, merge_methods: ["squash"] }));
+    expect(button("Squash and merge")).toBeDefined();
+    await closeAll();
+  }
+});
+
+test("a link followed again later is read as whichever account can, and says when none is signed in", async () => {
+  const chat = await phoneChat();
+  const again = async () => {
+    await act(async () => closeGithubPull());
+    setSystemTime(Date.now() + 6000);
+    await chat.follow("https://github.com/owner/repo/pull/514");
+  };
+  await chat.follow("https://github.com/owner/repo/pull/514");
+  await chat.details()[0]!.answer(detailOf(514, { viewer: "me" }));
+  await again();
+  expect(chat.details()[1]!.url).toBe("/api/fork/github/pull?repo=owner%2Frepo&number=514");
+  await chat.details()[1]!.answer(detailOf(514, { viewer: "work", head_sha: "b".repeat(40) }));
+  expect(chat.files()[1]!.url).toContain("account=work");
+  await again();
+  await chat.details()[2]!.answer({ error: { code: "gh_signed_out", message: "Sign in" } }, 409);
+  expect(page.one('[role="alert"]').textContent).toContain("gh auth login");
+});
+
+test("a press waiting to be confirmed is dropped when the page turns out to be another account's", async () => {
+  const chat = await phoneChat();
+  const can = { can_write: true, merge_methods: ["squash"], author: "someone" };
+  await chat.follow("https://github.com/owner/repo/pull/515");
+  await chat.details()[0]!.answer(detailOf(515, { ...can, viewer: "me" }));
+  await act(async () => closeGithubPull());
+  setSystemTime(Date.now() + 6000);
+  await chat.follow("https://github.com/owner/repo/pull/515");
+  const opened = page.one(".fork-github-pull");
+  await click("Squash and merge");
+  await click("Close");
+  expect(button("Confirm: Squash and merge")).toBeDefined();
+  expect(button("Confirm: close")).toBeDefined();
+  await chat.details()[1]!.answer(detailOf(515, { ...can, viewer: "work" }));
+  expect(button("Confirm: Squash and merge")).toBeUndefined();
+  expect(button("Confirm: close")).toBeUndefined();
+  expect(page.one(".fork-github-pull")).toBe(opened);
+  await click("Squash and merge");
+  await click("Close");
+  expect(chat.of("/api/fork/github/pull/action")).toHaveLength(0);
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
-import { createGithubFilesReader, createGithubReader, githubActionArgs, githubQuery, handleGithubAction, parseGithubPull, githubWorkspaces, handleGithubFiles, handleGithubPulls, mergeGithubPulls, parseGithubPulls } from "./github.ts";
+import { createGithubAuth, createGithubFilesReader, createGithubPullReader, createGithubReader, githubActionArgs, githubQuery, handleGithubAction, parseGithubPull, githubWorkspaces, handleGithubFiles, handleGithubPull, handleGithubPulls, mergeGithubPulls, parseGithubPulls } from "./github.ts";
 
 const pr = (number: number, repository = "owner/repo") => ({ number, title: `PR ${number}`, url: `https://github.com/${repository}/pull/${number}`, repository: { nameWithOwner: repository }, headRefName: "feature", updatedAt: `2026-01-${number.toString().padStart(2, "0")}T00:00:00Z`, author: { login: "me" }, reviewDecision: "APPROVED", commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE", contexts: { nodes: [{ status: "COMPLETED", conclusion: "FAILURE" }] } } } }] } });
 const fixture = () => JSON.stringify({ data: { viewer: { login: "me" }, review: { nodes: [pr(1), pr(3)] }, yours: { nodes: [pr(2), pr(3)] }, reviewed: { nodes: [] } } });
@@ -98,7 +98,9 @@ test("file patches cache separately for each head and reject a missing head", as
     if (args[1] === "token") return ok("token");
     calls++;
     expect(args.join(" ")).toContain(`repos/owner/repo/compare/feature%2Fbase...${(calls === 1 ? "a" : "b").repeat(40)}`);
-    return ok(JSON.stringify([{ files: [{ filename: "a.txt", patch: `@@ -1 +1 @@\n-old\n+version${calls}` }] }, { commits: [] }]));
+    expect(args).not.toContain("--paginate");
+    expect(args).not.toContain("--slurp");
+    return ok(JSON.stringify({ commits: [], files: [{ filename: "a.txt", patch: `@@ -1 +1 @@\n-old\n+version${calls}` }] }));
   }, () => 0);
   expect((await read("owner/repo", 1, "me", "a".repeat(40), "feature/base"))[0]?.patch).toContain("version1");
   expect((await read("owner/repo", 1, "me", "a".repeat(40), "feature/base"))[0]?.patch).toContain("version1");
@@ -294,4 +296,130 @@ test("merges through the asynchronous endpoint and follows the request to GitHub
   const response = await failed.response;
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ error: { code: "gh_refused" } });
+});
+
+test("keeps file patches a minute, and the 50 read last", async () => {
+  let calls = 0, now = 0;
+  const read = createGithubFilesReader(async (args) => {
+    if (args[1] === "token") return ok("token");
+    calls++;
+    return ok(JSON.stringify({ files: [] }));
+  }, () => now);
+  const files = (number: number) => read("owner/repo", number, "me", "a".repeat(40), "main");
+  await files(1); now = 59_999; await files(1);
+  expect(calls).toBe(1);
+  now = 60_000; await files(1);
+  expect(calls).toBe(2);
+  for (let number = 2; number <= 51; number++) await files(number);
+  expect(calls).toBe(52);
+  await files(51); expect(calls).toBe(52);
+  await files(1); expect(calls).toBe(53);
+});
+
+const page = (viewer: string, number = 1) => JSON.stringify({ data: { viewer: { login: viewer }, repository: { viewerPermission: "WRITE", pullRequest: {
+  number, title: "Fix", url: `https://github.com/o/r/pull/${number}`, state: "OPEN", headRefName: "topic", baseRefName: "main" } } } });
+/** gh signed in with these accounts, counting what it is asked; `answer` is what it says to a read with that account's token. */
+function gh(accounts: string[], answer: (account: string) => ReturnType<typeof ok> | Promise<ReturnType<typeof ok>>) {
+  const asked = { status: 0, token: 0, read: [] as string[] };
+  const run = async (args: string[], env: Record<string, string> = {}) => {
+    if (args[1] === "status") { asked.status++; return ok(signedIn(...accounts)); }
+    if (args[1] === "token") { asked.token++; return ok(`t-${args[3]}\n`); }
+    const account = env["GH_TOKEN"]!.slice(2);
+    asked.read.push(account);
+    return answer(account);
+  };
+  return { asked, run };
+}
+
+test("reads sharing an auth cache ask gh for its accounts and each token once in two minutes", async () => {
+  let now = 0;
+  const { asked, run } = gh(["me", "work"], (account) => ok(page(account)));
+  const auth = createGithubAuth(run, () => now);
+  const read = createGithubPullReader(run, () => now, auth);
+  await Promise.all([read.any("o/r", 1), read("o/r", 2, "work")]);
+  await read.any("o/r", 3);
+  expect([asked.status, asked.token]).toEqual([1, 2]);
+  now = 120_000;
+  await read.any("o/r", 1);
+  expect([asked.status, asked.token]).toEqual([2, 4]);
+  auth.forget("work");
+  await read.any("o/r", 4);
+  expect([asked.status, asked.token]).toEqual([3, 5]);
+});
+
+test("a token GitHub refuses is asked for again on the next read", async () => {
+  let refused = true;
+  const { asked, run } = gh(["me"], (account) => refused ? { code: 1, stdout: "", stderr: "gh: Bad credentials (HTTP 401)" } : ok(page(account)));
+  const auth = createGithubAuth(run);
+  const read = createGithubPullReader(run, Date.now, auth);
+  await expect(read("o/r", 1, "me")).rejects.toMatchObject({ code: "gh_signed_out" });
+  await expect(createGithubReader(run, Date.now, auth)()).rejects.toMatchObject({ code: "gh_signed_out" });
+  expect([asked.status, asked.token]).toEqual([1, 2]);
+  refused = false;
+  expect((await read.any("o/r", 1)).viewer).toBe("me");
+  expect([asked.status, asked.token]).toEqual([2, 3]);
+});
+
+test("readers made on their own share no accounts or tokens", async () => {
+  const first = gh(["me"], (account) => ok(page(account)));
+  const second = gh(["work"], (account) => ok(page(account)));
+  expect((await createGithubPullReader(first.run).any("o/r", 1)).viewer).toBe("me");
+  expect((await createGithubPullReader(second.run).any("o/r", 1)).viewer).toBe("work");
+  expect(second.asked).toEqual({ status: 1, token: 1, read: ["work"] });
+});
+
+const pullRequest = (query: string) => new Request(`http://localhost/api/fork/github/pull?${query}`);
+
+test("a pull request asked for without an account is read as every one at once, and answers with the first that can", async () => {
+  let release: () => void = () => {};
+  const { asked, run } = gh(["slow", "gone", "me"], async (account) => {
+    if (account === "slow") await new Promise<void>((resolve) => { release = resolve; });
+    return account === "gone" ? { code: 1, stdout: "", stderr: "Could not resolve to a Repository" } : ok(page(account));
+  });
+  const read = createGithubPullReader(run);
+  const response = await handleGithubPull(pullRequest("repo=o/r&number=1"), false, read);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ number: 1, viewer: "me" });
+  expect(asked.read.sort()).toEqual(["gone", "me", "slow"]);
+  release();
+  // a named account is still the only one read
+  expect(await (await handleGithubPull(pullRequest("repo=o/r&number=2&account=me"), false, read)).json()).toMatchObject({ viewer: "me" });
+  expect(asked.read).toHaveLength(4);
+});
+
+test("a pull request no account can read fails as the first did; a bad account and a watcher are still refused", async () => {
+  const { asked, run } = gh(["me", "work"], () => ({ code: 1, stdout: "", stderr: "API rate limit exceeded" }));
+  const read = createGithubPullReader(run);
+  const failed = await handleGithubPull(pullRequest("repo=o/r&number=1"), false, read);
+  expect(failed.status).toBe(409);
+  expect(await failed.json()).toMatchObject({ error: { code: "rate_limited" } });
+  const none = await handleGithubPull(pullRequest("repo=o/r&number=1"), false, createGithubPullReader(gh([], () => ok("")).run));
+  expect(await none.json()).toMatchObject({ error: { code: "gh_signed_out" } });
+  asked.read.length = 0;
+  for (const account of ["", "bad%20name"]) expect((await handleGithubPull(pullRequest(`repo=o/r&number=1&account=${account}`), false, read)).status).toBe(400);
+  expect((await handleGithubPull(pullRequest("repo=o/r&number=1"), true, read)).status).toBe(403);
+  expect(asked.read).toEqual([]);
+});
+
+test("an action's effect is read again whichever account asks", async () => {
+  const { asked, run } = gh(["me", "work"], (account) => ok(page(account)));
+  const read = createGithubPullReader(run, () => 0);
+  await Promise.all([read("o/r", 1, "me"), read("O/R", 1, "work"), read("o/r", 11, "me")]);
+  read.forget("o/r", 1);
+  await Promise.all([read("o/r", 1, "me"), read("O/R", 1, "work"), read("o/r", 11, "me")]);
+  expect(asked.read.sort()).toEqual(["me", "me", "me", "work", "work"]);
+});
+
+test("an action asks gh for the token again, so an account signed out on this PC writes nothing", async () => {
+  let signedOut = false;
+  const { asked, run } = gh(["me"], () => ok(""));
+  const runs = async (args: string[], env?: Record<string, string>) => signedOut && args[1] === "token" ? { code: 1, stdout: "", stderr: "no oauth token found" } : run(args, env);
+  const auth = createGithubAuth(runs);
+  await auth.token("me");
+  const comment = () => handleGithubAction(new Request("http://x/api/fork/github/pull/action", { method: "POST", body: JSON.stringify({ repo: "o/r", number: 1, account: "me", action: "comment", body: "hi" }) }), false, runs, async () => {}, auth);
+  expect((await comment()).status).toBe(200);
+  expect(asked.read).toEqual(["me"]);
+  signedOut = true;
+  expect(await (await comment()).json()).toMatchObject({ error: { code: "gh_signed_out" } });
+  expect(asked.read).toEqual(["me"]);
 });

@@ -2,8 +2,16 @@ import { useLayoutEffect, useRef } from "react";
 
 import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../../../packages/protocol/github.ts";
 
-/** Pages read this visit, including details preloaded when following a chat link. */
-export const githubPageCache = new Map<string, GithubPullDetail>();
+/** A page as read, when, and the account it was read as, whose permissions it shows. */
+export interface GithubPageRead { detail: GithubPullDetail; at: number; account: string | undefined }
+/** Pages read this visit: one read a moment ago is not read again. */
+export const githubPageCache = new Map<string, GithubPageRead>();
+/** What was read, unless the row asks for another account's page. */
+export const readFor = (row: GithubPull, read: GithubPageRead | null | undefined): GithubPageRead | null =>
+  read && (row.account === undefined || row.account === read.account) ? read : null;
+
+/** The open pull request; `placing` while the list that says which workspace has its repository is still being read. */
+export type OpenGithubPull = GithubPull & { placing?: boolean };
 
 /** "3 hours ago", in the browser's language. */
 export function ago(iso: string): string {

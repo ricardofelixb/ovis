@@ -4,21 +4,21 @@ import { ArrowLeft, ChevronRight, ChevronUp, CircleDot, CircleX, FolderGit2, Lis
 import { LazySurface } from "../../components/LazySurface.tsx";
 import { RowMenu } from "../../components/RowMenu.tsx";
 
-import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../../../packages/protocol/github.ts";
+import type { GithubPull, GithubPulls } from "../../../../../packages/protocol/github.ts";
 import type { WorktreeOpened } from "../../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { getJson } from "../../lib/api.ts";
-import { openExternal } from "../../lib/externalLink.ts";
 import { useT } from "../../lib/i18n.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { ago, githubGroups, githubPageCache, githubSearched, githubStacks, loadGithubRepo, saveGithubRepo, useKeptScroll } from "./github.ts";
+import { ago, githubGroups, githubSearched, githubStacks, loadGithubRepo, saveGithubRepo, useKeptScroll, type OpenGithubPull } from "./github.ts";
 import { setPullLinkOpener } from "./pullLinks.ts";
 import { pullRequestWords } from "./pullRequestWords.ts";
 import { closePlace, onPlaceLeft, setPlace, usePlace } from "../navigation/place.ts";
 import "./GithubInbox.css";
 
-const PullPage = lazy(() => import("./GithubPull.tsx").then(({ GithubPullPage }) => ({ default: GithubPullPage })));
+const loadPullPage = () => import("./GithubPull.tsx");
+const PullPage = lazy(() => loadPullPage().then(({ GithubPullPage }) => ({ default: GithubPullPage })));
 
 function GithubPullPage(props: ComponentProps<typeof PullPage>) {
   return <LazySurface mode="page" onClose={props.actions.close}><PullPage {...props} /></LazySurface>;
@@ -28,10 +28,10 @@ const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
 /* The open pull request, beside the list or over it on a phone. */
-let pull: GithubPull | null = null;
+let pull: OpenGithubPull | null = null;
 let linked = false;
 const emit = () => { for (const listener of listeners) listener(); };
-function openPull(next: GithubPull, fromLink = false): void {
+function openPull(next: OpenGithubPull, fromLink = false): void {
   pull = next; linked = fromLink; emit();
 }
 export function closeGithubPull(): void { pull = null; linked = false; emit(); }
@@ -40,41 +40,34 @@ const useOpenPull = () => useSyncExternalStore(subscribe, () => pull, () => null
 const useLinked = () => useSyncExternalStore(subscribe, () => linked, () => false);
 export const useHasOpenGithubPull = (): boolean => useSyncExternalStore(subscribe, () => pull !== null && !linked, () => false);
 
-/** The row a link stands for: the list's own when it has one, so its account and workspace come with it, else the
-    page as the first account that can read it sees it. Unread, the page says so and offers GitHub. */
-async function linkedPull(repository: string, number: number, url: string): Promise<GithubPull> {
-  if (listingCache === null) listingCache = { value: await getJson<GithubPulls>("/api/fork/github/pulls", { cache: "no-store" }), at: Date.now() };
-  const listing = listingCache.value;
-  const rows = [...listing.review, ...listing.yours, ...listing.team];
-  const sameRepo = (row: GithubPull) => row.repository.toLowerCase() === repository.toLowerCase();
-  const listed = rows.find((row) => sameRepo(row) && row.number === number);
-  if (listed) return listed;
-  const workspace_id = rows.find((row) => sameRepo(row) && row.workspace_id)?.workspace_id;
-  const row: GithubPull = { repository, number, url, title: `${repository} #${number}`, branch: "", author: null, draft: false, fork: false,
-    updated_at: "", checks: "none", review: "none", checkout: null, account: listing.accounts[0], ...(workspace_id ? { workspace_id } : {}) };
-  for (const account of listing.accounts) {
-    try {
-      const detail = await getJson<GithubPullDetail>(`/api/fork/github/pull?${new URLSearchParams({ repo: repository, number: String(number), account })}`, { cache: "no-store" });
-      githubPageCache.set(detail.url, detail);
-      const checks = detail.checks.failing > 0 ? "failing" : detail.checks.pending > 0 ? "pending" : detail.checks.passing > 0 ? "passing" : "none";
-      return { ...row, url: detail.url, title: detail.title, branch: detail.head, author: detail.author, draft: detail.draft, fork: detail.fork,
-        updated_at: detail.updated_at, checks, review: detail.review, account };
-    } catch { /* another account may see it */ }
-  }
-  return row;
+/** The row a link stands for: the list's own when it has one, else a placeholder its page fills in, with the account
+    and workspace the list knows its repository by. A list not read yet is read behind it, for that workspace alone. */
+function openLinkedPull(repository: string, number: number, fromLink: boolean): void {
+  loadPullPage().catch(() => { /* LazySurface shows why it did not load */ });
+  const rows = listingCache === null ? [] : rowsOf(listingCache.value, repository);
+  const listed = rows.find((row) => row.number === number);
+  if (listed) { openPull(listed, fromLink); return; }
+  const placeholder: OpenGithubPull = { repository, number, url: `https://github.com/${repository}/pull/${number}`, title: `${repository} #${number}`, branch: "", author: null, draft: false, fork: false,
+    updated_at: "", checks: "none", review: "none", checkout: null, account: rows[0]?.account, workspace_id: workspaceOf(rows), placing: listingCache === null };
+  openPull(placeholder, fromLink);
+  if (!placeholder.placing) return;
+  // another pull request opened meanwhile, or this one closed, stays as it is
+  const place = (workspace_id?: string): void => { if (pull === placeholder) openPull({ ...placeholder, workspace_id, placing: false }, linked); };
+  readListing().then((listing) => place(workspaceOf(rowsOf(listing, repository))), () => place());
 }
+const rowsOf = (listing: GithubPulls, repository: string): GithubPull[] =>
+  [...listing.review, ...listing.yours, ...listing.team ?? []].filter((row) => row.repository.toLowerCase() === repository.toLowerCase());
+const workspaceOf = (rows: GithubPull[]): string | undefined => rows.find((row) => row.workspace_id)?.workspace_id;
 
 /** Another pull request opened from a page (one of its stack's), in its place: Back still returns to the list. */
-export function openGithubSibling(repository: string, number: number, url: string): void {
-  void linkedPull(repository, number, url).then((row) => openPull(row, linked), () => openExternal(url, "link"));
-}
+function openGithubSibling(repository: string, number: number): void { openLinkedPull(repository, number, linked); }
 
 /** A chat's link opens its pull request beside the wide list, or over the chat on a phone. */
 function openLinked(onOpenList: () => void) {
-  return (repository: string, number: number, url: string): void => {
+  return (repository: string, number: number): void => {
     const phone = window.matchMedia?.("(min-width: 769px)").matches !== true;
     if (!phone) { onOpenList(); setPlace("github"); }
-    void linkedPull(repository, number, url).then((row) => openPull(row, phone), () => openExternal(url, "link"));
+    openLinkedPull(repository, number, phone);
   };
 }
 
@@ -120,9 +113,19 @@ export function ForkGithubPane({ wide, watching, onOpened, onOpenList }: ViewPro
 
 /** The last list read, kept across visits so going back to GitHub draws it at once. */
 let listingCache: { value: GithubPulls; at: number } | null = null;
+let listingRead: Promise<GithubPulls> | null = null;
+/** Reads the list, once for all who ask while it is being read. */
+function readListing(): Promise<GithubPulls> {
+  if (listingRead !== null) return listingRead;
+  const read = getJson<GithubPulls>("/api/fork/github/pulls", { cache: "no-store" })
+    .then((next) => { if (listingRead === read) listingCache = { value: next, at: Date.now() }; return next; })
+    .finally(() => { if (listingRead === read) listingRead = null; });
+  listingRead = read;
+  return read;
+}
 /** After an action on a pull request: the list is read again, now if it shows, else when it next does. */
 let listingVersion = 0;
-export function refreshGithubListing(): void { listingCache = null; listingVersion += 1; emit(); }
+export function refreshGithubListing(): void { listingCache = null; listingRead = null; listingVersion += 1; emit(); }
 const useListingVersion = () => useSyncExternalStore(subscribe, () => listingVersion, () => 0);
 
 /** The search, kept while the app is open, while navigating between places. */
@@ -173,8 +176,7 @@ export function GithubInbox({ wide, back, onOpenItem }: ViewProps & { back?: Rea
     if (refresh === 0 && listingCache !== null && Date.now() - listingCache.at < 60_000) return;
     let cancelled = false;
     setLoading(true); setError(null);
-    getJson<GithubPulls>("/api/fork/github/pulls", { cache: "no-store" }).then((next) => {
-      listingCache = { value: next, at: Date.now() };
+    readListing().then((next) => {
       if (cancelled) return;
       setListing(next); setLoading(false);
       setRepo((previous) => { const selected = githubGroups(next, previous).selected; saveGithubRepo(selected); return selected; });

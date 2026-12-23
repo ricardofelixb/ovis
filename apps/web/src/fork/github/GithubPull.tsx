@@ -4,7 +4,7 @@ import { ArrowLeft, Check, ChevronDown, CircleAlert, CircleCheck, CircleDot, Cir
 import { Markdown } from "../../components/Markdown.tsx";
 import { Segmented } from "../../components/SettingsControls.tsx";
 
-import type { GithubCheck, GithubPull, GithubPullDetail } from "../../../../../packages/protocol/github.ts";
+import type { GithubCheck, GithubPullDetail } from "../../../../../packages/protocol/github.ts";
 import type { WorktreeOpened } from "../../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchPullRequestBranch, getJson } from "../../lib/api.ts";
@@ -14,8 +14,8 @@ import { useT, type Translate } from "../../lib/i18n.ts";
 import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
 import { GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
 import { GithubCloneDialog } from "./GithubClone.tsx";
-import { GithubFiles, type FilesJump } from "./GithubFiles.tsx";
-import { ago, githubPageCache, useKeptScroll } from "./github.ts";
+import { GithubFiles, prefetchPatches, type FilesJump } from "./GithubFiles.tsx";
+import { ago, githubPageCache, readFor, useKeptScroll, type GithubPageRead, type OpenGithubPull } from "./github.ts";
 import "./GithubPull.css";
 
 const { createWorktree, listWorktrees, openWorktree } = host.workspaces;
@@ -86,7 +86,7 @@ function StackBox({ detail, openSibling }: { detail: GithubPullDetail; openSibli
       const state = stateOf(entry, t);
       const inner = <><state.icon className={`is-${state.tone}`} aria-label={state.label} /><span className="fork-github-pull-dim">#{entry.number}</span><span className="fork-github-stack-title" dir="auto">{entry.title}</span></>;
       return <li key={entry.number}>{entry.number === detail.number ? <span aria-current="page">{inner}</span>
-        : <button type="button" onClick={() => openSibling(detail.repository, entry.number, entry.url)}>{inner}</button>}</li>;
+        : <button type="button" onClick={() => openSibling(detail.repository, entry.number)}>{inner}</button>}</li>;
     })}
     <li><span className="fork-github-pull-dim"><GitBranch aria-hidden="true" /><code>{detail.stack.base}</code></span></li></ol>
   </section>;
@@ -95,12 +95,19 @@ function StackBox({ detail, openSibling }: { detail: GithubPullDetail; openSibli
 /** A tab's name with its count, when there is one. */
 const counted = (label: string, count: number): string => count > 0 ? `${label} ${count}` : label;
 
-type PullPageActions = { close(this: void): void; openSibling(this: void, repository: string, number: number, url: string): void; refreshListing(): void };
+type PullPageActions = { close(this: void): void; openSibling(this: void, repository: string, number: number): void; refreshListing(): void };
+
+/** A page read this recently is shown as it is, not read again. */
+const FRESH_MS = 5000;
 
 /** One pull request, drawn from GitHub's API in Ovis's own design: the wide pane's page, or the phone's screen. */
-export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pull: GithubPull; wide: boolean; watching: boolean; actions: PullPageActions; onOpened(this: void, opened: WorktreeOpened): void }) {
+export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }: { pull: OpenGithubPull; wide: boolean; watching: boolean; actions: PullPageActions; onOpened(this: void, opened: WorktreeOpened): void }) {
   const t = useT();
-  const [detail, setDetail] = useState<GithubPullDetail | null>(() => githubPageCache.get(pull.url) ?? null);
+  const [last, setLast] = useState<GithubPageRead | null>(() => githubPageCache.get(row.url) ?? null);
+  const read = readFor(row, last);
+  const detail = read?.detail ?? null;
+  // a followed link knows only the repository and number: the page itself says the rest, and which account read it
+  const pull: OpenGithubPull = read === null || detail === null ? row : { ...row, account: read.account, branch: detail.head, fork: detail.fork, title: detail.title };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTabState] = useState<Tab>(() => tabs.get(pull.url) ?? "overview");
@@ -115,16 +122,35 @@ export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pu
   };
   // bumped after an action, so the page is read again and shows what GitHub made of it
   const [reload, setReload] = useState(0);
-  const acted = (): void => { setReload((value) => value + 1); actions.refreshListing(); };
+  const acted = (): void => {
+    const kept = githubPageCache.get(row.url);
+    if (kept) kept.at = 0;
+    setReload((value) => value + 1); actions.refreshListing();
+  };
   useEffect(() => {
+    const kept = readFor(row, githubPageCache.get(row.url));
+    if (reload === 0 && kept && Date.now() - kept.at < FRESH_MS) { setLast(kept); return; }
     let cancelled = false;
-    const query = new URLSearchParams({ repo: pull.repository, number: String(pull.number), account: pull.account ?? "" });
+    setError(null);
+    // after an action, as the account that acted; a page opened with none named is any's that can read it now
+    const account = row.account ?? (reload > 0 ? read?.account : undefined);
+    const query = new URLSearchParams({ repo: row.repository, number: String(row.number), ...account ? { account } : {} });
     getJson<GithubPullDetail>(`/api/fork/github/pull?${query}`, { cache: "no-store" }).then(
-      (next) => { githubPageCache.set(pull.url, next); if (!cancelled) setDetail(next); },
-      (reason: unknown) => { if (!cancelled && !githubPageCache.has(pull.url)) setError(reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed"); },
+      (next) => {
+        const page = { detail: next, at: Date.now(), account: account ?? next.viewer ?? undefined };
+        githubPageCache.set(row.url, page);
+        if (cancelled) return;
+        setLast(page);
+        if (!watching) prefetchPatches({ ...row, account: page.account }, next);
+      },
+      (reason: unknown) => {
+        const code = reason instanceof ApiError ? reason.code ?? "gh_failed" : "gh_failed";
+        // the copy kept stays up through a failed read, except that a sign-out is said: nothing on it works until then
+        if (!cancelled && (kept === null || code === "gh_signed_out")) setError(code);
+      },
     );
     return () => { cancelled = true; };
-  }, [pull.repository, pull.number, pull.account, pull.url, reload]);
+  }, [row.repository, row.number, row.account, row.url, reload]);
 
   const [cloning, setCloning] = useState(false);
   const checkout = async (workspaceId: string): Promise<void> => {
@@ -166,7 +192,7 @@ export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pu
     <header className="fork-github-pull-top">
       {!wide && <button type="button" className="icon-button inbox-round" aria-label={t("Back|fork inbox")} title={t("Back|fork inbox")} onClick={actions.close}><ArrowLeft aria-hidden="true" /></button>}
       <span className="fork-github-pull-where">{pull.repository} · #{pull.number}</span>
-      {!watching && !pull.fork && <button type="button" className="btn" disabled={busy}
+      {!watching && !pull.placing && pull.branch !== "" && !pull.fork && <button type="button" className="btn" disabled={busy}
         onClick={() => { if (pull.workspace_id) void checkout(pull.workspace_id); else setCloning(true); }}>
         {busy ? t("Checking out…") : pull.workspace_id ? t("Checkout") : t("Clone and checkout")}</button>}
       {cloning && <GithubCloneDialog pull={pull} onClose={() => setCloning(false)}
@@ -174,7 +200,7 @@ export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pu
       <ExternalLink kind="link" className="icon-button inbox-round" href={pull.url} aria-label={t("Open on GitHub")} title={t("Open on GitHub")}><ExternalLinkIcon aria-hidden="true" /></ExternalLink>
     </header>
     <div ref={scroll} className="fork-github-pull-scroll">
-      <h1 dir="auto">{detail?.title ?? pull.title}</h1>
+      <h1 dir="auto">{pull.title}</h1>
       {error !== null && <p className="fork-github-pull-error" role="alert">{errors[error] ?? t("Could not read this pull request")}</p>}
       {detail === null ? error === null && <p className="fork-github-pull-dim" role="status"><LoaderCircle className="fork-github-spin" aria-hidden="true" /> {t("Reading the pull request…")}</p> : <>
         <div className="fork-github-pull-meta">
@@ -184,7 +210,8 @@ export function GithubPullPage({ pull, wide, watching, actions, onOpened }: { pu
         </div>
         {detail.state !== "merged" && <div className="fork-github-merge-row">
           {detail.state === "open" && <p className={`fork-github-merge is-${detail.merge}`}><MergeIcon merge={detail.merge} />{mergeWords[detail.merge]}</p>}
-          <div className="fork-github-merge-actions">
+          {/* a press waiting to be confirmed was for the account it was made as */}
+          <div key={pull.account} className="fork-github-merge-actions">
             {detail.state === "open" && <GithubMerge pull={pull} detail={detail} watching={watching} onDone={acted} />}
             <GithubClose pull={pull} detail={detail} watching={watching} onDone={acted} />
           </div>

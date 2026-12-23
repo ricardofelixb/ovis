@@ -97,19 +97,67 @@ export function mergeGithubPulls(listings: GithubPulls[], failed: string[] = [])
 }
 
 type Run = typeof runGithub;
+/** Answers kept for `ttl` per key, the 50 asked for last; a failed one is forgotten at once. */
+function cached<T>(now: () => number, ttl = 20_000): ((key: string, read: () => Promise<T>) => Promise<T>) & { forget(key: string): void; forgetWhere(gone: (key: string) => boolean): void } {
+  const cache = new Map<string, { until: number; value: Promise<T> }>();
+  return Object.assign((key: string, read: () => Promise<T>) => {
+    const hit = cache.get(key);
+    if (hit && now() < hit.until) return hit.value;
+    const value = read();
+    // written anew, so the first key is the oldest answer
+    cache.delete(key);
+    cache.set(key, { until: now() + ttl, value });
+    if (cache.size > 50) cache.delete(cache.keys().next().value!);
+    value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
+    return value;
+  }, {
+    forget: (key: string) => { cache.delete(key); },
+    forgetWhere: (gone: (key: string) => boolean) => { for (const key of cache.keys()) if (gone(key)) cache.delete(key); },
+  });
+}
+
+/** The accounts gh is signed in with on github.com and each one's token, kept two minutes: asking gh takes up to half a
+ * second. `forget` drops an account GitHub refused, so the next read asks gh again. */
+export function createGithubAuth(run: Run = runGithub, now = Date.now) {
+  const accounts = cached<string[]>(now, 120_000);
+  const tokens = cached<string>(now, 120_000);
+  return {
+    accounts: (): Promise<string[]> => accounts("", async () => {
+      const status = await run(["auth", "status"]);
+      if (!status) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
+      const names = ghAccounts(`${status.stdout}\n${status.stderr}`);
+      if (names.length === 0) throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login");
+      return names;
+    }),
+    token: (account: string): Promise<string> => tokens(account, async () => {
+      const token = await run(["auth", "token", "--user", account]);
+      if (!token) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
+      if (token.code !== 0 || !token.stdout.trim()) {
+        accounts.forget("");
+        throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login");
+      }
+      return token.stdout.trim();
+    }),
+    forget: (account: string): void => { accounts.forget(""); tokens.forget(account); },
+    /** The next call asks gh for this account's token again. */
+    forgetToken: (account: string): void => { tokens.forget(account); },
+  };
+}
+type Auth = ReturnType<typeof createGithubAuth>;
+/** Shared by this server's own reads and actions; one made with another `run` has its own. */
+const sharedAuth = createGithubAuth();
+
 /** One account's read, with that account's token. */
-async function readAccount(run: Run, account: string, repositories: readonly string[]): Promise<GithubPulls> {
-  const token = await run(["auth", "token", "--user", account]);
-  if (!token) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
-  if (token.code !== 0 || !token.stdout.trim()) throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login");
-  const result = await run(["api", "graphql", "--hostname", "github.com", "-f", `query=${githubQuery(repositories)}`], { GH_TOKEN: token.stdout.trim() });
+async function readAccount(run: Run, auth: Auth, account: string, repositories: readonly string[]): Promise<GithubPulls> {
+  const env = { GH_TOKEN: await auth.token(account) };
+  const result = await run(["api", "graphql", "--hostname", "github.com", "-f", `query=${githubQuery(repositories)}`], env);
   if (!result) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
   if (result.code !== 0) {
     // gh exits 1 when any part of the answer failed: a Team repository this account cannot see fails alone
     try { parseGithubPulls(result.stdout); } catch {
       const detail = `${result.stderr}\n${result.stdout}`;
       if (/rate limit|HTTP 429/i.test(detail)) throw new PullRequestError("rate_limited", "GitHub is limiting requests; try again in a few minutes");
-      if (/gh auth login|not logged|authentication|HTTP 401|bad credentials/i.test(detail)) throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login");
+      if (/gh auth login|not logged|authentication|HTTP 401|bad credentials/i.test(detail)) { auth.forget(account); throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login"); }
       throw new PullRequestError("gh_failed", "Could not read GitHub pull requests");
     }
   }
@@ -127,7 +175,7 @@ async function readAccount(run: Run, account: string, repositories: readonly str
     const nodes: unknown[] = [];
     for (const repo of batches[index]!) {
       const query = `query { t0: search(query:${JSON.stringify(teamSearch([repo]))},type:ISSUE,first:100) { nodes { ... on PullRequest { ${FIELDS} } } } }`;
-      const single = await run(["api", "graphql", "--hostname", "github.com", "-f", `query=${query}`], { GH_TOKEN: token.stdout.trim() });
+      const single = await run(["api", "graphql", "--hostname", "github.com", "-f", `query=${query}`], env);
       if (!single) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
       let answer;
       try { answer = JSON.parse(single.stdout); } catch { throw unreadable(); }
@@ -146,7 +194,7 @@ async function readAccount(run: Run, account: string, repositories: readonly str
     const cursor = reviewed.pageInfo.endCursor;
     if (typeof cursor !== "string" || !cursor) throw unreadable();
     const query = `query { reviewed: search(query:${JSON.stringify(REVIEW_SEARCH)},type:ISSUE,first:100,after:${JSON.stringify(cursor)}) { pageInfo { hasNextPage endCursor } nodes { ... on PullRequest { ${FIELDS} ${REVIEWED} } } } }`;
-    const next = await run(["api", "graphql", "--hostname", "github.com", "-f", `query=${query}`], { GH_TOKEN: token.stdout.trim() });
+    const next = await run(["api", "graphql", "--hostname", "github.com", "-f", `query=${query}`], env);
     if (!next || next.code !== 0) throw new PullRequestError("gh_failed", "Could not read GitHub pull requests");
     let answer;
     try { answer = JSON.parse(next.stdout); } catch { throw unreadable(); }
@@ -159,7 +207,7 @@ async function readAccount(run: Run, account: string, repositories: readonly str
 
 /** One in-flight read and a 20-second cache; no timers or background refreshes. I/O is injectable. Every account gh
  * is signed in with on github.com is read side by side; one that fails is named in `failed` and the others still show. */
-export function createGithubReader(run: Run = runGithub, now = Date.now): ((repositories?: readonly string[]) => Promise<GithubPulls>) & { forget(): void } {
+export function createGithubReader(run: Run = runGithub, now = Date.now, auth = createGithubAuth(run, now)): ((repositories?: readonly string[]) => Promise<GithubPulls>) & { forget(): void } {
   let cached: { until: number; key: string; value: GithubPulls } | undefined;
   let pending: { key: string; value: Promise<GithubPulls> } | undefined;
   return Object.assign((repositories: readonly string[] = []) => {
@@ -168,11 +216,8 @@ export function createGithubReader(run: Run = runGithub, now = Date.now): ((repo
     if (cached && cached.key === key && now() < cached.until) return Promise.resolve(cached.value);
     if (pending && pending.key === key) return pending.value;
     const value = (async () => {
-      const status = await run(["auth", "status"]);
-      if (!status) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
-      const accounts = ghAccounts(`${status.stdout}\n${status.stderr}`);
-      if (accounts.length === 0) throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login");
-      const reads = await Promise.allSettled(accounts.map((account) => readAccount(run, account, repositories)));
+      const accounts = await auth.accounts();
+      const reads = await Promise.allSettled(accounts.map((account) => readAccount(run, auth, account, repositories)));
       const read = reads.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
       if (read.length === 0) throw (reads[0] as PromiseRejectedResult).reason;
       const merged = mergeGithubPulls(read, accounts.filter((_, index) => reads[index]!.status === "rejected"));
@@ -183,7 +228,7 @@ export function createGithubReader(run: Run = runGithub, now = Date.now): ((repo
     return value;
   }, { forget: () => { cached = undefined; } });
 }
-const readPulls = createGithubReader();
+const readPulls = createGithubReader(runGithub, Date.now, sharedAuth);
 
 /** A GitHub repository checked out in one of this server's workspaces, at the workspace's folder. */
 export interface GithubCheckout { repository: string; path: string; workspaceId: string }
@@ -377,16 +422,13 @@ function stackOf(stack: { baseRefName?: unknown; entries?: { nodes?: StackEntry[
 }
 
 /** `gh` with one account's token, without switching the account gh itself uses; its output, or why there is none. */
-async function ghAs(run: Run, account: string, args: string[], failed: string): Promise<string> {
-  const token = await run(["auth", "token", "--user", account]);
-  if (!token) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
-  if (token.code !== 0 || !token.stdout.trim()) throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login");
-  const result = await run(args, { GH_TOKEN: token.stdout.trim() });
+async function ghAs(run: Run, auth: Auth, account: string, args: string[], failed: string): Promise<string> {
+  const result = await run(args, { GH_TOKEN: await auth.token(account) });
   if (!result) throw new PullRequestError("gh_missing", "The GitHub CLI (gh) is not installed on this PC");
   if (result.code !== 0) {
     const detail = `${result.stderr}\n${result.stdout}`;
     if (/rate limit|HTTP 429/i.test(detail)) throw new PullRequestError("rate_limited", "GitHub is limiting requests; try again in a few minutes");
-    if (/gh auth login|not logged|authentication|HTTP 401|bad credentials/i.test(detail)) throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login");
+    if (/gh auth login|not logged|authentication|HTTP 401|bad credentials/i.test(detail)) { auth.forget(account); throw new PullRequestError("gh_signed_out", "Sign in on this PC with gh auth login"); }
     // a write GitHub refused (405 not mergeable, 409 head moved, 422 e.g. approving your own) says why in its own words
     const refused = /^gh: (.+?) \(HTTP (?:403|404|405|409|422)\)/m.exec(result.stderr)?.[1];
     if (refused) throw new PullRequestError("gh_refused", refused);
@@ -395,36 +437,33 @@ async function ghAs(run: Run, account: string, args: string[], failed: string): 
   return result.stdout;
 }
 
-/** Answers kept 20 seconds per key; a failed one is forgotten at once. */
-function cached<T>(now: () => number): ((key: string, read: () => Promise<T>) => Promise<T>) & { forget(key: string): void } {
-  const cache = new Map<string, { until: number; value: Promise<T> }>();
-  return Object.assign((key: string, read: () => Promise<T>) => {
-    const hit = cache.get(key);
-    if (hit && now() < hit.until) return hit.value;
-    const value = read();
-    cache.set(key, { until: now() + 20_000, value });
-    value.catch(() => cache.delete(key));
-    return value;
-  }, { forget: (key: string) => { cache.delete(key); } });
-}
-
-/** A pull request's page with the given account's token. I/O is injectable. */
-export function createGithubPullReader(run: Run = runGithub, now = Date.now) {
+/** A pull request's page with the given account's token, or by `any` account that can read it. I/O is injectable. */
+export function createGithubPullReader(run: Run = runGithub, now = Date.now, auth = createGithubAuth(run, now)) {
   const cache = cached<GithubPullDetail>(now);
-  return Object.assign((repository: string, number: number, account: string): Promise<GithubPullDetail> => cache(`${account}\n${repository}#${number}`, async () => {
+  const read = (repository: string, number: number, account: string): Promise<GithubPullDetail> => cache(`${account}\n${repository}#${number}`, async () => {
     const [owner, name] = repository.split("/");
-    const output = await ghAs(run, account, ["api", "graphql", "--hostname", "github.com", "-f", `query=${PULL_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`], "Could not read this pull request");
+    const output = await ghAs(run, auth, account, ["api", "graphql", "--hostname", "github.com", "-f", `query=${PULL_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`], "Could not read this pull request");
     return parseGithubPull(output, repository);
-  }), { forget: (repository: string, number: number, account: string) => cache.forget(`${account}\n${repository}#${number}`) });
+  });
+  return Object.assign(read, {
+    /** Every account reads it at once; the first to read it answers. None could: it fails as gh's first account did. */
+    any: async (repository: string, number: number): Promise<GithubPullDetail> => {
+      const reads = (await auth.accounts()).map((account) => read(repository, number, account));
+      return Promise.any(reads).catch(() => reads[0]!);
+    },
+    /** As every account: any of them may answer the next read. */
+    forget: (repository: string, number: number) => {
+      const pull = `\n${repository}#${number}`.toLowerCase();
+      cache.forgetWhere((key) => key.toLowerCase().endsWith(pull));
+    },
+  });
 }
 
 const PATCH_CHANGES = { added: "added", removed: "deleted", renamed: "renamed", copied: "copied", modified: "modified", changed: "modified", unchanged: "modified" } as const;
 /** Each file's patch as GitHub sends it (hunks only; none for a binary or too large file), with the git header the diff view reads put back. */
 export function parseGithubFiles(output: string): GithubFilePatch[] {
-  // Compare includes all changed files (up to 300) on its first page, not on later commit pages.
-  const pages: unknown = JSON.parse(output);
-  if (!Array.isArray(pages) || !Array.isArray(pages[0]?.files)) throw unreadable();
-  const files = pages[0].files as { filename?: unknown; previous_filename?: unknown; status?: string; patch?: unknown }[];
+  const files = JSON.parse(output)?.files as { filename?: unknown; previous_filename?: unknown; status?: string; patch?: unknown }[] | undefined;
+  if (!Array.isArray(files)) throw unreadable();
   return files.filter((file) => typeof file?.filename === "string").map((file) => {
     const path = file.filename as string;
     const before = typeof file.previous_filename === "string" ? file.previous_filename : path;
@@ -435,37 +474,39 @@ export function parseGithubFiles(output: string): GithubFilePatch[] {
   });
 }
 
-/** A pull request's changed files with their patches, the first 300 GitHub lists. */
-export function createGithubFilesReader(run: Run = runGithub, now = Date.now) {
-  const cache = cached<GithubFilePatch[]>(now);
+/** A pull request's changed files with their patches, the first 300 GitHub lists: all on compare's first page, the
+ * later ones hold only commits. Kept a minute, not longer: `base` is a branch, which moves. */
+export function createGithubFilesReader(run: Run = runGithub, now = Date.now, auth = createGithubAuth(run, now)) {
+  const cache = cached<GithubFilePatch[]>(now, 60_000);
   return (repository: string, number: number, account: string, head: string, base: string): Promise<GithubFilePatch[]> => cache(`${account}\n${repository}#${number}@${base}\n${head}`, async () => {
-    const output = await ghAs(run, account, ["api", "--hostname", "github.com", "--paginate", "--slurp", `repos/${repository}/compare/${encodeURIComponent(base)}...${head}?per_page=100`], "Could not read this pull request's files");
+    const output = await ghAs(run, auth, account, ["api", "--hostname", "github.com", `repos/${repository}/compare/${encodeURIComponent(base)}...${head}?per_page=100`], "Could not read this pull request's files");
     try { return parseGithubFiles(output); } catch { throw unreadable(); }
   });
 }
-const readFiles = createGithubFilesReader();
+const readFiles = createGithubFilesReader(runGithub, Date.now, sharedAuth);
 
-const readPull = createGithubPullReader();
+const readPull = createGithubPullReader(runGithub, Date.now, sharedAuth);
 
 /** The repository, number and account a pull request's routes are asked about, or a 400/403/405 answer. */
-function pullAsked(request: Request, readOnly: boolean): { repository: string; number: number; account: string } | Response {
+function pullAsked(request: Request, readOnly: boolean): { repository: string; number: number; account: string | null } | Response {
   if (readOnly) return jsonResponse({ error: { code: "read_only", message: "This device only watches" } }, 403);
   if (request.method !== "GET") return jsonResponse({ error: { code: "method_not_allowed", message: "Use GET" } }, 405);
   const params = new URL(request.url).searchParams;
   const repository = params.get("repo") ?? "";
   const number = Number(params.get("number"));
-  const account = params.get("account") ?? "";
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !Number.isSafeInteger(number) || number < 1 || !/^[\w-]+$/.test(account)) {
+  const account = params.get("account");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !Number.isSafeInteger(number) || number < 1 || (account !== null && !/^[\w-]+$/.test(account))) {
     return jsonResponse({ error: { code: "bad_request", message: "Name a repository, a pull request number and an account" } }, 400);
   }
   return { repository, number, account };
 }
 
-export async function handleGithubPull(request: Request, readOnly: boolean): Promise<Response> {
+/** GET /api/fork/github/pull: read with `account`, or without one by whichever signed-in account can (`viewer` says which). */
+export async function handleGithubPull(request: Request, readOnly: boolean, read = readPull): Promise<Response> {
   const asked = pullAsked(request, readOnly);
   if (asked instanceof Response) return asked;
   try {
-    return jsonResponse(await readPull(asked.repository, asked.number, asked.account));
+    return jsonResponse(await (asked.account === null ? read.any(asked.repository, asked.number) : read(asked.repository, asked.number, asked.account)));
   } catch (error) {
     return conflictResponse(error instanceof PullRequestError ? error.code : "gh_failed", error instanceof PullRequestError ? error.message : "Could not read this pull request");
   }
@@ -474,6 +515,7 @@ export async function handleGithubPull(request: Request, readOnly: boolean): Pro
 export async function handleGithubFiles(request: Request, readOnly: boolean): Promise<Response> {
   const asked = pullAsked(request, readOnly);
   if (asked instanceof Response) return asked;
+  if (asked.account === null) return jsonResponse({ error: { code: "bad_request", message: "Name an account" } }, 400);
   try {
     const head = new URL(request.url).searchParams.get("head") ?? "";
     if (!/^[a-f0-9]{40,64}$/i.test(head)) return jsonResponse({ error: { code: "bad_request", message: "Name the head commit" } }, 400);
@@ -516,19 +558,19 @@ type MergeRequest = { status?: string; details?: { message?: string; uuid?: stri
 const MERGE_FOLLOWED_MS = 30_000;
 /** Follows an asynchronous merge until GitHub merged it or queued it; GitHub's own words when it failed. Still running
     after half a minute (the route answers within 45 seconds), it is left to GitHub: the page read again shows how it ended. */
-async function followMerge(run: Run, account: string, repository: string, number: number, answer: string, wait: (ms: number) => Promise<void>): Promise<void> {
+async function followMerge(run: Run, auth: Auth, account: string, repository: string, number: number, answer: string, wait: (ms: number) => Promise<void>): Promise<void> {
   let request: MergeRequest;
   try { request = JSON.parse(answer); } catch { throw new PullRequestError("gh_failed", "GitHub did not take it"); }
   const uuid = request.details?.uuid;
   for (let waited = 0; request.status === "pending" && typeof uuid === "string" && /^[\w-]+$/.test(uuid) && waited < MERGE_FOLLOWED_MS; waited += 2000) {
     await wait(2000);
-    try { request = JSON.parse(await ghAs(run, account, ["api", "--hostname", "github.com", `repos/${repository}/pulls/${number}/merge-async/${uuid}`], "GitHub did not take it")); } catch (error) { if (error instanceof PullRequestError && error.code !== "gh_failed") throw error; }
+    try { request = JSON.parse(await ghAs(run, auth, account, ["api", "--hostname", "github.com", `repos/${repository}/pulls/${number}/merge-async/${uuid}`], "GitHub did not take it")); } catch (error) { if (error instanceof PullRequestError && error.code !== "gh_failed") throw error; }
   }
   if (request.status === "failed") throw new PullRequestError("gh_refused", request.details?.message || "GitHub did not take it");
 }
 
 /** POST /api/fork/github/pull/action: comments, reviews or merges with the account that listed the pull request. */
-export async function handleGithubAction(request: Request, readOnly: boolean, run: Run = runGithub, wait: (ms: number) => Promise<void> = Bun.sleep): Promise<Response> {
+export async function handleGithubAction(request: Request, readOnly: boolean, run: Run = runGithub, wait: (ms: number) => Promise<void> = Bun.sleep, auth = run === runGithub ? sharedAuth : createGithubAuth(run)): Promise<Response> {
   if (readOnly) return jsonResponse({ error: { code: "read_only", message: "This device only watches" } }, 403);
   if (request.method !== "POST") return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST" } }, 405);
   let asked: { repo?: unknown; number?: unknown; account?: unknown };
@@ -539,13 +581,15 @@ export async function handleGithubAction(request: Request, readOnly: boolean, ru
   const args = /^[\w.-]+\/[\w.-]+$/.test(repository) && Number.isSafeInteger(number) && number > 0 && /^[\w-]+$/.test(account) ? githubActionArgs(repository, number, asked) : null;
   if (args === null) return jsonResponse({ error: { code: "bad_request", message: "Name a repository, a pull request, an account and an action with what it needs" } }, 400);
   try {
-    const answer = await ghAs(run, account, args, "GitHub did not take it");
-    if ((asked as { action?: unknown }).action === "merge") await followMerge(run, account, repository, number, answer, wait);
+    // gh drops an account it signs out without revoking its token: a kept one could still write
+    auth.forgetToken(account);
+    const answer = await ghAs(run, auth, account, args, "GitHub did not take it");
+    if ((asked as { action?: unknown }).action === "merge") await followMerge(run, auth, account, repository, number, answer, wait);
   } catch (error) {
     return conflictResponse(error instanceof PullRequestError ? error.code : "gh_failed", error instanceof PullRequestError ? error.message : "GitHub did not take it");
   } finally {
     // the next read shows what changed, whatever GitHub answered
-    readPull.forget(repository, number, account);
+    readPull.forget(repository, number);
     readPulls.forget();
   }
   return jsonResponse({ ok: true });
