@@ -17,6 +17,7 @@ import logoLight from "./assets/brand/logo-light.png";
 import { PanePressContext } from "./lib/paneSubmitContext.ts";
 import { RegionCrash } from "./components/AppCrash.tsx";
 import { RenderBoundary } from "./components/RenderBoundary.tsx";
+import { OvisMark } from "./components/OvisMark.tsx";
 import { goalStatusWord, type sessionMenuLines, type useSessionStats } from "./lib/sessionStats.ts";
 import type { useSettings } from "./lib/settings.ts";
 import type { useAccessState } from "./lib/useAccess.ts";
@@ -269,9 +270,6 @@ export function AppHeader({
 }: AppHeaderProps) {
   const t = useT();
   const showLens = screenMachineName === null && !settings.moreViewToggle;
-  const newWorkspaceOff = viewOnly(selectedMachineId) || selectedMachine?.state !== "connected";
-  const newWorkspaceTitle = viewOnly(selectedMachineId) ? `${t("New workspace")} · ${t("View only")}` : t("New workspace");
-  const openWorkspace = () => { actions.counted?.("new_workspace", "button"); actions.openNewSession(); };
   const moreButton = <SessionSummaryContext.Consumer>{({ waiting }) => {
     const waitingDot = showWaiting && waiting > 0;
     const moreLabel = waitingDot ? `${moreBase} · ${t("{count} waiting for you", { count: waiting })}` : moreBase;
@@ -302,23 +300,21 @@ export function AppHeader({
           <button
             type="button"
             id="drawer-toggle"
-            className={cn("icon-button drawer-toggle relative hidden [@media(max-width:768px)]:inline-flex", HEADER_ICON_BASE_CLS, drawerHead && "is-new-workspace")}
-            aria-label={drawerHead ? t("New workspace") : drawerOpen ? t("Close workspace list") : setupParts > 0 ? `${t("Open workspace list")} · ${t("Setup: {count} left", { count: setupParts })}` : t("Open workspace list")}
-            title={drawerHead ? newWorkspaceTitle : undefined}
-            disabled={drawerHead && newWorkspaceOff}
-            aria-haspopup={drawerHead ? undefined : "dialog"}
-            aria-expanded={drawerHead ? undefined : drawerOpen}
-            aria-controls={drawerHead ? undefined : "workspace-drawer"}
+            className={cn("icon-button drawer-toggle relative hidden [@media(max-width:768px)]:inline-flex", HEADER_ICON_BASE_CLS, drawerHead && "is-mark")}
+            aria-label={drawerOpen ? t("Close workspace list") : setupParts > 0 ? `${t("Open workspace list")} · ${t("Setup: {count} left", { count: setupParts })}` : t("Open workspace list")}
+            aria-haspopup="dialog"
+            aria-expanded={drawerOpen}
+            aria-controls="workspace-drawer"
             onClick={(event) => {
               // the mark stands where the menu button was: the opening double tap's second half does not close it
               if (drawerHead && secondTapOfOpening(event.timeStamp)) return;
-              if (drawerHead) openWorkspace(); else toggleDrawerByButton(event.timeStamp);
+              toggleDrawerByButton(event.timeStamp);
             }}
           >
-            {drawerHead ? <Plus aria-hidden="true" /> : drawerOpen ? <X /> : <Menu />}
+            {drawerHead ? <OvisMark width="22" height="22" /> : drawerOpen ? <X /> : <Menu />}
             {setupParts > 0 && !drawerOpen && <span className={ACCENT_DOT_CLS} aria-hidden="true" />}
           </button>
-          {wideScreen && !sidebarCollapsed && settings.sidebarRows !== "two" && <button type="button" className={`icon-button new-workspace-button ${HEADER_ICON_BASE_CLS}`} disabled={newWorkspaceOff} aria-label={t("New workspace")} title={newWorkspaceTitle} onClick={openWorkspace}>
+          {wideScreen && !sidebarCollapsed && settings.sidebarRows !== "two" && <button type="button" className={`icon-button new-workspace-button ${HEADER_ICON_BASE_CLS}`} disabled={viewOnly(selectedMachineId) || selectedMachine?.state !== "connected"} aria-label={t("New workspace")} title={viewOnly(selectedMachineId) ? `${t("New workspace")} · ${t("View only")}` : t("New workspace")} onClick={() => { actions.counted?.("new_workspace", "button"); actions.openNewSession(); }}>
             <Plus aria-hidden="true" />
           </button>}
           <button type="button" className={`icon-button palette-button ${HEADER_ICON_BASE_CLS} [@media(max-width:480px)]:hidden [:root[data-fold-cover][data-fold-rail]_&]:inline-flex`} aria-label={t("Command palette")} title={shortcutTitle(t("Command palette"), "palette")} onClick={() => openPalette()}>

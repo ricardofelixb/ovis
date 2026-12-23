@@ -89,7 +89,7 @@ try {
   let page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await openPane(page);
-  await page.getByRole("button", { name: "Open workspace list", exact: true }).tap();
+  await page.getByRole("button", { name: "Open workspace list", exact: true }).click();
   let drawer = page.locator("#workspace-drawer");
   await drawer.waitFor({ state: "visible" });
   assert.equal(await drawer.getAttribute("role"), "dialog", "the phone drawer exposes dialog semantics");
@@ -98,10 +98,9 @@ try {
   assert.deepEqual(owned, ["drawer-toggle"], "the open drawer owns the header's toggle");
   for (const id of owned) assert.equal(await page.locator(`.app-header #${id}`).count(), 1, `the owned ${id} is the header's own control`);
   assert.equal(await page.locator(".app-header .new-workspace-button").count(), 0, "the header draws no + over the open drawer");
-  const toggle = page.locator(".app-header #drawer-toggle");
-  // fork: the open drawer's head is a + that starts a workspace; the drawer closes by a tap outside, a swipe, Back or Escape
-  assert.deepEqual(await toggle.evaluate((node) => [node.getAttribute("aria-label"), node.getAttribute("title"), node.getAttribute("aria-expanded"), (node as HTMLButtonElement).disabled, node.querySelector("img") !== null, node.querySelector("svg") !== null]),
-    ["New workspace", "New workspace", null, false, false, true], "the open drawer's head is a + for a new workspace, not a way into the inbox");
+  const mark = page.locator(".app-header #drawer-toggle");
+  assert.deepEqual(await mark.evaluate((node) => [node.getAttribute("aria-label"), node.getAttribute("aria-expanded"), node.querySelector("img") !== null]),
+    ["Close workspace list", "true", true], "the open drawer's head is the Ovis mark, the toggle that closes it, not a way into the inbox");
   assert.equal(await page.locator(".app-header").getByRole("button", { name: "Open agent inbox" }).count(), 0, "the header over the open drawer offers no inbox");
   const headTitle = page.locator(".app-header .drawer-head-title");
   const pcName = await page.evaluate(async () => ((await (await fetch("/api/machines")).json()) as { machines: { id: string; name: string }[] }).machines.find((machine) => machine.id === "local")?.name ?? null);
@@ -679,7 +678,7 @@ try {
   assert.equal(await drawer.getAttribute("aria-modal"), null, "the desktop sidebar is not modal");
   await context.close();
   console.log("PASS phone drawer is a modal focus-trapped surface; interior swipes wait for direction, flat-to-vertical strokes scroll, divider-started closing and slow right-half opening work");
-  console.log("PASS phone drawer is a modal focus-trapped surface, headed by a + for a new workspace and the PC's name with Settings at its foot, closed by a tap outside, a swipe, Back, Escape and its named close");
+  console.log("PASS phone drawer is a modal focus-trapped surface, headed by the Ovis mark and the PC's name with the gear at its foot, closed by a tap outside, a swipe, Back, Escape and its named close");
 
   {
     const guarded = await appContext(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -705,13 +704,11 @@ try {
     // the click's own handlers ran in its dispatch; the render a way in would cause is drawn by the next frame
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     assert.ok(second - opened < SECOND_TAP_MS, `the two taps landed ${Math.round(second - opened)} ms apart, not a double tap: the guard was not exercised`);
-    assert.equal(await page.locator("#workspace-drawer.is-open").count(), 1, `the second tap of a double tap (${Math.round(second - opened)} ms apart) on the +'s spot leaves the drawer open and starts no workspace`);
-    assert.equal(await page.locator(".new-session-modal").count(), 0, "the opening double tap's second half opens no New workspace");
+    assert.equal(await page.locator("#workspace-drawer.is-open").count(), 1, `the second tap of a double tap (${Math.round(second - opened)} ms apart) on the mark's spot leaves the drawer open`);
     await toggle.tap();
-    await page.locator(".new-session-modal").waitFor();
     await page.locator("#workspace-drawer:not(.is-open)").waitFor({ state: "attached" });
     await guarded.close();
-    console.log(`PASS a double tap on the menu button (${Math.round(second - opened)} ms apart) keeps the drawer open; the + opens New workspace after ${SECOND_TAP_MS} ms`);
+    console.log(`PASS a double tap on the menu button (${Math.round(second - opened)} ms apart) opens the drawer and keeps it open; the mark closes it after ${SECOND_TAP_MS} ms`);
   }
 
   {

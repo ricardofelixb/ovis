@@ -390,8 +390,6 @@ palette above.
 - The line that says a device paired with this server is never shown to the device that paired, and it warns in words ("If that was not you, revoke it."), not with a colour.
 - **Tabs on a phone** can show the workspace tabs instead of the title. Header tabs and their row
   stay transparent in either lens, and `+` follows the scroller rather than covering it.
-- On a phone, **New workspace** takes the menu button's place while the drawer is open. A second
-  tap within `400ms` of opening the drawer does nothing.
 
 ## 5. Components
 
