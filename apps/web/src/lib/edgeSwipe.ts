@@ -48,28 +48,33 @@ export function drawerSettles(shown: number, width: number, speed: number): bool
 
 const MODAL = "[aria-modal='true']:not(#workspace-drawer), dialog[open]";
 
+/** What the touch goes through, innermost first. `target` alone names a shadow root's host, never what is inside it. */
+function touchPath(event: TouchEvent): EventTarget[] {
+  const path = event.composedPath?.() ?? [];
+  if (path.length > 0) return path;
+  for (let node = event.target as HTMLElement | null; node; node = node.parentElement) path.push(node);
+  return path;
+}
+
+/** The path's elements still on the page: a composed path also lists shadow roots, the document and the window. */
+function pathElements(path: readonly EventTarget[]): HTMLElement[] {
+  return (path as HTMLElement[]).filter((node) =>
+    "parentElement" in node && (node.nodeType ?? 1) === 1 && node.isConnected !== false);
+}
+
 /** Something under the finger scrolled sideways, a code block or a table: a swipe right scrolls it back. */
-function scrolledAside(target: EventTarget | null): boolean {
-  for (let node = target as HTMLElement | null; node; node = node.parentElement) {
-    if (node.scrollLeft > 0 && node.scrollWidth > node.clientWidth) return true;
-  }
-  return false;
+function scrolledAside(elements: readonly HTMLElement[]): boolean {
+  return elements.some((node) => node.scrollLeft > 0 && node.scrollWidth > node.clientWidth);
 }
 
 /** A finger on a text field edits its text: a sideways stroke there moves the caret or the selection. */
-function editable(target: EventTarget | null): boolean {
-  for (let node = target as HTMLElement | null; node; node = node.parentElement) {
-    if (node.isContentEditable === true || /^(?:INPUT|TEXTAREA|SELECT)$/.test(node.tagName ?? "")) return true;
-  }
-  return false;
+function editable(elements: readonly HTMLElement[]): boolean {
+  return elements.some((node) => node.isContentEditable === true || /^(?:INPUT|TEXTAREA|SELECT)$/.test(node.tagName ?? ""));
 }
 
 /** A split divider owns sideways drags, including strokes on its child elements. */
-function onDivider(target: EventTarget | null): boolean {
-  for (let node = target as HTMLElement | null; node; node = node.parentElement) {
-    if (node.getAttribute?.("role") === "separator") return true;
-  }
-  return false;
+function onDivider(elements: readonly HTMLElement[]): boolean {
+  return elements.some((node) => node.getAttribute?.("role") === "separator");
 }
 
 /** Text is selected (the transcript's, a long press in the gutter): a stroke drags its handles. */
@@ -79,9 +84,9 @@ function selecting(): boolean {
 }
 
 /** Native scrolling or a terminal grid pan that already started keeps the gesture. */
-function scrollOrigins(target: EventTarget | null): { node: HTMLElement; top: number; left: number; maxTop: number; depth: number; x: boolean; y: boolean }[] {
+function scrollOrigins(elements: readonly HTMLElement[]): { node: HTMLElement; top: number; left: number; maxTop: number; depth: number; x: boolean; y: boolean }[] {
   const origins: ReturnType<typeof scrollOrigins> = [];
-  for (let node = target as HTMLElement | null; node; node = node.parentElement) {
+  for (const node of elements) {
     const style = typeof getComputedStyle === "function" ? getComputedStyle(node) : null;
     const x = style ? /^(auto|scroll)$/.test(style.overflowX) : node.scrollWidth > node.clientWidth;
     const y = style ? /^(auto|scroll)$/.test(style.overflowY) : node.scrollHeight > node.clientHeight;
@@ -277,12 +282,13 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
       caughtSettle = null;
     }
     const touch = event.touches[0];
+    const path = touchPath(event);
+    const elements = pathElements(path);
     const open = caught !== null ? caught.targetOpen : (endedFollow !== undefined ? endedFollow : isOpen());
-    start = event.touches.length === 1 && touch && narrow.matches && document.querySelector(MODAL) === null && (open || (canOpen() && !scrolledAside(event.target) && !onDivider(event.target)))
-      && !editable(event.target) && !selecting()
-      ? { x: touch.clientX, y: touch.clientY, open, at: event.timeStamp,
-        path: event.composedPath?.() ?? (event.target ? [event.target] : []),
-        scrolls: !open && touch.clientX > EDGE_PX ? scrollOrigins(event.target) : [],
+    start = event.touches.length === 1 && touch && narrow.matches && document.querySelector(MODAL) === null && (open || (canOpen() && !scrolledAside(elements) && !onDivider(elements)))
+      && !editable(elements) && !selecting()
+      ? { x: touch.clientX, y: touch.clientY, open, at: event.timeStamp, path,
+        scrolls: !open && touch.clientX > EDGE_PX ? scrollOrigins(elements) : [],
         pageX: window.scrollX ?? 0, pageY: window.scrollY ?? 0 } : null;
     claimed = false;
     done = false;
@@ -378,8 +384,7 @@ export function watchDrawerSwipe(isOpen: () => boolean, setOpen: (open: boolean)
         if (!start.open && start.x > EDGE_PX) {
           // No scroll has won before this claim. Freeze native scrolling for the held stroke;
           // instant layout writes can still follow streaming text through overflow:hidden.
-          const target = start.path.find((node) => (node as Node).isConnected !== false) ?? null;
-          start.scrolls = scrollOrigins(target);
+          start.scrolls = scrollOrigins(pathElements(start.path));
           lockScroll(start.scrolls);
           claimTouchStroke(start.path);
         }
