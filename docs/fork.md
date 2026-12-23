@@ -745,12 +745,13 @@ The follow-up fast run reproduced the PC binding lock race when a deleted lock's
 
 ## Grouped sub-agent tabs
 
-Upstream candidate (A), behind **Fold sub-agents** (off by default), which also folds the sidebar's and inbox's helper rows.
+Upstream candidate (A), behind **Fold sub-agents** (off by default). It groups tabs only: the Agents list folds
+helpers under upstream's own Fold helpers under their agent.
 `src/fork/tabs/groupAgentTabs.ts` hides a job agent's tab (an hc pane whose `parent_pane_id` is in
 another tab of the same workspace, descendants included) from the strip and counts it on its visible
 parent, without changing real tabs or order; missing parents and cycles remain ordinary tabs. The
-parent tab shows a small "+N" after its name, the sidebar's `ForkFoldCount`
-(`src/fork/inbox/HelpersFace.tsx`, the same `workspace-fold-count` styling), N being its hidden job
+parent tab shows a small "+N" after its name, the workspace tree's `ForkFoldCount`
+(`src/fork/sidebar/HelpersFace.tsx`, the same `workspace-fold-count` styling), N being its hidden job
 agents, running or not. Right click or touch hold on that tab opens its usual menu (rename, close,
 move and the rest stay) with one more section, built by `forkJobItems` in `src/fork/tabs/jobMenu.tsx`:
 one item per pane of the hidden tabs (groupAgentTabs' `folded`), each selecting its own pane: a job
@@ -762,7 +763,7 @@ selected pane, its parent tab shows selected and the sheet offers to move that p
 header/pane title keeps naming the child.
 This replaced the Bot chips on the parent tab (`TabChips.tsx`, `tabGroupLayout.ts`, `tab-chips.css`,
 RowMenu's `trailing` slot and useTabReorder's `dropBoundary`, all removed): one marker and the menu
-the tab already has, as the sidebar folds helpers. Fork-only role metadata lives
+the tab already has, as the workspace tree folds helpers. Fork-only role metadata lives
 in `packages/protocol/fork/pane.ts` and `packages/protocol/fork/core-terminals.ts`: only hc labels `role=implement`,
 `review` or `explore` become optional `agent_role`; herdr and old bridges omit it.
 Upstream hooks: `packages/hc/snapshot.ts` adds `forkPaneFields` to the existing fork import
@@ -898,17 +899,17 @@ With both on:
   `parent_pane_id`; a helper whose agent is in another workspace stays a normal row. The agent's picture is
   the fold caret (`ForkHelpersFace`) and its title gets the hidden helpers' "+N" (`ForkFoldCount`). A blocked
   helper and the selected pane stay in sight while folded; a sidebar filter folds nothing. Which agents are
-  open is shared with the Agents list and the agent inbox (`HELPERS_OPEN_KEY`, `useForkOpenHelpers`, a store read
+  open is shared with the Agents list (`HELPERS_OPEN_KEY`, `useForkOpenHelpers`, a store read
   from storage on each draw, so turning the tree on shows what the Agents list opened meanwhile).
 - An agent row drops its tab name after the title (the row's hover title keeps it); the agent's live name stays.
 
-With Fold helpers under their agent on alone (the Agents list still drawn), the Agents list's rows drop their tab
-too: a one-line row's title no longer puts a named tab first, and the second line and hover title leave the tab
-name out; the agent's live name stays.
+The Agents list itself is upstream's: its rows keep their tab names, and with Fold helpers under their agent on, a
+Helpers line under each agent folds its helpers. The fork's restyle of that list (fold on the agent's picture, "+N", helpers without a
+picture, no tab names) is gone.
 
-Code: `src/fork/sidebar/treeRows.ts` (`forkTreeOn`, `forkTreeRows`, `forkTreeTab`, `forkAgentsRoster`, pure),
+Code: `src/fork/sidebar/treeRows.ts` (`forkTreeOn`, `forkTreeRows`, `forkTreeTab`, pure),
 `src/fork/sidebar/useForkTree.tsx` (the hook the tree calls), `forkFamiliesFolded` in
-`src/fork/inbox/inboxRows.ts` (the inbox's own nesting and folds, reused, no third copy), CSS in
+`src/fork/sidebar/familyRows.ts` (nesting and folds, on `nestRows` and `treeLines` of `src/lib/agentRoster.ts`), CSS in
 `src/fork/component-overrides.css` (Sidebar.css section). Tests: `src/fork/sidebar/fork-treeRows.test.ts`,
 `fork-Sidebar.test.tsx`, `fork-MachineSidebar.test.tsx`.
 
@@ -916,8 +917,8 @@ Hooks in upstream files:
 - `src/components/Sidebar.tsx`: one import, one `useForkTree(...)` call, `renderAgentRow` takes `ForkTreeAgent`,
   `forkTree.tab(tabName)` in `place`, `{...entry.forkTree}` on the row's `<li>`, `forkTree.face(...)` and
   `forkTree.count(...)` in the row, and `forkTree.rows(workers)` before the map.
-- `src/components/AgentSidebar.tsx`: one import, and `forkAgentsRoster(settings, ...)` around `agentRoster(...)` in
-  the `roster` memo (with `settings.foldHelpers` in its deps).
+- `src/components/AgentSidebar.tsx`: no fold hook. It draws its lines with the `treeLines` shared from
+  `src/lib/agentRoster.ts`; Hidden agents use its exported `AgentRowBody` and `listEnd` slot.
 
 Upstream candidate: folding the workspace tree's helpers like the Agents list could suit upstream as part of
 Fold helpers under their agent; dropping the tab name is Ricardo's own layout.
@@ -953,7 +954,7 @@ A file can contain more than one pile. The inventory below lists every upstream-
 | Hide from menus, inbox row menu | `src/fork/hidden/hideItem.ts`, `src/fork/inbox/RowHold.tsx`, `apps/host/fork/routes/pane-view.ts`, `FORK_PANE_VIEW_PATH` in `packages/protocol/fork/pane.ts` | Personal (follows Hidden agents). No setting. `POST /api/fork/pane/view` sets `ovis.view=hidden` on one pane's hc terminal or takes it off (`machine_id` + `pane_id`, handed to another PC with its bridge token as the pane routes are); refused to read-only callers and on a runtime without terminal labels (herdr: `capabilities().seen`), and never touches another `ovis.view` such as `work`. `forkHideItem` is one Hide agent / Unhide agent item, offered only for an agent on a herdr-core PC and disabled on a watching device, in the shared agent row menu (`src/components/agentOwnMenu.ts`) for the Agents list and the workspace sidebar's agent and helper rows, the pane menu (`src/components/PaneCanvas.tsx`, also listed under the header's More), and the tab menu (`src/components/TabStrip.tsx`; a tab of one pane only, its tap menu too, which drops the selected pane's own item from a split tab's (`isForkHideItem`): an agent in a split tab is hidden from its own pane menu, the Agents list or the inbox, where the pane is plain). Hiding the selected pane lets go of it (`releaseHeld`), and the selection's absence check reads the PC's session through the same lens (`shownSession` in `src/lib/useSelection.ts`), so it moves on as from a closed pane with the next snapshot. Agent inbox rows get a menu: a touch hold (450ms, 8px slop, as TabStrip's) or a right click opens Hide or Unhide (Unhide in the Hidden filter) and Close pane behind the pane close confirm, honoring view-only, offline PCs and locked panes. A held row opens nothing and reads nothing ahead: a finger's `PanePressContext` read waits for its lift. Upstream hooks: `useForkRowHold` spread on the row button and its `menu` in `src/components/InboxList.tsx`, one `forkHideItem` call each in `src/components/agentOwnMenu.ts`, `src/components/PaneCanvas.tsx` and `src/components/TabStrip.tsx`, plus one `isForkHideItem` condition in TabStrip's `pickerItems`, one `shownSession` call in `src/lib/useSelection.ts`, the route in `apps/host/fork/routes/routes.ts`, and `fork/inbox/RowHold.tsx` in the terminal part of `src/lib/i18n.test.ts` (it reuses the pane close confirm's words). |
 | Android inbox widget | `app/android/ovis-widget/`, `apps/host/fork/services/inbox-widget.ts`, `packages/protocol/fork/inbox-widget.ts`, `src/fork/inboxWidget.ts` | Optional: add the widget from the Android launcher, then open Ovis with push set up. It shows agent status and recent snippets, waiting agents first; tapping a row opens its conversation. While a widget is placed, Ovis checks only the working rows within the digest’s row budget for new snippets every 30 seconds; unchanged digests are skipped except for the 10-minute keepalive. Hooks: `apps/host/core/status.ts` wraps the existing push service and stops the widget scheduler, `apps/host/services/notify/push.ts` sends encrypted digests through it, and `src/fork/useForkApp.tsx` reports widget placement. `app/android/settings.gradle` links the module; `OvisMessagingService` hands digests to it instead of displaying an alert. For fork APKs set `OVIS_PUSH_RELAY=https://ovis-push-relay.ricardofelixb.workers.dev` at build time; the code default is unchanged. |
 | Reply animation | `src/fork/chat/wordFade.ts`, `src/fork/chat/chat.css`, `src/fork/settings/SettingsRows.tsx` | Settings → Fork → Chat. Fade keeps the upstream default. Word by word uses the original fork timing for new assistant text, even when the reply arrives whole. It leaves sent bubbles unchanged. Reduced Motion disables both. `ChatView.tsx` passes the choice to `ChatTurn.tsx`; `Markdown.tsx` supplies the drawing hooks without changing how the stream is parsed or followed. Fade delays follow reading order through nested formatting, and punctuation attached to formatted text shares its delay. Candidate for upstream in main Chat settings. |
-| Fold sub-agents | `src/fork/tabs/groupAgentTabs.ts`, `src/fork/inbox/inboxRows.ts`, `src/fork/sidebar/AgentRole.tsx`, `src/fork/inbox/HelpersFace.tsx` | Settings: Fold sub-agents. Job agents fold under their parent in the tab strip, sidebar and inbox, and show only their title (no picture; hovering the parent's picture changes nothing, a click folds). It folds the sidebar and inbox helpers by itself: upstream's Fold helpers setting is not needed (it still folds the Agents list alone and drives the workspace tree). Fork-only. |
+| Fold sub-agents | `src/fork/tabs/groupAgentTabs.ts`, `src/fork/tabs/jobMenu.tsx`, `src/fork/sidebar/HelpersFace.tsx` (`ForkFoldCount`) | Settings: Fold sub-agents. Job agents' tabs fold under their parent's tab in the tab strip. It leaves the sidebar alone: upstream's Fold helpers setting folds the Agents list and, with Agents under workspaces, the workspace tree. Fork-only. |
 | Hide logo | `src/fork/inbox/InboxBack.tsx`, `src/fork/component-overrides.css` | Settings: Hide logo. The Ovis logo leaves the sidebar and the inbox header (a back arrow takes its place in the inbox). Fork-only. |
 | Chat footer and reader anchoring | `src/components/ChatView.tsx`, `src/components/ChatTimeline.tsx`, `src/components/ChatView.scrollInput.test.tsx` | Bug fix, no setting. Add other footer shrink events and Working head changes to upstream's waiting-copy stamp. A reader who opened a row stays there while the list settles. The clamp test keeps a real wheel gesture distinct from layout. |
 | Theme picker touch scrolling | `src/fork/styles.css`, `src/components/SettingsAppearancePage.tsx` | Touch scrolling does not snap, and the arrows update only when an end changes. Upstream tests swipes from card previews and names. |
@@ -1061,7 +1062,7 @@ Historical counts from the PR #84 extraction; `+/-` means insertions/deletions. 
 | `apps/host/herdr-core/adapter.test.ts` | +19/−1 | +0/−0 | Removed fork-only naming test; upstream file restored |
 | `packages/hc/snapshot.test.ts` | +44/−1 | +21/−0 | Removed naming tests and their unused import; runner-hiding tests remain |
 | `apps/host/agents/pi/pi.test.ts` | +17/−1 | +0/−0 | Removed fork-only name lookup test; upstream file restored |
-| `src/components/AgentSidebar.test.tsx` | +32/−7 | +7/−7 | Removed the fork-only Pi session name test and its snapshot import |
+| `src/components/AgentSidebar.test.tsx` | +32/−7 | +7/−7 | Removed the fork-only Pi session name test and its snapshot import. Since then the file is upstream's again, unchanged |
 | `src/lib/i18n.test.ts` | +0/−0 | +1/−1 | Register the extracted pill as a composer dictionary owner; translations unchanged |
 
 `src/fork/api.ts` owns incremental turn fetching/merging, PR checkout and Pi live voice requests. It reuses upstream's authenticated JSON/error helpers: remote-machine routing, cancellation, conditional reads and cache accounting remain unchanged. `src/fork/notifications.ts` owns Android shell alerts and permission state. Browser and native alerts still honor permission and visibility.
@@ -1224,7 +1225,7 @@ Net upstream-file footprint vs `211b76579`, including deletions and existing hoo
 | `src/components/InboxList.tsx` | +36/-16 | Fork inbox rows, places, pictures, hold/menu hooks |
 | `src/components/InboxRail.tsx` | +5/-2 | Back and place mounts |
 | `src/components/Sidebar.tsx` | +39/-22 | Workspace tree helper rows and agent marks |
-| `src/components/AgentSidebar.tsx` | +36/-27 | Roster and helper folding, pane-menu hooks, Speak replies item and mark |
+| `src/components/AgentSidebar.tsx` | +11/-22 (vs `a9f37f769`) | Hidden agents' `AgentRowBody` export and `listEnd` slot, `treeLines` shared from `src/lib/agentRoster.ts` |
 | `src/components/MachineSidebar.tsx` | +18/-19 | Workspace tree replaces redundant agent list; shared footer |
 | `src/components/SettingsDialog.tsx` | +8/-2 | Fork page id, label, help text and page render |
 | `src/components/SettingsAppearancePage.tsx` | +2/-0 | Omarchy row import and mount |

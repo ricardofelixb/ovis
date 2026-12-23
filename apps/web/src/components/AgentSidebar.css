@@ -31,13 +31,12 @@
   .agents-sidebar.is-one-line .agent-item > .agent-actions .sidebar-row-action { width: var(--space-6); }
 }
 
-/* Helper tree-line connectors shared with the fork inbox. */
+/* Helper tree-line elbow/tee/through connectors */
 .agent-item[data-depth]::after,
-.inbox-item[data-depth]::after,
 .agent-helpers::after {
   position: absolute;
   top: 0;
-  inset-inline-start: var(--tree-x, calc(var(--side-box) / 2));
+  inset-inline-start: calc(var(--side-box) / 2);
   width: var(--space-3);
   height: 50%;
   border-inline-start: var(--hairline) solid var(--border-hairline-active);
@@ -46,11 +45,8 @@
   content: "";
   pointer-events: none;
 }
-
-:is(.agent-item, .inbox-item)[data-depth="2"]::after { inset-inline-start: calc(var(--tree-x, calc(var(--side-box) / 2)) + var(--tree-step, var(--space-6))); }
-
+.agent-item[data-depth="2"]::after { inset-inline-start: calc(var(--side-box) / 2 + var(--space-6)); }
 .agent-item[data-more]::after,
-.inbox-item[data-more]::after,
 .agent-helpers[data-more]::after {
   height: 100%;
   border: 0;
@@ -59,12 +55,10 @@
     linear-gradient(var(--border-hairline-active), var(--border-hairline-active)) 0 0 / var(--hairline) 100% no-repeat,
     linear-gradient(var(--border-hairline-active), var(--border-hairline-active)) 0 50% / 100% var(--hairline) no-repeat;
 }
-
-.agent-item[data-through]::before,
-.inbox-item[data-through]::before {
+.agent-item[data-through]::before {
   position: absolute;
   inset-block: 0;
-  inset-inline-start: var(--tree-x, calc(var(--side-box) / 2));
+  inset-inline-start: calc(var(--side-box) / 2);
   width: var(--space-3);
   background: linear-gradient(var(--border-hairline-active), var(--border-hairline-active)) 0 0 / var(--hairline) 100% no-repeat;
   content: "";

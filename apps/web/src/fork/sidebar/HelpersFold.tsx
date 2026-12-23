@@ -26,8 +26,8 @@ function subscribe(changed: () => void): () => void {
 }
 
 /**
- * The agents whose helpers the agent inbox and the workspace tree keep unfolded: the sidebar's own choice on this
- * device (AgentSidebar.tsx), so an agent opened in one list is open in the others.
+ * The agents whose helpers the workspace tree keeps unfolded: the Agents list's own choice on this device
+ * (AgentSidebar.tsx stores it under the same key), so the tree takes what that list opened.
  */
 export function useForkOpenHelpers(): { open: readonly string[]; toggle(key: string): void } {
   const open = useSyncExternalStore(subscribe, openNow, openNow);

@@ -24,9 +24,8 @@
   border-radius: var(--radius-circle);
 }
 
-/* An agent folds its helpers as a workspace folds its worktrees (fork HelpersFace.tsx): its picture is the fold, a
-   button over it that leaves the picture as it is (the keyboard sees the focus ring), and its title says +N. No line under it. */
-[data-fork-fold-sub-agents="true"] .agent-helpers { display: none; }
+/* A workspace tree's agent folds its helpers as a workspace folds its worktrees (fork HelpersFace.tsx): its picture is the
+   fold, a button over it that leaves the picture as it is (the keyboard sees the focus ring), and its title says +N. */
 .fork-helpers-face {
   position: absolute;
   z-index: 1;
@@ -45,14 +44,6 @@
 }
 /* a tab's +N: the label's order, so it follows the name and stays before the end-aligned status dot and 1/2 */
 :is(.header-tabs, .browser-tabs) .tab-strip-tab > .workspace-fold-count { order: 1; }
-
-/* a helper under its agent is its title alone, after the tree's elbow: no picture (its tab chip keeps one), and a
-   level steps in to where the title above it starts */
-.agent-item[data-depth] { --tree-step: calc(var(--space-3) + var(--space-2)); }
-.agent-item[data-depth] .agent-row > .sidebar-mark { display: none; }
-.agent-item:not([data-depth]) > .agent-row { padding-inline-start: 0; }
-.agent-item[data-depth="1"] .agent-row { padding-inline-start: calc(var(--side-box) / 2 + var(--tree-step)); }
-.agent-item[data-depth="2"] .agent-row { padding-inline-start: calc(var(--side-box) / 2 + 2 * var(--tree-step)); }
 
 /* Hidden agents list (fork/hidden/HiddenAgents.tsx) */
 .fork-hidden-agents { margin: 0; padding: 0; list-style: none; }

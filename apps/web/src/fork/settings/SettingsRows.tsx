@@ -44,7 +44,7 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
       {assistantMachines && <AssistantSettings machines={assistantMachines} />}
     </SettingsGroup>}
     {shows("fork-agents") && <SettingsGroup title={t("Agents")} section="fork-agents">
-      {toggle("foldSubAgents", t("Fold sub-agents"), ListTree, t("Sub-agents fold under the agent that started them in the tabs and sidebar, and show only their title."))}
+      {toggle("foldSubAgents", t("Fold sub-agents"), ListTree, t("Sub-agent tabs fold under the agent that started them."))}
       {/* KEEP ON UPSTREAM SYNC: distinct from upstream's "Task for another agent finished" (which only quiets finishes of Ovis tasks.start/assign workers per device); this silences all alerts from any hc parent_pane_id sub-agent on every device. */}
       {toggle("muteSubAgents", t("Mute sub-agents"), BellOff, t("Sub-agents send no alerts; the agent that started them still does. On every device."))}
     </SettingsGroup>}

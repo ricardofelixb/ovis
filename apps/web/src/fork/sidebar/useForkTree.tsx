@@ -12,8 +12,8 @@ export type ForkTreeAgent = SidebarAgent & ForkTreeMarks;
 
 /**
  * Settings → Fold helpers under their agent with Agents under workspaces: each workspace's agents list their helpers
- * under them and fold them into the agent's picture, sharing which agents are open with the Agents list and the
- * agent inbox. With either setting off, the rows are upstream's.
+ * under them and fold them into the agent's picture, sharing which agents are open with the Agents list.
+ * With either setting off, the rows are upstream's.
  */
 export function useForkTree(machineId: string, selectedPaneId: string | null, statusOf: (pane: PaneInfo) => AgentStatus | undefined) {
   const { settings } = useSettings();

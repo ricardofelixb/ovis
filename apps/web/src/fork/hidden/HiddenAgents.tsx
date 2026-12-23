@@ -48,7 +48,7 @@ export function HiddenAgents({ machines, shown, watching, onSelect }: {
         onMouseDownCapture={(event) => { if (event.button === 2 || (event.button === 0 && event.ctrlKey)) event.preventDefault(); }}
         onContextMenu={(event) => onRowContextMenu(event, toggleMenu)}>
         <button type="button" className="agent-select agent-row" disabled={!online} onClick={() => onSelect(machine.id, pane.pane_id)}>
-          <AgentRowBody mark={paneMark(entry)} markKind={null} title={title} name={entry.agent?.name?.trim() || null} context={context} tokens={[]} status={paneStatus(pane)} muted={false} role={pane.agent_role} oneLine={oneLine} twoLineGrid={!oneLine} online={online} selected={false} picked={false} filterContext={false} stateSaid={false} stateOwn={false} />
+          <AgentRowBody mark={paneMark(entry)} markKind={null} title={title} name={entry.agent?.name?.trim() || null} context={context} tokens={[]} status={paneStatus(pane)} muted={false} oneLine={oneLine} twoLineGrid={!oneLine} online={online} selected={false} picked={false} filterContext={false} stateSaid={false} stateOwn={false} />
         </button>
         <div className="agent-actions">
           <button type="button" className="sidebar-row-action row-menu-toggle" aria-label={t("More for {title}", { title })} aria-haspopup="menu" aria-expanded={menu?.key === key} onClick={(event) => toggleMenu(event.currentTarget)}>
