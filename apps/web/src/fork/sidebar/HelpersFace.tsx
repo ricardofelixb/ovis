@@ -3,7 +3,7 @@ import { useT } from "../../lib/i18n.ts";
 /**
  * Settings → Fold helpers under their agent, the way a workspace folds its worktrees (Sidebar.tsx): the agent's
  * picture is the fold, a button over it that leaves the picture as it is, and its row says how many helpers the
- * fold hides (`ForkFoldCount`). The sidebar's and the agent inbox's agent rows.
+ * fold hides (`ForkFoldCount`). The workspace tree's agent rows; a tab's +N uses the count alone (TabStrip.tsx).
  */
 export function ForkHelpersFace({ open, agentTitle, onToggle }: { open: boolean; agentTitle: string; onToggle(this: void): void }) {
   const t = useT();

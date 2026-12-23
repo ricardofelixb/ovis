@@ -9,7 +9,7 @@ interface FamilyRow {
 const keyOf = (row: FamilyRow) => sidebarPinKey(row.machine.id, row.entry.pane.pane_id);
 const parentOf = (row: FamilyRow) => row.entry.pane.parent_pane_id === undefined ? undefined : sidebarPinKey(row.machine.id, row.entry.pane.parent_pane_id);
 
-/** A helper's place in the tree, as the sidebar marks its rows (AgentSidebar.css draws the line); none on an agent's row. */
+/** A helper's place in the tree, as the sidebar marks its rows (component-overrides.css draws the line); none on an agent's row. */
 export interface ForkTree {
   "data-depth"?: number;
   "data-more"?: "";

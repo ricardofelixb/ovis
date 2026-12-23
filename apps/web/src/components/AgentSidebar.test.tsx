@@ -141,7 +141,7 @@ describe("AgentSidebar phone sheet live row", () => {
     setSidebarPins([`local:${paneId}`]);
     try {
       await open();
-      expect(menuItems().map((item) => item.dataset.item).filter((id) => id !== "close")).toEqual(["unpin"]);
+      expect(menuItems().map((item) => item.dataset.item)).toEqual(["unpin"]);
       expect(all('[data-testid="agent-locked"]')).toHaveLength(0);
     } finally {
       await act(async () => { setSidebarPins([]); });
@@ -228,7 +228,7 @@ describe("AgentSidebar phone sheet live row", () => {
     setSidebarPins([]);
     try {
       await open();
-      const ids = () => menuItems().map((item) => item.dataset.item).filter((id) => id !== "close");
+      const ids = () => menuItems().map((item) => item.dataset.item);
       const run = async (id: string) => {
         await act(async () => { menuItem(id).click(); });
         await openRowMenu();
@@ -259,7 +259,7 @@ describe("AgentSidebar phone sheet live row", () => {
     groupSetting(false, { [`local:${paneId}`]: "Tasks" });
     await open();
     expect(groupHeadings()).toEqual([]);
-    expect(menuItems().map((item) => item.dataset.item).filter((id) => id !== "close")).toEqual(["pin"]);
+    expect(menuItems().map((item) => item.dataset.item)).toEqual(["pin"]);
   });
 
   it("draws a row under its named group and moves it from the row's menu (#2431)", async () => {
@@ -270,11 +270,11 @@ describe("AgentSidebar phone sheet live row", () => {
       await openRowMenu();
     };
     expect(groupHeadings()).toContain("Tasks");
-    expect(menuItems().map((item) => item.dataset.item).filter((id) => id !== "close")).toEqual(["pin", "group:Agents", "ungroup"]);
+    expect(menuItems().map((item) => item.dataset.item)).toEqual(["pin", "group:Agents", "ungroup"]);
     await run("group:Agents");
     expect(groupHeadings()).toContain("Agents");
     expect(groupHeadings()).not.toContain("Tasks");
-    expect(menuItems().map((item) => item.dataset.item).filter((id) => id !== "close")).toEqual(["pin", "group:Tasks", "ungroup"]);
+    expect(menuItems().map((item) => item.dataset.item)).toEqual(["pin", "group:Tasks", "ungroup"]);
     await run("ungroup");
     expect(groupHeadings()).toEqual([]);
   });
@@ -293,7 +293,7 @@ describe("AgentSidebar phone sheet live row", () => {
     groupSetting(true);
     await page.render(view(roster({ role: "background" })));
     await act(async () => { rowOf(paneId).querySelector('[class="sidebar-row-action row-menu-toggle"]')!.click(); });
-    expect(menuItems().map((item) => item.dataset.item).filter((id) => id !== "close")).toEqual(["pin"]);
+    expect(menuItems().map((item) => item.dataset.item)).toEqual(["pin"]);
   });
 
   it("opens a folded group a row is moved into, so the row stays in sight (#2431)", async () => {
@@ -1040,25 +1040,6 @@ describe("AgentSidebar fold memory", () => {
     });
     expect(hidden()).toBe(true);
     expect(focusHeading).toHaveBeenCalledTimes(1);
-  });
-
-  it("with Fold sub-agents on, a focused blocked helper that folds hands its focus to its parent's fold control, not the hidden Helpers line", async () => {
-    stored.set("ovis:fork-settings", JSON.stringify({ foldSubAgents: true }));
-    const helperIs = (status: AgentStatus) => roster().map((machine) => ({ ...machine, snapshot: machine.snapshot && {
-      ...machine.snapshot, panes: machine.snapshot.panes.map((pane) => pane.pane_id === "w1E:p1" ? { ...pane, agent_status: status, parent_pane_id: "w1D:p1", acp_child: true as const } : pane),
-    } }));
-    const list = (machines: Machine[]) => <SettingsProvider>
-      <SidebarFilterProvider value={{ filter: inactive, reportBranches: () => {} }}>
-        <AgentSidebar machines={machines} selectedMachineId="local" selectedPaneId={null} stateWord={(machine) => machine.state} onSelect={() => {}} />
-      </SidebarFilterProvider>
-    </SettingsProvider>;
-    await page.render(list(helperIs("blocked")));
-    const face = one('[data-pane="w1D:p1"] .fork-helpers-face');
-    const focusFace = spyOn(face, "focus");
-    await act(async () => { rowOf("w1E:p1").querySelector<HTMLButtonElement>(".agent-select")!.focus(); });
-    await page.render(list(helperIs("idle")));
-    expect(rowOf("w1E:p1").hidden).toBe(true);
-    expect(focusFace).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a background row's element when it becomes blocked and moves up, so its focus and open menu stay", async () => {
