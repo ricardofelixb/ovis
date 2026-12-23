@@ -1,6 +1,28 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `eb258d4f9e51a40abd6fd199224e32bd030e8b73`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a9f37f769fe8f0204aea3309301820f2eaf2a55d`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to a9f37f769
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Feed waiting questions into upstream's push alert handler. Keep `StatusHubOptions`, the sub-agent mute and the inbox hook. |
+| `apps/web/src/App.tsx` | Read raw status for incoming events while keeping hidden agents in the full roster used by alerts. |
+| `apps/web/src/AppPaneSlots.tsx` | Keep OpenCode and zoe drag handling. Pass the agent's actual status into Chat, separate from the waiting mark. |
+| `apps/web/src/lib/useAlertSignals.ts` | Route waiting-question alerts through the existing sub-agent mute. Keep upstream's separate worker-finish policy. |
+
+No fork feature was replaced. Upstream did not change the lockfile.
+
+## Upstream sync to f6a71e452
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Restore local mutes by socket and runtime lifetime as upstream does. Keep the fork's sub-agent muting and the inbox widget's push hook. |
+| `apps/host/runtime/capabilities.ts` | Use upstream's prompt-screen rules, including reads just after Claude Code rests on Herdr. Keep the fork's runtime labels. |
+| `apps/host/services/machines/remote-bundle.ts`, `apps/host/services/machines/remote-bundle.test.ts` | Use upstream's helper download errors and retry coverage. Keep source builds, revision validation and the release-version alias. |
+| `apps/web/src/lib/notifications.ts` | Use upstream's dismissal of resolved phone alerts where the push plugin supports it. Keep alerts and permission handling for the companion without the push plugin. |
+
+`953e38db7` replaces the fork's `DETECTED_PROMPT_CARDS` dispatch table with `READ_ON_HERDR`. The fork's `Mute sub-agents` switch still applies to all alerts from child panes, independently of upstream's per-pane mutes and worker-finish alerts. Upstream did not change the lockfile.
 
 ## Upstream sync to eb258d4f9
 

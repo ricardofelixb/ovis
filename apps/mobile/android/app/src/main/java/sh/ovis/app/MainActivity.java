@@ -55,10 +55,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import sh.ovis.push.AccountRing;
+import sh.ovis.push.AlertPages;
 import sh.ovis.push.AlertProof;
 import sh.ovis.push.OvisMessagingService;
+import sh.ovis.push.PcPage;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends BridgeActivity implements PcPage {
     private static final String BAR_COLOR_SCRIPT =
         "(() => {" +
         "  if (window !== window.top) return;" +
@@ -310,6 +312,14 @@ public class MainActivity extends BridgeActivity {
     /** Whether the page of the PC `origin` is what this activity shows (Home.pcShown): where an SSH tunnel's failure may put its error page. */
     boolean showsPc(String origin) {
         return Home.pcShown(screen, home) && origin != null && origin.equals(PCStore.current(this));
+    }
+
+    /** The saved PC whose page is loaded now, for its alerts (OvisPush): null for the app's own pages and an error page. */
+    @Override
+    public String shownPc() {
+        WebView view = bridge == null ? null : bridge.getWebView();
+        String url = view == null ? null : view.getUrl();
+        return url == null || url.equals(bridge.getErrorUrl()) ? null : Home.alertsPc(url, PCStore.current(this), BuildConfig.APP_ORIGIN);
     }
 
     /** Whether this activity is on its way out to another screen (reopen). */
@@ -1269,7 +1279,8 @@ public class MainActivity extends BridgeActivity {
             PCStore.saved(this),
             PCStore.current(this),
             shown,
-            intent.getStringExtra(OvisMessagingService.EXTRA_ORIGIN),
+            AlertPages.of(intent),
+            PCStore.ids(this),
             intent.getStringExtra(OvisMessagingService.EXTRA_SERVER_ID),
             intent.getStringExtra(OvisMessagingService.EXTRA_MACHINE),
             intent.getStringExtra(OvisMessagingService.EXTRA_WORKSPACE),

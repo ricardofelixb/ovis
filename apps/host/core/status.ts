@@ -24,13 +24,14 @@ import type { TurnEvent } from "../approvals/hub.ts";
 import { CompletionTracker } from "../panes/completion.ts";
 import { CopilotActivity } from "../panes/copilot-activity.ts";
 import { listHcMachines, startMachineBridge } from "../herdr-core/machine-bridge.ts";
-import { coreConnection, hcMachine } from "../herdr-core/runtime.ts";
+import { coreConnection, coreIdentity, hcMachine } from "../herdr-core/runtime.ts";
 import { capabilities, checksPromptCards, readsPromptCards } from "../runtime/capabilities.ts";
 import { cardPace } from "./card-pace.ts";
+import { createPaneAlert } from "./pane-alert.ts";
 import { StatusVerification } from "./status-verification.ts";
 import type { SessionManager } from "./session-manager.ts";
 import { type CollieBook, namingCollies } from "./collies.ts";
-import { Finishes, type FinishOwners } from "../panes/finishes.ts";
+import { Finishes, type FinishOwners, herdrLifetime } from "../panes/finishes.ts";
 import { LOCAL_MACHINE } from "../../../packages/protocol/machines.ts";
 import type { SeenFinish } from "../../../packages/protocol/seen.ts";
 import { forgetPaneTranscriptState, forgetTranscriptState } from "../panes/transcript-state.ts";
@@ -44,7 +45,7 @@ import { processStartUpperBoundAsync } from "../platform/process-start.ts";
 import type { DeviceStore } from "../services/access/devices.ts";
 import { createGjcStatus, gjcPanes, gjcTurnAfter, readOmoSnapshot, reconcileProviderStatus } from "../agents/gjc/gjc-status.ts";
 import { createLettaStatus, lettaPanes, lettaTitleName } from "../agents/letta/letta-status.ts";
-import { paneGet, paneRead, sessionSnapshot } from "../herdr/client.ts";
+import { herdrSocketPath, paneGet, paneRead, sessionSnapshot } from "../herdr/client.ts";
 import { AgyStatus } from "../agents/agy/agy-status.ts";
 import { resolveAgent } from "../agents/common/pane-context.ts";
 import { versionSourceOf } from "../panes/pane-agent.ts";
@@ -96,8 +97,10 @@ const VERSION_RETRY_MS = 60 * 60_000;
  */
 const CARD_READ_MS = 1000;
 const CARD_UNWATCHED_EVERY = 3;
+/** how long after it came to rest a screen is still looked at (readsPromptCards): two rounds of the panes nobody watches */
+const CARD_RESTED_MS = 2 * CARD_UNWATCHED_EVERY * CARD_READ_MS;
 
-export function createStatusHub<Owner, Lease>({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, observed, paneGone: paneEnded, workers, usage, usageLogin, collies }: {
+export function createStatusHub<Owner, Lease>({ options, sessions, devices, preferences, clients, present, pending, drainPending, holdPendingPane, paneMoved, observed, paneGone: paneEnded, workers, usage, usageLogin, collies, asking }: {
   options: StatusHubOptions;
   sessions: SessionManager;
   devices: DeviceStore;
@@ -117,11 +120,14 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   usage: UsageService;
   usageLogin: UsageLoginService;
   collies?: Pick<CollieBook, "marked"> | undefined;
+  /** whether a question card of the agent in this terminal waits for the person (asks.ts) */
+  asking?: (terminal: string) => boolean;
 }) {
   const { lifetime, currentHerdrLifetime } = sessions;
   const canDeliver = (id: string | null | undefined): boolean => id === null || (id === undefined ? !devices.gated : devices.has(id));
   const alertWebhook = createAlertWebhook({ stateDir: options.stateDir ?? defaultStateDir(), canDeliver });
-  const mutes = lifetime.register(keepPaneMutes(options.stateDir ?? defaultStateDir(), preferences), kept => kept.resetLocal());
+  const mutes = lifetime.register(keepPaneMutes(options.stateDir ?? defaultStateDir(), preferences,
+    () => lifetime.known === null ? undefined : { place: coreIdentity()?.socket ?? herdrSocketPath(), life: herdrLifetime(lifetime.known) }), kept => kept.resetLocal());
   // fork: keep on upstream sync — tracks hc parent_pane_id across push seed/resync/moved for muteSubAgents (distinct from upstream worker-finish)
   const alertPanes = forkAlertPanes();
   // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
@@ -228,11 +234,14 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     (pane, panes) => waitingCard(pane, panes, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: cardOpenCode, ompLookups: cardOmp }),
     (paneId, waiting) => { if (current()) cardChanged(paneId, waiting); },
   ), next => { cards = next; });
-  const cardsReadOn = (pane: HerdrPane): boolean => readsPromptCards(capabilities(), pane);
-  const alert = (paneId: string, status: AgentStatus): void => {
-    const reported = failures.display(paneId, status);
-    push.onStatus(paneId, cards.alerted(paneId, reported), "local", reported).catch(logPushError);
-  };
+  /** when each agent at rest came to it */
+  const restedAt = lifetime.map<string, number>();
+  const statusNow = options.statusNow ?? Date.now;
+  const cardsReadOn = (pane: HerdrPane): boolean => readsPromptCards(capabilities(), pane, statusNow() - (restedAt.get(pane.pane_id) ?? -Infinity) < CARD_RESTED_MS);
+  const alert = lifetime.register(createPaneAlert({
+    push, logPushError: (error) => { logPushError(error); }, display: (paneId, status) => failures.display(paneId, status), cards: () => cards,
+    asking: (paneId) => { const occupant = roster.finishOwner(paneId); return !!occupant?.agent && asking?.(occupant.terminal_id) === true; },
+  }), told => told.reset());
   /** Before a pane's address goes: push must not take a question carried there to the new one, where no read would end it. */
   const uncarry = (paneId: string): void => {
     const status = cards.uncarry(paneId);
@@ -259,7 +268,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
       // A question found on the screen may be the new conversation's own. Alerted for already, it is not news to push
       // until a read of the screen says otherwise (apps/host/panes/card-waits.ts).
       carried = cardsReadOn(pane) && push.toldQuestion(id) && cards.carry(id, pane.agent_status);
-      push.newConversation(carried ? { ...pane, agent_status: "blocked" } : pane);
+      push.newConversation(carried || alert.asking(id) ? { ...pane, agent_status: "blocked" } : pane);
     } else if (change === "terminal" || (change === "agent" && cards.asks(id))) push.closed(id);
     else if (change === "absent") uncarry(id);
     if (!carried) cards.forget(id);
@@ -268,6 +277,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     agy.forget(id);
     codex.working(id, false);
     claudeEnds.forget(id);
+    restedAt.delete(id);
     if (change === "absent") {
       failures.forget(id);
       codexChoices.delete(id);
@@ -283,7 +293,6 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     }
   }, pane => completions.restoredChange(pane)), state => state.reset());
   completions.ownerOf = id => roster.finishOwner(id);
-  const statusNow = options.statusNow ?? Date.now;
   function newLifetime(paneId: string, keep: string | null): void {
     const held = waits.waiting(paneId);
     const seen = roster.lastEvent(paneId);
@@ -790,6 +799,10 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     // the rows say what it waits on from the next snapshot
     broadcastAll({ type: "session-changed" });
   }
+  /** A question card began to wait in the pane, or stopped (asks.ts). A pane that ended took its question along, and its end is told. */
+  function askChanged(paneId: string, waiting: boolean): void {
+    if (roster.finishOwner(paneId)) alert.askChanged(paneId, waiting, alertStatus(completions.current(paneId) ?? roster.pane(paneId)?.agent_status ?? "unknown", waitingOn(paneId)));
+  }
   /** never two reads at once: a slow read skips a tick rather than pile up */
   let cardReading: Promise<void> | null = null;
   const codexLookTimers = lifetime.set<ReturnType<typeof setTimeout>>(clearTimeout);
@@ -819,8 +832,9 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   };
   /**
    * Read: a pane whose agent works or has reported nothing (Codex's question, Claude Code's folder trust), and one that
-   * waits; never an agent at rest or one that reports blocked itself. The panes are the newest snapshot's, with each
-   * agent and status as its own reports made them since, so no snapshot is taken for a read.
+   * waits; never one that reports blocked itself or an agent at rest, but for a Claude that just came to it on Herdr. The
+   * panes are the newest snapshot's, with each agent and status as its own reports made them since, so no snapshot is
+   * taken for a read.
    */
   function cardTick(only?: ReadonlySet<string>, followUp = false): Promise<void> {
     const valid = lifetime.capture();
@@ -871,6 +885,8 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     const generation = roster.lifetime(paneId);
     const current = () => !stopped && valid() && roster.lifetime(paneId) === generation;
     cards.reported(paneId, raw);
+    if (!isAgentAtRest(raw)) restedAt.delete(paneId);
+    else if (!restedAt.has(paneId)) restedAt.set(paneId, statusNow());
     turns.get(paneId)?.report(agent, raw);
     // back at work, the agent has had its answer, maybe from a terminal: the same prompt on
     // its screen after this is another asking, which an answer to the old card must not take.
@@ -1053,6 +1069,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     codexChoices.delete(id);
     lettaTitled.delete(id);
     lettaRests.delete(id);
+    restedAt.delete(id);
     forgetPromptAsking(id);
     options.openCodeState?.forget(id);
     releaseOpenCodePane(id);
@@ -1066,12 +1083,17 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     uncarry(from);
     roster.moved(from, to);
     launchedAgents.moved(from, to);
+    alert.moved(from, to);
     const destination = completions.moved(from, to);
     if (destination === undefined) {
       turns.moved(from, to);
       codex.moved(from, to);
       claudeEnds.moved(from, to);
       waits.moved(from, to);
+      // The wait for an open question ends with the old address (cards.forget): read from now on, it is found again.
+      // With none open the old time goes along: a rest that is over stays over.
+      const rested = restedAt.get(from);
+      if (rested !== undefined) restedAt.set(to, cards.waiting(from) ? statusNow() : rested);
     } else {
       // A report from the new address beat the move. Its new turn must not
       // inherit a delayed stop, failure or wait from the old address.
@@ -1195,7 +1217,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     if (local && shown && present.size > 0) workers?.seen(finish.pane);
     push.finishRead(finish.pane, { shown, marked: local && capabilities().seen === "label" }, finish.pc);
   }
-  return { push, alertWebhook, finishRead, atWork, finishAlertChanged,
+  return { push, alertWebhook, finishRead, atWork, finishAlertChanged, askChanged,
     get omo() { return omo; },
     get gjc() { return gjc; },
     get letta() { return letta; },
