@@ -1,5 +1,4 @@
 apply plugin: 'com.android.application'
-apply from: '../fork/assistant/assistant.gradle'
 
 // The hosted shell's origin (BuildConfig.APP_ORIGIN): the one `bun run build:web` gave the app's pages
 // from OVIS_APP_URL, written to hosted-origin.properties (apps/mobile/scripts/hosted-origin.ts), else app.ovis.sh.
