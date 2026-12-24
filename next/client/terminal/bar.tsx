@@ -140,7 +140,7 @@ export function KeyBar({ box, shown, pc, does }: { box: TerminalBox; shown: Show
       case "key": return <Key key={id} name={id} uses={isOwn(item) && "key_bar_own_key"} label={named || t.keys[item.key] ? t.pressKey(item.modifiers ? keyBarItemLabel({ type: "key", key: item.key, modifiers: item.modifiers }) : t.keys[item.key] ?? item.key) : undefined}
         act={() => { if (item.key === "Enter" && !item.modifiers) enter(); else press(item); }} {...again(item)}>{cap ?? (item.modifiers ? null : ICONS[item.key]) ?? keyBarItemLabel(item)}</Key>;
       case "modifier": {
-        const { modifier } = item, held = shown.latch.held[modifier], locked = shown.latch.locked[modifier], name = { ctrl: "Ctrl", alt: "Alt", shift: "Shift" }[modifier];
+        const { modifier } = item, held = shown.latch.held[modifier] === true, locked = shown.latch.locked[modifier], name = keyBarItemLabel(item);
         return <Key key={id} name={id} label={locked ? t.keyLocked(name) : name} pressed={held} act={() => box.hold(modifier)}>{name}{locked && <Lock size={8} className="absolute bottom-0.5 text-accent" />}</Key>;
       }
       case "steps": return <Key key={id} name={id} uses="key_bar_own_key" label={t.pressKey(keyBarItemLabel({ type: "steps", steps: item.steps }))} act={() => press(...item.steps)}>{cap ?? keyBarItemLabel(item)}</Key>;
