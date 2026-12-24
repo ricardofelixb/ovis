@@ -30,7 +30,7 @@ export function needsHerdr(file: string): boolean {
 }
 
 export function testFiles(cwd = repo): string[] {
-  const roots = ["apps/web/src", "server", "scripts", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "apps/tui", "packages"];
+  const roots = ["apps/web/src", "server", "scripts", "apps/telemetry", "apps/push-relay", "apps/relay", "apps/host", "apps/cli", "packages", "next"];
   return roots.flatMap((root) => [...new Bun.Glob(`${root}/**/*.test.{ts,tsx}`).scanSync({ cwd })]).sort();
 }
 

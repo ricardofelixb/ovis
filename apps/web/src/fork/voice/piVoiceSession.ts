@@ -10,7 +10,6 @@ import { nativeLiveCall, nativeLiveCallMuted, onNativeLiveCallAction } from "../
 import { BrowserLiveMedia } from "../../lib/piVoiceMedia.ts";
 import { getTransport, type WebSocketLike } from "../../lib/transport.ts";
 import { appCallReady, claimAppCall, hasAssistantPlugin, type CallMirror } from "../assistant/callMirror.ts";
-import { micErrorReason } from "../../lib/voice.ts";
 import { playVoiceChime, primeVoiceChime } from "../../lib/voiceChime.ts";
 
 /**
@@ -387,7 +386,7 @@ function open({ machineId, paneId, label, voice }: CallTarget, muted = false): v
     },
     (error: unknown) => {
       // a refusal reads as one, a missing or busy microphone as that, as dictation tells them apart
-      const reason = error instanceof DOMException ? micErrorReason(error.name) : "no_mic";
+      const reason = error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError") ? "permission" : "no_mic";
       if (call === started) finish({ kind: reason === "permission" ? "denied" : "no_mic" });
     },
   );

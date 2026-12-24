@@ -1,6 +1,6 @@
 import { isPiVoice, type PiVoice } from "../../../../../packages/protocol/pi-voice.ts";
 
-import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../../lib/keyBar.ts";
+import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../../../../../packages/terminal/keyBar.ts";
 
 export const REPLY_ANIMATIONS = ["paragraph", "word"] as const;
 export type ReplyAnimation = typeof REPLY_ANIMATIONS[number];

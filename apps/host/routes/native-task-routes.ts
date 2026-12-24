@@ -8,7 +8,7 @@ import { DELEGATION_ENDED } from "../../../packages/protocol/delegation.ts";
 import { sameBoundSession } from "../../../packages/protocol/live-session.ts";
 import type { HerdrPane, SessionSnapshot } from "../../../packages/protocol/protocol.ts";
 import { firstMessageFault, hasNoControlCharacters } from "../../../packages/protocol/launch-rules.ts";
-import { agentInFront, agentOf, type AgentRun, claudeDialogClosed, claudeDialogOpen, codexHostRefusal, codexVersionRefusal, DelegationRefused, NativeTaskError, pinTarget, seenWorker, targetRefusals } from "../core/index.ts";
+import { agentInFront, agentOf, type AgentRun, boundTo, claudeDialogClosed, claudeDialogOpen, codexHostRefusal, codexVersionRefusal, DelegationRefused, NativeTaskError, pinTarget, seenWorker, targetRefusals } from "../core/index.ts";
 import { agyFirstTask, agySameConversation } from "../panes/agy-selection.ts";
 import { claudeInputBoxContent } from "../agents/claude/claude-input.ts";
 import { codexStartScreenUnused } from "../agents/common/start-screen.ts";
@@ -165,7 +165,7 @@ export async function openWorker(route: RouteRequest, input: WorkerLaunch, lifet
     const target = await pinTarget(roster, to);
     if (target && target.agent !== input.agent) return "changed" as const;
     if (target && target.pin.binding !== (binding ??= target.pin.binding)) {
-      const same = input.agent === "agy" ? await agySameConversation(pane, lifetime, binding, target.pin.binding) : sameBoundSession(binding, target.pin.binding);
+      const same = input.agent === "agy" ? await agySameConversation(pane, lifetime, binding, target.pin.binding) : boundTo(target, binding) || sameBoundSession(binding, target.pin.binding);
       if (!same) return "changed" as const;
       binding = target.pin.binding;
     }
@@ -235,7 +235,7 @@ async function openOnPc(route: RouteRequest): Promise<Response> {
   const { request, ctx, permissions } = route;
   setRequestRoute(WORKER_PATH);
   if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
-  if (route.readOnly || !(permissions.owner || route.bridgeAuthorized) || !stillDrives(route)) return denied();
+  if (route.readOnly || !permissions.owner || !stillDrives(route)) return denied();
   const input: unknown = await request.json().catch(() => null);
   if (!isJsonObject(input) || !only(input, ["workspaceId", "agent", "label"]) || !text(input["workspaceId"])
     || !taskAgent(input["agent"]) || (input["label"] !== undefined && (!text(input["label"]) || input["label"].length > 80 || !hasNoControlCharacters(input["label"])))) {
@@ -274,7 +274,7 @@ function workerAtRest(pane: HerdrPane | undefined): boolean {
 async function existingWorker(snapshot: SessionSnapshot, pane: HerdrPane | undefined, input: TaskAssignRequest) {
   const { to } = input;
   const target = pane?.agent === input.agent ? await pinTarget(snapshot, to) : null;
-  if (!target || target.pin.binding !== input.target) {
+  if (!target || !boundTo(target, input.target)) {
     return { failure: { state: "needs_terminal" as const, reason: "task_target_changed" } };
   }
   if (!workerAtRest(pane)) return { failure: { state: "needs_terminal" as const, reason: "task_worker_busy" } };
@@ -334,7 +334,7 @@ async function handoff(route: RouteRequest, input: TaskStart | TaskAssignRequest
         return;
       }
       const message = input.prompt + "\n\nOvis task " + id + ". Before finishing, use the ovis-workspace skill to report the result with tasks.report. Include relative paths to any artifacts.";
-      const made = delegations.delegate({ pane: parent.pane_id, terminal: source.terminal_id, grant: route.permissions.terminalGrant(false) },
+      const made = delegations.delegate({ pane: parent.pane_id, terminal: source.terminal_id, grant: route.permissions.terminalGrant() },
         to, message, id, ["native-task", id], { from: agentOf(current, parent.pane_id), to: target.agent, status: worker.agent_status, taskId: id }, target.pin);
       tasks.attach(id, seen, made.delegation, message);
       return;
@@ -354,7 +354,7 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
   if (pathname === ARTIFACT_PATH) {
     setRequestRoute(pathname);
     if (request.method !== "POST") return badRequest("method_not_allowed", "use POST");
-    if (route.readOnly || !(route.permissions.owner || route.bridgeAuthorized) || !stillDrives(route)) return denied();
+    if (route.readOnly || !route.permissions.owner || !stillDrives(route)) return denied();
     const body: unknown = await request.json().catch(() => null);
     if (!isJsonObject(body) || !only(body, ["id", "path"]) || !text(body["id"]) || !text(body["path"])) {
       return badRequest("invalid_task", "Pass the task ID and a published artifact path.");
@@ -368,7 +368,7 @@ export async function nativeTaskRoutes(route: RouteRequest): Promise<RouteAnswer
   const action = pathname.slice(TASK_PATH.length);
   if (!["", "/start", "/assign", "/cancel", "/report"].includes(action)) return NO_ROUTE;
   setRequestRoute(pathname);
-  if (route.readOnly || route.bridgeAuthorized || ctx.peer.kind === "channel" || !stillDrives(route)) return denied();
+  if (route.readOnly || !stillDrives(route)) return denied();
   const { nativeTasks: tasks, delegations, passiveSnapshot } = ctx.services.core;
   try {
     if (action === "") {

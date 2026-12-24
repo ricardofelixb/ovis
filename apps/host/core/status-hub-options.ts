@@ -1,5 +1,4 @@
 import type { SshCandidatesOptions } from "../services/machines/ssh-candidates.ts";
-import type { HerdrMachineProfile } from "../services/machines/herdr-profiles.ts";
 import type { OrderSequence } from "../platform/order-sequence.ts";
 import type { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import type { Telemetry } from "../services/telemetry.ts";
@@ -13,15 +12,12 @@ export interface StatusHubOptions {
   machines?: boolean;
   pcUpdateTimings?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number };
   sshCandidates?: SshCandidatesOptions;
-  herdrProfiles?: () => Promise<HerdrMachineProfile[]>;
   alertTiming?: Partial<AlertTiming>;
   serverId?: () => string | undefined;
   pushLoopbackHttp?: boolean;
   backgroundWait?: { grace: number; limit: number };
   statusNow?: () => number;
-  desktopActivity?: boolean;
   openCodeState?: OpenCodePromptState;
-  herdrIdentity?: () => string | null;
   opencodeDb?: string;
   openCodeStateDir?: string;
   orderSequence?: OrderSequence;

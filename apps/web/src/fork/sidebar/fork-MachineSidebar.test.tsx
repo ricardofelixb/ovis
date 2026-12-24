@@ -13,8 +13,8 @@ const laptop = { id: "local", kind: "local", name: "Laptop", state: "connected",
 
 function Sidebar() {
   return createElement(MachineSidebar, {
-    machines: [laptop], selectedMachineId: "local", selectedPaneId: null, screenMachineId: null, onScreen: () => {}, activity, actions,
-    onSelect: () => {}, onNew: () => {}, onSetup: () => {}, onUsageLogin: () => {},
+    machines: [laptop], selectedMachineId: "local", selectedPaneId: null, screenMachineId: null, onComputer: () => {}, activity, actions,
+    onSelect: () => {}, onNew: () => {}, onUsageLogin: () => {},
   });
 }
 

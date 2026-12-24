@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { migrateKeyBarItems } from "../../lib/keyBar.ts";
+import { migrateKeyBarItems } from "../../../../../packages/terminal/keyBar.ts";
 import { loadSettings, PHONE_TABS_STORAGE_KEY, saveSettings } from "../../lib/settings.ts";
 import { DEFAULT_SETTINGS } from "../../lib/settings-model.ts";
 import { sanitizeSettings } from "../../lib/settings-sanitize.ts";

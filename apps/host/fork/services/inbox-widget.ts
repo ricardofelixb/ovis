@@ -61,7 +61,7 @@ export function paneLastWords(stores: ConversationStores, endpoint: (machineId: 
     if (machineId === "local") {
       const words: Record<string, string | null> = {};
       await Promise.all(paneIds.map(async (paneId) => {
-        const read = paneConversation(paneId, stores.codexHome, { prompts: 1 }, stores.devinDbPath, stores.opencodeDb, stores.hermesHome, stores.grokHome, stores.museData)
+        const read = paneConversation(paneId, stores.codexHome, { prompts: 1 }, stores.opencodeDb, stores.hermesHome, stores.grokHome)
           .then((conversation) => shownWords(summaryOf(conversation.turns)));
         const late = new Promise<undefined>((resolve) => AbortSignal.timeout(WORDS_READ_MS).addEventListener("abort", () => resolve(undefined)));
         const said = await Promise.race([read, late]).catch(() => undefined);
