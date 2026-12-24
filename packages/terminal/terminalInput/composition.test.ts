@@ -514,6 +514,30 @@ it("Safari measures a key's still open 229 edit from the caret the input method 
   expect(e.sent).toEqual(["（）", "\x1b[D", "x"]);
 });
 
+it("Safari's syllables after Cmd+A are sent from the first one, also when one was composed before it", () => {
+  const e = fixture({ platform: { platform: "MacIntel", userAgent: "AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15" } });
+  editors.push(e);
+  const { textarea } = e.term;
+  // it puts a syllable in, then each change over the one before, and tells of the key after that
+  const syllable = (...parts: string[]) => parts.forEach((data, at) => {
+    const inputType = at === 0 ? "insertText" : "insertReplacementText", from = at === 0 ? textarea.selectionStart : textarea.selectionStart - 1;
+    dispatch(textarea, "beforeinput", { inputType, data });
+    textarea.value = textarea.value.substring(0, from) + data + textarea.value.substring(textarea.selectionEnd);
+    textarea.selectionStart = textarea.selectionEnd = from + 1;
+    dispatch(textarea, "input", { inputType, data });
+    dispatch(textarea, "keydown", { keyCode: 229 });
+    dispatch(textarea, "keyup", { keyCode: 229 });
+  });
+  syllable("ㅈ", "주", "줄");
+  // what the browser does with a Cmd+A nobody took
+  if (!dispatch(textarea, "keydown", { key: "a", keyCode: 65, metaKey: true }).defaultPrevented) textarea.selectionStart = 0;
+  syllable("ㄱ", "가");
+  syllable("ㄴ", "나");
+  dispatch(textarea, "keydown", { key: "Enter", keyCode: 13 });
+  jest.runAllTimers();
+  expect(e.sent.join("")).toBe("줄가나\r");
+});
+
 it("sends no move for a caret over text no edit put in the textarea", () => {
   const e = pairedEditor();
   // iOS's held-Backspace space, a copy's selection: put there without an edit, never sent
@@ -892,6 +916,75 @@ describe("Samsung Keyboard on Android", () => {
     expect(e.sent.join("")).toBe("1q2w33ee");
   });
 
+  // WebView 133 on Android 16, Gboard: of 200 letters tapped 150 ms apart, two or three came after the timer
+  it("sends each letter once, and a Backspace, also when its edit comes after the timer that its keydown set", () => {
+    const { e, textarea, insert } = samsung();
+    const key = { key: "Unidentified", keyCode: 229 };
+    const late = (edit: () => void) => {
+      dispatch(textarea, "keydown", key);
+      jest.runAllTimers();
+      edit();
+      jest.runAllTimers();
+      dispatch(textarea, "keyup", key);
+      jest.runAllTimers();
+    };
+    for (const data of "aab") late(() => insert(data));
+    late(() => {
+      dispatch(textarea, "beforeinput", { inputType: "deleteContentBackward", data: null });
+      textarea.value = "aa";
+      textarea.selectionStart = textarea.selectionEnd = 2;
+      dispatch(textarea, "input", { inputType: "deleteContentBackward", data: null });
+    });
+    expect(e.sent).toEqual(["a", "a", "b", "\x7f"]);
+  });
+
+  it("sends a word once that the keyboard begins to compose after the timer that its keydown set", () => {
+    const { e, textarea, recompose } = samsung();
+    dispatch(textarea, "keydown", { key: "Unidentified", keyCode: 229 });
+    jest.runAllTimers();
+    recompose("", ["\u314e", "\ud558", "\ud55c"], "region");
+    dispatch(textarea, "keyup", { key: "Unidentified", keyCode: 229 });
+    jest.runAllTimers();
+    expect(e.sent).toEqual(["\ud55c"]);
+  });
+
+  for (const late of [true, false]) {
+    it(`sends the space typed right after a syllable once (${late ? "after" : "before"} the syllable's deferred send)`, () => {
+      const { e, textarea, insert, recompose } = samsung();
+      const key = { key: "Unidentified", keyCode: 229 };
+      for (let i = 0; i < 2; i++) {
+        recompose("", ["\u314e", "\ud558", "\ud55c"], "region");
+        dispatch(textarea, "keydown", key);
+        if (late) jest.runAllTimers();
+        insert(" ");
+        dispatch(textarea, "keyup", key);
+        jest.runAllTimers();
+      }
+      expect(e.sent.join("")).toBe("\ud55c \ud55c ");
+    });
+  }
+
+  it("sends two syllables and a space once each, where the space comes between the syllables' deferred sends", () => {
+    const { e, textarea, insert, preedit } = samsung();
+    const key = { key: "Unidentified", keyCode: 229 };
+    const syllable = (data: string, head: string) => {
+      dispatch(textarea, "compositionstart", { data: "" });
+      preedit(data, head);
+      dispatch(textarea, "compositionend", { data });
+    };
+    syllable("\uac00", "");
+    setTimeout(() => {
+      expect(e.sent).toEqual(["\uac00"]);
+      insert(" ");
+    }, 0);
+    syllable("\ub098", "\uac00");
+    dispatch(textarea, "keydown", key);
+    jest.runAllTimers();
+    dispatch(textarea, "keyup", key);
+    jest.runAllTimers();
+    expect(e.sent.join("")).toBe("\uac00\ub098 ");
+  });
+
   for (const first of [{ key: "1", keyCode: 49 }, { key: "a", keyCode: 65 }]) {
     for (const joint of [true, false]) {
       const text = first.key + "q";
@@ -978,6 +1071,18 @@ describe("Samsung Keyboard on Android", () => {
     dispatch(textarea, "compositionupdate", { data: "status!" });
     dispatch(textarea, "beforeinput", { inputType: "insertCompositionText", data: "status!", isComposing: true });
     expect(e.view.textContent).toBe("status!");
+  });
+
+  it("sends nothing of a right-click's selection while a letter's keyup is still to come", () => {
+    const { e, textarea, insert } = samsung();
+    dispatch(textarea, "keydown", { key: "Unidentified", keyCode: 229 });
+    insert("a");
+    jest.runAllTimers();
+    Object.assign(e.host, { selectionText: () => "status" });
+    dispatch(e.host.element, "contextmenu", { button: 2 });
+    e.term.paste("!");
+    jest.runAllTimers();
+    expect(e.sent).toEqual(["a", "!"]);
   });
 
   it("sends a word whose commit is still deferred before a composition takes it over", () => {

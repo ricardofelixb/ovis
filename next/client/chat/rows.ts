@@ -1,27 +1,46 @@
 import type { Entry } from "../../protocol/v1.ts";
 import type { Sent } from "../outbox.ts";
 
-/** What stands in the chat, from top to bottom: an entry, a stretch of work folded to one line, or something sent from here. */
+/** What stands in the chat, from top to bottom: an entry, a stretch of work folded to one line, what can be done with an answer, or something sent from here. */
 export type Row =
-  | { kind: "entry"; id: string; entry: Exclude<Entry, { type: "tool" | "thinking" }> }
-  | { kind: "work"; id: string; entries: Extract<Entry, { type: "tool" | "thinking" }>[]; since: number | null; until: number | null }
+  | { kind: "entry"; id: string; entry: Exclude<Entry, { type: "tool" | "thinking" }>; /** A word from outside, by another session or a task, with which a turn begins. */ begins?: boolean }
+  | { kind: "work"; id: string; entries: Extract<Entry, { type: "tool" | "thinking" }>[]; /** How long the whole turn took, with its last stretch. */ took: number | null }
+  | { kind: "foot"; id: string; text: string; at: number | null }
   | { kind: "sent"; id: string; sent: Sent };
 
-/** The rows of a conversation, with the answers given from this device at their time and its messages at the end until the record has them. */
-export function rowsOf(entries: readonly Entry[], sent: readonly Sent[]): Row[] {
+/**
+ * The rows of a conversation, with the answers given from this device at their time and its messages at the end until the
+ * record has them. `resting`: the last turn is over too. Without `thinking` nothing is told of what the model thought.
+ */
+export function rowsOf(entries: readonly Entry[], sent: readonly Sent[], { resting, thinking }: { resting: boolean; thinking: boolean }): Row[] {
   const answers = sent.filter(({ what }) => what.kind === "answer").sort((a, b) => askedAt(a) - askedAt(b));
   const rows: Row[] = [];
-  let before: number | null = null;
+  let turn: Entry[] = [], since: number | null = null, work: Extract<Row, { kind: "work" }> | undefined;
+  const over = (): void => {
+    const { id, at } = turn[0] ?? {}, end = turn.at(-1)?.at, start = since ?? at;
+    if (work && start && end && end > start) work.took = end - start;
+    const said = turn.flatMap((entry) => entry.type === "text" && !entry.update ? [entry.text] : []);
+    if (said.length > 0) rows.push({ kind: "foot", id: `foot:${id}`, text: said.join("\n\n"), at: at ?? null });
+    turn = [];
+    work = undefined;
+  };
   for (const entry of entries) {
     while (answers[0] && entry.at !== null && askedAt(answers[0]) < entry.at) rows.push(row(answers.shift()!));
+    const begins = entry.type === "note" && (entry.of === "session" || entry.of === "task") && (turn.length === 0 || turn.at(-1)!.type === "text");
+    if (isPersons(entry) || begins) { over(); since = entry.at; } else turn.push(entry);
     const last = rows.at(-1);
-    if (entry.type !== "tool" && entry.type !== "thinking") rows.push({ kind: "entry", id: entry.id, entry });
-    else if (last?.kind === "work") { last.entries.push(entry); last.until = entry.at ?? last.until; }
-    else rows.push({ kind: "work", id: entry.id, entries: [entry], since: before ?? entry.at, until: entry.at });
-    before = entry.at ?? before;
+    if (entry.type !== "tool" && entry.type !== "thinking") rows.push({ kind: "entry", id: entry.id, entry, begins });
+    else if (entry.type === "thinking" && !thinking) continue;
+    else if (last?.kind === "work") last.entries.push(entry);
+    else rows.push(work = { kind: "work", id: entry.id, entries: [entry], took: null });
   }
-  return [...rows, ...answers.map(row), ...sent.filter(({ what }) => what.kind === "message").map(row)];
+  rows.push(...answers.map(row));
+  if (resting) over();
+  return [...rows, ...sent.filter(({ what }) => what.kind === "message").map(row)];
 }
+
+/** Whether a person said it, or ran it. */
+export const isPersons = (entry: Entry): boolean => entry.type === "user" || (entry.type === "note" && entry.of === "output");
 
 /** By the PC's clock, as the entries are: a phone's own may be minutes off. */
 const askedAt = ({ what, made }: Sent): number => what.kind === "answer" ? what.question.asked : made;
@@ -40,7 +59,7 @@ export function hasArrived({ what, state, unsure }: Sent, entries: readonly Entr
   // files follow the words as paths, or as whatever the agent makes of them
   const mine = words(what.text), isMine = (said: string): boolean => what.files.length === 0 ? said === mine
     : mine ? said.startsWith(mine) : what.files.some(({ name, path }) => said.includes(words(path ?? name)));
-  return entries.slice(from).some((entry) => entry.type === "user" && isMine(words(entry.text)));
+  return entries.slice(from).some((entry) => entry.type === "user" && (isMine(words(entry.text)) || (!mine && entry.pictures !== undefined)));
 }
 
 /**
@@ -53,6 +72,9 @@ export const shown = (sent: readonly Sent[], entries: readonly Entry[], resting:
     : !hasArrived(item, entries) && !(item.state === "delivered" && resting && now - item.settled! > GONE_MS));
 };
 const GONE_MS = 20_000;
+
+/** A file of this device that the chat shows as a picture. */
+export const isPicture = ({ type }: Blob): boolean => type.startsWith("image/");
 
 export type Kind = "edit" | "command" | "read" | "other";
 

@@ -42,6 +42,7 @@ import { ComputerButton } from "../fork/computer/ComputerButton.tsx";
 import { FoldedBranches } from "../fork/sidebar/FoldedBranches.tsx";
 import { useAnnouncedText } from "../lib/useAnnouncedText.ts";
 import { machineErrorText, saysHerdrAway } from "../lib/userError.ts";
+import { NewScreensRow } from "./NewScreensRow.tsx";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
 import { leavePageFromSheet } from "../lib/sheetHistory.ts";
@@ -453,7 +454,7 @@ export function MachineSidebar(props: Props) {
     </section>
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={listId} onSplit={changeSplit} onFold={foldSections} />}
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && agentList}
-    <SidebarFooter start={props.footerStart} afterSettings={props.footerAfterSettings} watching={props.watching} onUsageLogin={props.onUsageLogin}
+    <SidebarFooter start={<><NewScreensRow />{props.footerStart}</>} afterSettings={props.footerAfterSettings} watching={props.watching} onUsageLogin={props.onUsageLogin}
       onSettings={() => { tally(() => props.actions.counted?.("settings", "button")); props.actions.openSettings(); }} />
   </div></SidebarFilterProvider></SidebarActivityProvider></SidebarPullRequestsContext.Provider></OnScreenContext.Provider>;
 }

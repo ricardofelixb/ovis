@@ -1,0 +1,178 @@
+import { panesIn, shareAt } from "../protocol/shape.ts";
+import type { Change, Tab, Workspace } from "../protocol/v1.ts";
+import { Refusal } from "./ask.ts";
+import { checkoutOf, isOwn, OTHER, ownDocument, ownId, splitAt, swapped, withPanes } from "./core-layout.ts";
+import { folderName, type Reading } from "./runtime.ts";
+
+/** herdr-core as it was read last, with what a change of its tabs has to know. */
+export interface Seen extends Omit<Reading, "version"> {
+  terminals: readonly { address: string; state: string; labels: Record<string, string>; parent?: string | null | undefined; die_with_parent?: boolean | undefined }[];
+  /** The Herdr app arranges this core: its document says what stands where, and only the app writes that. */
+  byApp: boolean;
+  /** Ovis's own document. */
+  document: { value?: unknown; version: number };
+}
+
+/**
+ * A change of the tabs on herdr-core, which has none: which one a terminal is in are labels on it, and how a tab is
+ * divided is in a document (docs/herdr-core-layout.md).
+ */
+export async function changeCore(
+  ask: (method: string, params: object) => Promise<unknown>, look: () => Promise<Seen>, env: () => Promise<Record<string, string>>, change: Change,
+): Promise<string | null> {
+  const seen = await look();
+  /** Each of them, also where one refuses, which is said once all are done. */
+  const each = async (panes: readonly string[], act: (terminal: string) => Promise<unknown>): Promise<void> => {
+    for (const one of await Promise.allSettled(panes.map(act))) if (one.status === "rejected") throw one.reason;
+  };
+  const label = (panes: readonly string[], labels: Record<string, string>) => each(panes, (terminal) => ask("terminal.label", { terminal, labels }));
+  const end = async (panes: readonly string[]): Promise<void> => {
+    // herdr-core ends with a terminal what that started, which stands in other tabs here
+    if (seen.terminals.some(({ address, state, parent, die_with_parent }) => state === "live" && die_with_parent && parent && panes.includes(parent) && !panes.includes(address))) {
+      throw new Error("The terminals it started would close with it. Close those first");
+    }
+    await each(panes, async (terminal) => {
+      // one that was started to leave nothing behind (`--rm`) is gone by the time herdr-core would answer
+      const left = await ask("terminal.kill", { terminal }).catch((error: unknown) => { if (error instanceof Refusal && error.kind === "not_found") return null; throw error; });
+      if ((left as { state?: string } | null)?.state === "live") throw new Error(`The program in ${terminal} did not end`);
+      // takes away what is still said of it
+      if (left) await ask("terminal.rm", { terminal }).catch(() => {});
+    });
+  };
+  /** One the list shows: herdr-core would pass `vps/t14` on to another machine. */
+  const listed = (pane: string): string => {
+    if (!seen.panes.some(({ id }) => id === pane)) throw new Error(`There is no pane ${pane}`);
+    return pane;
+  };
+  /** The tab a change is of, by its own name or by that of a pane in it. */
+  const tabOf = (now: Seen, { tab, pane }: { tab?: string; pane?: string }): Tab => {
+    const found = now.tabs.find(({ id, shape }) => pane ? panesIn(shape).includes(pane) : id === tab);
+    if (!found) throw new Error(`There is no ${pane ? `pane ${pane}` : `tab ${tab}`}`);
+    return found;
+  };
+  const run = async (cwd: string, labels: Record<string, string>): Promise<string> => {
+    const colours: Record<string, string> = process.platform === "win32" ? {} : { TERM: "xterm-256color", COLORTERM: "truecolor" };
+    // `keep`: where its program is lost with the core, a shell comes back in its place. `seen`: nothing has finished in it yet
+    return (await ask("terminal.run", { keep: true, cwd, env: { ...await env(), ...colours }, labels: { "herdr.seen": "0", ...labels } }) as { address: string }).address;
+  };
+  /** What a terminal of the same workspace is labeled with too, so that neither its name nor its worktree goes with the first one that is closed. */
+  const shared = ({ name, panes }: Workspace): Record<string, string> => {
+    // the same one that says where the workspace works
+    const tree = panes.map((pane) => seen.terminals.find(({ address }) => address === pane)!).find(checkoutOf)?.labels["ovis.worktree"];
+    return { "ovis.workspace": name, ...tree ? { "ovis.worktree": tree } : {} };
+  };
+  const mayChange = (now: Seen): void => {
+    if (now.byApp) throw new Error("The Herdr app arranges the tabs on this PC");
+    if (!isOwn(now.document.value)) throw new Error("A newer Ovis arranges the tabs on this PC");
+  };
+  const mayArrange = (now: Seen, id: string): void => {
+    mayChange(now);
+    if (tabOf(now, { tab: id }).fixed) throw new Error("This terminal is in no tab that can be divided");
+  };
+  /** These tabs with one of them before another, or behind them all. */
+  const placed = (tabs: Tab[], id: string, before: string | null): Tab[] => {
+    const rest = tabs.filter((tab) => tab.id !== id), at = before === null ? rest.length : rest.findIndex((tab) => tab.id === before);
+    if (at < 0) throw new Error("There is no such tab any more");
+    return [...rest.slice(0, at), ...tabs.filter((tab) => tab.id === id), ...rest.slice(at)];
+  };
+  /** Writes the document with one tab changed, or standing `before` another one; from the start again where somebody else has written it in between. */
+  const arrange = async (id: string, edit: (tab: Tab, now: Seen) => Partial<Tab>, now: Seen, tries = 2, before?: string | null): Promise<void> => {
+    mayArrange(now, id);
+    const value = ownDocument(now.workspaces.filter((workspace) => workspace.id !== OTHER).map((workspace) => {
+      const tabs = now.tabs.filter((tab) => workspace.tabs.includes(tab.id) && !tab.fixed).map((tab) => tab.id === id ? { ...tab, ...edit(tab, now) } : tab);
+      return { id: workspace.id, tabs: before === undefined || !workspace.tabs.includes(id) ? tabs : placed(tabs, id, before) };
+    }));
+    try { await ask("doc.set", { name: "ovis-layout", value, version: now.document.version }); } catch (error) {
+      if (tries === 1 || !(error instanceof Refusal && error.kind === "conflict")) throw error;
+      await arrange(id, edit, await look(), tries - 1, before);
+    }
+  };
+
+  const spaceOf = (id: string): Workspace => {
+    const workspace = seen.workspaces.find((one) => one.id === id);
+    if (!workspace) throw new Error(`There is no workspace ${id}`);
+    return workspace;
+  };
+
+  /** What a terminal is labeled with to be in that tab. "" takes away what it brings along. */
+  const into = (tab: Tab): Record<string, string> => {
+    const workspace = seen.workspaces.find(({ tabs }) => tabs.includes(tab.id))!;
+    return { "ovis.worktree": "", ...shared(workspace), "ovis.tab": tab.name ?? "", "herdr.space": workspace.id, "herdr.tab": ownId(tab.id) };
+  };
+  /** Puts a terminal that has come into `tab` right of or under one that was there. */
+  const beside = async (tab: Tab, made: string, pane: string, to: "right" | "down"): Promise<void> => arrange(tab.id, ({ shape }, now) => {
+    const panes = panesIn(shape);
+    if (!panes.includes(pane) || !panes.includes(made)) throw new Error("somebody moved one of the two");
+    // as it stood before the new one came, which took of all of them
+    const before = now.document.version === seen.document.version ? tab.shape : shape;
+    return { shape: splitAt(withPanes(before, panes.filter((id) => id !== made)), pane, made, to), alone: null };
+  }, await look());
+  const why = (error: unknown): string => error instanceof Error ? error.message : String(error);
+
+  switch (change.do) {
+    case "new_workspace":
+      mayChange(seen);
+      return await run(change.folder, { "ovis.workspace": change.name ?? folderName(change.folder), "herdr.space": `ovis-${crypto.randomUUID()}`, "herdr.tab": `ovis-${crypto.randomUUID()}` });
+    case "close_workspace":
+      if (change.workspace === OTHER) throw new Error("These terminals belong to no workspace, and may have nothing to do with each other: close them one by one");
+      await end(spaceOf(change.workspace).panes);
+      break;
+    case "new_tab": {
+      mayChange(seen);
+      const workspace = spaceOf(change.workspace), [beside] = workspace.panes, folder = change.folder ?? workspace.folder ?? seen.panes.find(({ id }) => id === beside)!.folder;
+      return await run(folder, {
+        ...change.name ? { "ovis.tab": change.name } : {}, ...workspace.id === OTHER ? {} : { ...shared(workspace), "herdr.space": workspace.id, "herdr.tab": `ovis-${crypto.randomUUID()}` },
+      });
+    }
+    case "split": {
+      const tab = tabOf(seen, change);
+      mayArrange(seen, tab.id);
+      const made = await run(seen.panes.find(({ id }) => id === change.pane)!.folder, into(tab));
+      try { await beside(tab, made, change.pane, change.to); } catch (error) {
+        throw new Error(`The new terminal runs, but not where it was wanted: ${why(error)}`, { cause: error });
+      }
+      return made;
+    }
+    case "to_workspace": {
+      mayChange(seen);
+      const { name, shape } = tabOf(seen, change), home = spaceOf(change.workspace);
+      if (home.id === OTHER) throw new Error("These terminals belong to no workspace");
+      await label([change.pane], { "ovis.worktree": "", ...shared(home), "ovis.tab": "pane" in shape && name || "", "herdr.space": home.id, "herdr.tab": `ovis-${crypto.randomUUID()}` });
+      break;
+    }
+    case "bring": {
+      const tab = tabOf(seen, { pane: change.beside });
+      mayArrange(seen, tab.id);
+      if (tab === tabOf(seen, change)) throw new Error("It is in that tab already");
+      await label([change.pane], into(tab));
+      try { await beside(tab, change.pane, change.beside, "right"); } catch (error) {
+        throw new Error(`It came into the tab, but not where it was wanted: ${why(error)}`, { cause: error });
+      }
+      break;
+    }
+    case "swap": await arrange(tabOf(seen, change).id, ({ shape }) => {
+      if (![change.pane, change.with].every((id) => panesIn(shape).includes(id))) throw new Error("Somebody moved one of the two");
+      return { shape: swapped(shape, change.pane, change.with) };
+    }, seen); break;
+    case "close": await end([listed(change.pane)]); break;
+    case "close_tab": await end(panesIn(tabOf(seen, change).shape)); break;
+    // a label only Ovis reads, and nothing moves by it: also where somebody else arranges the tabs
+    case "name": await label([listed(change.pane)], { "ovis.pane": change.name }); break;
+    case "name_tab":
+      mayChange(seen);
+      await label(panesIn(tabOf(seen, change).shape), { "ovis.tab": change.name });
+      break;
+    case "name_workspace":
+      mayChange(seen);
+      if (change.workspace === OTHER) throw new Error("These terminals belong to no workspace");
+      await label(spaceOf(change.workspace).panes, { "ovis.workspace": change.name });
+      break;
+    case "place_tab": await arrange(change.tab, () => ({}), seen, 2, change.before); break;
+    case "share": await arrange(change.tab, ({ shape }) => ({ shape: shareAt(shape, change.path, change.share) }), seen); break;
+    case "alone": await arrange(tabOf(seen, change).id, (tab, now) => {
+      if (tabOf(now, change) !== tab) throw new Error("Somebody moved it meanwhile");
+      return { alone: change.on ? change.pane : null };
+    }, seen); break;
+  }
+  return null;
+}

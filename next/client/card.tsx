@@ -1,10 +1,11 @@
 import { Check, ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { grants } from "../protocol/plain.ts";
 import type { Question } from "../protocol/v1.ts";
 import { Drawing } from "./chat/drawing.tsx";
 import { isOpen, isTrouble, type Sent } from "./outbox.ts";
 import { TOOL } from "./parts.tsx";
-import { grants, t } from "./words.ts";
+import { t } from "./words.ts";
 
 /** So long a new card takes no tap: nobody has read it, and the thumb may have meant what stood there before. */
 export const FRESH_MS = 600;
@@ -66,8 +67,8 @@ export const answerOf = (what: Extract<Sent["what"], { kind: "answer" }>): strin
  * The question of a pane and its answers. `sent` is the last answer given to it, which the outbox keeps, so the card
  * may close and open again and still says what was pressed. Give it the question's id as `key`: another question is another card.
  */
-export function Card({ question, sent, answer, terminal }: {
-  question: Question; sent: Sent | undefined; answer: (options: string[], text: string | null) => void; terminal: ReactNode;
+export function Card({ question, behind, sent, answer, watch, terminal }: {
+  question: Question; /** Something covers it: nobody has read it before that is gone. */ behind: boolean; sent: Sent | undefined; answer: (options: string[], text: string | null) => void; /** Nobody can answer from here. */ watch: boolean; terminal: ReactNode;
 }) {
   const { text, about, options, many, write } = question;
   const given = sent?.what.kind === "answer" ? sent.what : undefined;
@@ -75,10 +76,10 @@ export function Card({ question, sent, answer, terminal }: {
   const out = sent && !isTrouble(sent) ? given : undefined;
   const [chosen, setChosen] = useState<readonly string[]>(given?.options ?? []);
   const [own, setOwn] = useState(given?.text ?? "");
-  const { fresh, anew, begins, isMeant } = useRead(askedIn(question) + (sent && isTrouble(sent) ? sent.request : ""));
+  const { fresh, anew, begins, isMeant } = useRead(`${askedIn(question)}${sent && isTrouble(sent) ? sent.request : ""}${behind}`);
   /** Down to one line, so that what the answer depends on can be read above it. */
   const [folded, setFolded] = useState(false);
-  const still = fresh || out !== undefined;
+  const still = fresh || watch || out !== undefined;
   const words = own.trim() || null;
   const press = (id: string): void => {
     if (!isMeant() || still) return;
@@ -90,7 +91,7 @@ export function Card({ question, sent, answer, terminal }: {
   const kinds = grants(options.map(({ label }) => label));
   const panel = "flex-none rounded-xl border border-hair bg-frame shadow-edge";
   return (
-    <section className="card mx-auto mb-2 flex max-h-[60%] w-[calc(100%-1.5rem)] max-w-205 flex-col gap-2 overflow-y-auto overscroll-contain rounded-2xl border border-hair-strong bg-well p-2 shadow-card" aria-label={t.question} {...begins}>
+    <section className="card mx-auto mb-2 flex max-h-[60%] w-[calc(100%-1.5rem)] max-w-(--chat-width) flex-col gap-2 overflow-y-auto overscroll-contain rounded-2xl border border-hair-strong bg-well p-2 shadow-card" aria-label={t.question} {...begins}>
       <header className="flex flex-none items-center gap-2 pl-2">
         <i className="size-1.75 flex-none rounded-full bg-accent" />
         <h2 className={`min-w-0 flex-1 text-sm font-semibold whitespace-pre-wrap text-strong ${folded ? "truncate" : ""}`}>{text}</h2>
@@ -99,12 +100,12 @@ export function Card({ question, sent, answer, terminal }: {
       </header>
       {!folded && <>
         {about && <pre className={`${panel} px-3 py-2 text-xs/normal break-words whitespace-pre-wrap`} tabIndex={0}><Drawing text={about} /></pre>}
-        {options.length === 0 && !write && <p className="px-2 pb-1 text-sm text-dim">{t.answerInTerminal} {terminal}</p>}
+        {options.length === 0 && !write && <p className="px-2 pb-1 text-sm text-dim">{watch ? t.unreadable : t.answerInTerminal} {terminal}</p>}
         {options.length > 0 && <div className={`${panel} divide-y divide-hair overflow-hidden`} role={many ? "group" : undefined}>
           {options.map(({ id, label, detail }, i) => {
             const on = (out?.options ?? (many ? chosen : [])).includes(id), kind = kinds[i];
             return (
-              <button key={id} type="button" aria-pressed={on} aria-disabled={still} onClick={() => press(id)}
+              <button key={id} type="button" aria-pressed={on} aria-disabled={still} disabled={watch} onClick={() => press(id)}
                 className="option flex min-h-8.5 w-full items-baseline gap-2 px-3 py-2 text-left text-sm text-strong hover:bg-hover aria-disabled:text-dim aria-pressed:bg-accent-soft aria-pressed:text-strong aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)] touch:min-h-11 touch:text-lg">
                 <i className="grid h-4.5 min-w-5 flex-none place-items-center rounded-xs bg-key px-1 font-mono text-2xs font-medium text-dim not-italic">{many && on ? <Check size={12} /> : i + 1}</i>
                 <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 font-medium">
@@ -117,10 +118,10 @@ export function Card({ question, sent, answer, terminal }: {
             );
           })}
         </div>}
-        {write && <label className="flex flex-none flex-col gap-1 px-2 text-xs text-dim">{options.length > 0 && t.orOwnWords}
+        {write && !watch && <label className="flex flex-none flex-col gap-1 px-2 text-xs text-dim">{options.length > 0 && t.orOwnWords}
           <textarea className="max-h-36 min-h-8.5 w-full resize-none rounded-md border border-line-strong bg-input px-3 py-1.5 text-text [field-sizing:content] touch:min-h-11 touch:py-2.5 text-chat/6" rows={1} value={out ? out.text ?? "" : own} placeholder={t.ownWords} aria-label={t.ownWords} readOnly={out !== undefined} onChange={(event) => setOwn(event.target.value)} />
         </label>}
-        {(many || words) && <button type="button" className="mx-2 mb-1 min-h-8.5 flex-none self-start rounded-md bg-primary px-4 font-medium text-on-primary aria-disabled:opacity-50 touch:min-h-11" aria-disabled={still || (!words && chosen.length === 0)} onClick={() => {
+        {!watch && (many || words) && <button type="button" className="mx-2 mb-1 min-h-8.5 flex-none self-start rounded-md bg-primary px-4 font-medium text-on-primary aria-disabled:opacity-50 touch:min-h-11" aria-disabled={still || (!words && chosen.length === 0)} onClick={() => {
           if (isMeant() && !still && (words || chosen.length > 0)) answer(many ? chosen.filter((id) => options.some((option) => option.id === id)) : [], words);
         }}>{t.submit}</button>}
       </>}

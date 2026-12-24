@@ -1,6 +1,6 @@
 import type { Limit } from "../protocol/v1.ts";
 import type { PcView } from "./pc.ts";
-import { pcOf } from "./pcs.ts";
+import { ownOf } from "./pcs.ts";
 import { recall, remember } from "./remember.ts";
 import { saved } from "./settings.ts";
 
@@ -54,29 +54,31 @@ const bare = (id: string): string => id.replace(/^(?:account|shell-pc)-(?=[0-9a-
 /** The PCs whose accounts are shown. In place of one that is not in the list any more it is this one. */
 export function sourcesOf(pcs: readonly PcView[], source: string): readonly PcView[] {
   if (source === "*") return pcs;
-  const one = pcs.find(({ address }) => source !== "" && address !== "" && bare(decodeURIComponent(address.slice("/pc/".length))) === bare(source));
-  return one ? [one] : pcs.slice(0, 1);
+  return [pcs.find(({ id }) => id !== null && bare(id) === bare(source)) ?? ownOf(pcs)];
 }
 
 /** Each account once, by its service, in the order somebody wants. */
 export function accountsOf(pcs: readonly PcView[], sort: Choice["sort"], glance: "session" | "week", now: number): [agent: string, accounts: Account[]][] {
   const read = new Map<string, Account[]>();
   // a newer reading is better, and one that went wrong or has no numbers is worse than any other
-  const worth = ({ problem, read, off, windows, extra }: Account): number => (read ?? 0) + (problem ? 0 : 2e15) + (windows.length > 0 || extra ? 1e15 : 0) + (off ? 0 : 1);
-  for (const pc of pcs) for (const entity of pc.entities.values()) {
-    if (entity.kind !== "limit") continue;
-    read.set(entity.id, [...read.get(entity.id) ?? [], { ...entity, pc: pc.address === "" ? null : pcOf(pc)?.name ?? "PC", off: pc.connection !== "live" && !pc.brief }]);
+  const worth = ({ problem, read, off, windows, extra, spare }: Account): number => (read ?? 0) + (problem ? 0 : 2e15) + (windows.length > 0 || extra || spare?.count ? 1e15 : 0) + (off ? 0 : 1);
+  // a change of the order comes as a change of each account: they stay where they were in what is known of the PC
+  for (const pc of pcs) for (const entity of [...pc.entities.values()].filter((entity) => entity.kind === "limit").sort((a, b) => (a.place ?? 0) - (b.place ?? 0))) {
+    read.set(entity.id, [...read.get(entity.id) ?? [], { ...entity, pc: pc.id === null ? null : pc.name, off: pc.connection !== "live" && !pc.brief }]);
   }
   const services = new Map<string, Account[]>();
   for (const readings of read.values()) {
-    const [best, ...others] = [...readings].sort((a, b) => worth(b) - worth(a)) as [Account, ...Account[]], newest = best.windows.map((window) => ({ window, read: best.read ?? 0 }));
+    const [best, ...others] = [...readings].sort((a, b) => worth(b) - worth(a)) as [Account, ...Account[]], newest = best.windows.map((window) => ({ window, read: window.read ?? best.read ?? 0 }));
     // each window as it was read last, wherever that was; what only an older reading has, a week say, holds until it starts anew
-    for (const { read, windows } of others) for (const window of windows) {
+    for (const { read: all, windows } of others) for (const window of windows) {
+      const read = window.read ?? all ?? 0;
       const same = newest.find(({ window: { span, of } }) => span === window.span && of === window.of);
-      if (!same) { if (!isOver(window, now)) newest.push({ window, read: read ?? 0 }); } else if ((read ?? 0) > same.read) Object.assign(same, { window, read });
+      if (!same) { if (!isOver(window, now)) newest.push({ window, read }); } else if (read > same.read) Object.assign(same, { window, read });
     }
-    const told = <Key extends "plan" | "extra">(key: Key): Account[Key] | null => [best, ...others].find((one) => one[key] !== null)?.[key] ?? null;
-    services.set(best.agent, [...services.get(best.agent) ?? [], { ...best, plan: told("plan"), extra: told("extra"), windows: newest.map(({ window }) => window), pc: !best.off && readings.some(({ pc }) => pc === null) ? null : best.pc }]);
+    // none left is an answer too, and the last one counts
+    const spare = readings.filter(({ spare }) => spare).sort((a, b) => (b.read ?? 0) - (a.read ?? 0))[0];
+    const told = <Key extends "plan" | "extra">(key: Key): Account[Key] | undefined => [best, ...others].find((one) => one[key])?.[key];
+    services.set(best.agent, [...services.get(best.agent) ?? [], { ...best, plan: told("plan") ?? null, extra: told("extra") ?? null, spare: spare?.spare, renew: readings.find(({ pc }) => pc === null)?.renew, windows: newest.map(({ window }) => window), pc: !best.off && readings.some(({ pc }) => pc === null) ? null : best.pc }]);
   }
   if (sort === "manual") return [...services];
   const usedOf = (window: Window | undefined): number => !window || isOver(window, now) ? 0 : window.used;
