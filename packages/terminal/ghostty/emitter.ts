@@ -1,4 +1,4 @@
-export interface Disposable { dispose(): void }
+export interface Disposable { dispose(this: void): void }
 type Listener<T> = (value: T) => void;
 
 /** one of the terminal's events, as xterm's: a listener added while it fires hears the next one */

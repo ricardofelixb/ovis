@@ -64,7 +64,7 @@ export const KEY_BAR_KEYS: readonly string[] = [
 ];
 
 function isScalarKey(key: string): boolean {
-  if ([...key].length !== 1) return false;
+  if (Array.from(key).length !== 1) return false;
   const code = key.codePointAt(0)!;
   return code >= 0x20 && !(code >= 0x7f && code <= 0x9f)
     && !(code >= 0xd800 && code <= 0xdfff) && (key === " " || key.trim() !== "");

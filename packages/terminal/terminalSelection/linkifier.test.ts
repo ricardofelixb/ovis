@@ -142,7 +142,7 @@ test("double-click selects an entire focused link instead of just its first word
   const { host, mouse, click, linkifier } = fixture([{
     range: { start: { x: 1, y: 1 }, end: { x: 10, y: 1 } }, text: "alpha beta", activate: () => {},
   }]);
-  const selection = createSelection({ ...host, focusedLink: linkifier.focusedLink });
+  const selection = createSelection({ ...host, focusedLink: () => linkifier.focusedLink() });
   try {
     mouse("mousemove", [22, 3], { buttons: 0 });
     click([22, 3], { detail: 2 });

@@ -24,7 +24,7 @@ function line(cells: Cell[], cols: number): ScreenLine {
   return { length: cols, isWrapped: false, getCell: (x: number) => (x < cols ? cell(x) : undefined), translateToString: () => "" };
 }
 const scratch = line([], 1).getCell(0)!;
-const plain = (text: string): Cell[] => [...text].map((chars) => ({ chars }));
+const plain = (text: string): Cell[] => Array.from(text, (chars) => ({ chars }));
 
 describe("the folded view of a mirrored grid", () => {
   test("a palette index draws as the theme's colour, xterm's own where the theme names none, then the cube and the grey ramp", () => {

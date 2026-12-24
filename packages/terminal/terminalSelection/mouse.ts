@@ -37,7 +37,7 @@ export function mouseGrid(host: LinkHost, event: MouseEvent) {
 export function signal<T>() {
   const listeners = new Set<(value: T) => void>();
   return {
-    subscribe(listener: (value: T) => void): () => void {
+    subscribe(this: void, listener: (value: T) => void): () => void {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },

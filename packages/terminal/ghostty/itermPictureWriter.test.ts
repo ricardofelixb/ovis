@@ -193,12 +193,12 @@ test("reentrant plain-text writes from emit and done complete in FIFO order", ()
   writer.write(
     "A",
     (data) => {
-      events.push(`emit:${data}`);
-      writer.write("B", (d) => { events.push(`emit:${d}`); }, () => { events.push("done:B"); });
+      events.push(`emit:${String(data)}`);
+      writer.write("B", (d) => { events.push(`emit:${String(d)}`); }, () => { events.push("done:B"); });
     },
     () => {
       events.push("done:A");
-      writer.write("C", (d) => { events.push(`emit:${d}`); }, () => { events.push("done:C"); });
+      writer.write("C", (d) => { events.push(`emit:${String(d)}`); }, () => { events.push("done:C"); });
     },
   );
   expect(events).toEqual(["emit:A", "done:A", "emit:B", "done:B", "emit:C", "done:C"]);

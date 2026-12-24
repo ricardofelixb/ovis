@@ -426,7 +426,7 @@ function pairedEditor(applicationCursorKeys = false) {
     const tail = textarea.value.substring(textarea.selectionEnd);
     dispatch(textarea, "keydown", { key: keys.charAt(0), keyCode: 229 });
     dispatch(textarea, "compositionstart");
-    for (const preedit of [...[...keys].map((_, i) => keys.slice(0, i + 1)), text]) {
+    for (const preedit of [...Array.from(keys, (_, i) => keys.slice(0, i + 1)), text]) {
       dispatch(textarea, "compositionupdate", { data: preedit });
       dispatch(textarea, "beforeinput", { inputType: "insertCompositionText", data: preedit, isComposing: true });
       value(head + preedit + tail, head.length + preedit.length);

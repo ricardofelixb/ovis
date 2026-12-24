@@ -193,7 +193,7 @@ test("omits placeholder background on selected cells", () => {
 });
 
 test("announces a new line without its placeholders", () => {
-  const row = (text: string): GhosttyRun[] => [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text: placeholder, wide: false }, ...[...text].map((ch) => ({ text: ch, wide: false }))] }];
+  const row = (text: string): GhosttyRun[] => [{ x: 0, fg: null, bg: null, flags: 0, cells: [{ text: placeholder, wide: false }, ...Array.from(text, (ch) => ({ text: ch, wide: false }))] }];
   const { announced } = renderRows([row("")], () => null, [row(" done")]);
   expect(announced).toContain("done");
   expect(announced).not.toContain("\u{10eeee}");
@@ -210,9 +210,9 @@ test("folded row HTML replaces Kitty Unicode placeholders with spaces", async ()
   expect(html.replace(/<[^>]*>/g, "")).toBe("   Swarm");
 });
 
-const textRow = (text: string): GhosttyRun[] => [{ x: 0, fg: null, bg: null, flags: 0, cells: [...text].map((ch) => ({ text: ch, wide: false })) }];
+const textRow = (text: string): GhosttyRun[] => [{ x: 0, fg: null, bg: null, flags: 0, cells: Array.from(text, (ch) => ({ text: ch, wide: false })) }];
 /** one row per letter, from the top */
-const letterRows = (letters: string): [number, GhosttyRun[]][] => [...letters].map((ch, y) => [y, textRow(ch)]);
+const letterRows = (letters: string): [number, GhosttyRun[]][] => Array.from(letters, (ch, y) => [y, textRow(ch)]);
 
 /** the real renderer over an engine whose next frame reports only the rows last queued, as libghostty's dirty rows do */
 function queuedRenderer() {
@@ -345,7 +345,7 @@ test("a shifted frame after the grid grows, restyles or shrinks paints every row
   renderer.fit(10, 8, 8, 16);
   queue(letterRows("BCDEAFGH"));
   renderer.draw(() => null, true, false);
-  expect(shown()).toEqual([..."BCDEAFGH"]);
+  expect(shown()).toEqual(Array.from("BCDEAFGH"));
 
   // a restyle right after growing, before the new rows were ever drawn
   renderer.fit(10, 5, 8, 16);
@@ -355,13 +355,13 @@ test("a shifted frame after the grid grows, restyles or shrinks paints every row
   renderer.restyle();
   queue(letterRows("BCDEAFGH"));
   renderer.draw(() => null, true, false);
-  expect(shown()).toEqual([..."BCDEAFGH"]);
+  expect(shown()).toEqual(Array.from("BCDEAFGH"));
 
   // shorter, then shifted again
   renderer.fit(10, 5, 8, 16);
   queue(letterRows("CDEAB"));
   renderer.draw(() => null, true, false);
-  expect(shown()).toEqual([..."CDEAB"]);
+  expect(shown()).toEqual(Array.from("CDEAB"));
   renderer.dispose();
 });
 

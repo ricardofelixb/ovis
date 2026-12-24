@@ -268,7 +268,7 @@ describe("keyboardControlStore", () => {
     expect(store.press(tap(PANE))).toBe("show");
     goto(20);
     store.measure(true);
-    expect(live().sort()).toEqual([KEYBOARD_QUIET_MS, KEYBOARD_SETTLE_MS]);
+    expect(live().sort((a, b) => a - b)).toEqual([KEYBOARD_QUIET_MS, KEYBOARD_SETTLE_MS]);
     goto(20 + KEYBOARD_QUIET_MS);
     due();
     expect(says(store)).toEqual(["hide", false]);

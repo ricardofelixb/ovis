@@ -76,7 +76,7 @@ export function twoSetChord(data: string, modifiers: StickyModifiers): string | 
  * not KeyC), and anything that is not a letter position stays as typed.
  */
 export function physicalKey(key: string, code: string): string {
-  if ([...key].length !== 1 || /^[a-zA-Z]$/.test(key)) return key;
+  if (Array.from(key).length !== 1 || /^[a-zA-Z]$/.test(key)) return key;
   const letter = /^Key([A-Z])$/.exec(code)?.[1];
   return letter === undefined ? key : letter.toLowerCase();
 }
@@ -97,7 +97,7 @@ export function terminalChord(key: string, modifiers: StickyModifiers): string |
     " ": "space", "+": "plus",
   };
   const name = (Object.hasOwn(names, key) ? names[key] : undefined) ?? (/^F(?:[1-9]|1[0-2])$/.test(key) ? key.toLowerCase()
-    : [...key].length === 1 && key.codePointAt(0)! >= 0x20 && key !== "\x7f" ? key : null);
+    : Array.from(key).length === 1 && key.codePointAt(0)! >= 0x20 && key !== "\x7f" ? key : null);
   if (name === null) return null;
   return [modifiers.ctrl && "ctrl", modifiers.alt && "alt", modifiers.shift && "shift", name].filter(Boolean).join("+");
 }
@@ -122,7 +122,7 @@ export function keyFromData(data: string): string | null {
   if (Object.hasOwn(fixed, data)) return fixed[data]!;
   const arrow = /^\x1b(?:\[|O)([ABCD])$/.exec(data);
   if (arrow) return ({ A: "ArrowUp", B: "ArrowDown", C: "ArrowRight", D: "ArrowLeft" } as Record<string, string>)[arrow[1]!]!;
-  return [...data].length === 1 && data.codePointAt(0)! >= 0x20 ? data : null;
+  return Array.from(data).length === 1 && data.codePointAt(0)! >= 0x20 ? data : null;
 }
 
 export function controlCode(ch: string): string | null {
@@ -208,8 +208,8 @@ export function modifyOtherKeysLevel(level: number, final: "m" | "n", params: Re
  * with Option as Meta) is the letter the input layer typed.
  */
 export function altOtherKeySequence(event: Pick<KeyboardEvent, "key" | "shiftKey">, typed: string, modifyOtherKeys: number): string | null {
-  const characterKey = event.key === "Dead" || [...event.key].length === 1;
-  const character = characterKey && modifyOtherKeys >= 2 && typed.startsWith("\u001b") ? [...typed.slice(1)] : [];
+  const characterKey = event.key === "Dead" || Array.from(event.key).length === 1;
+  const character = characterKey && modifyOtherKeys >= 2 && typed.startsWith("\u001b") ? Array.from(typed.slice(1)) : [];
   const code = character.length === 1 ? character[0]!.codePointAt(0)! : 0;
   if (code < 0x20 || code === 0x7f) return null;
   return `\u001b[27;${event.shiftKey ? 4 : 3};${code}~`;

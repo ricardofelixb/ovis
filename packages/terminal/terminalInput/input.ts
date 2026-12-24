@@ -103,7 +103,7 @@ export function withHeld(guesses: PredictionPatch, held: ReturnType<CompositionH
 
 export type TerminalWheelHandler = (event: WheelEvent) => false | { readonly speed: number; readonly maxReports: number; readonly onReport?: ((delta: number) => void) | undefined } | undefined;
 
-export interface InputSubscription { dispose(): void }
+export interface InputSubscription { dispose(this: void): void }
 export interface TerminalKeyEvent { readonly key: string; readonly domEvent: KeyboardEvent }
 
 class InputEventEmitter<T> {

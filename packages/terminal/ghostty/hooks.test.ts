@@ -10,7 +10,7 @@ function stream() {
 
 function countCodeReads(write: (text: string) => void, text: string): number {
   let reads = 0;
-  const origCharCodeAt = String.prototype.charCodeAt;
+  const origCharCodeAt = Object.getOwnPropertyDescriptor(String.prototype, "charCodeAt")!.value as (this: string, index: number) => number;
   String.prototype.charCodeAt = function (index: number) {
     if (this.valueOf() === text) reads++;
     return origCharCodeAt.call(this, index);

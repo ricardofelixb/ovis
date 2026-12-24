@@ -166,7 +166,7 @@ export class GhosttyVt {
   }
 
   /** Measure printable text with the same layout as a pane, without starting a WASM load. */
-  static textCells(text: string): number | null {
+  static textCells(this: void, text: string): number | null {
     const probe = widthProbe;
     if (!probe) {
       if (compiled) GhosttyVt.seatProbe();

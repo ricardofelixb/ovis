@@ -37,7 +37,7 @@ function harness() {
     return [...counts.values()];
   };
   const drain = () => { while (frames.waiting > 0) frames.frame(); };
-  return { frames, pacer, sent, target, perFrame, drain, deny() { allowed = false; } };
+  return { frames, pacer, sent, target, perFrame, drain, deny: () => { allowed = false; } };
 }
 
 function gesture(moves: number[], cellHeight: number): number[][] {
