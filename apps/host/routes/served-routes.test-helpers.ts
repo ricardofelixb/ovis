@@ -68,7 +68,6 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "fork/github/pull/action": "POST",
   "fork/github/pull/files": "GET",
   "fork/github/pulls": "GET",
-  "fork/inbox-widget": "POST",
   "fork/notes": "GET POST",
   "fork/notes/file": "GET PUT PATCH DELETE",
   "fork/pane/view": "POST",

@@ -105,7 +105,6 @@ export const ROUTES = {
   "fork/github/pull/action": { pc: null, local: false, watcher: "passes" },
   "fork/github/pull/files": { pc: null, local: false, watcher: "passes" },
   "fork/github/pulls": { pc: null, local: false, watcher: "passes" },
-  "fork/inbox-widget": { pc: null, local: false, watcher: "passes" },
   "fork/notes": { pc: null, local: false, watcher: "passes" },
   "fork/notes/file": { pc: null, local: false, watcher: "passes" },
   "fork/pane/view": { pc: null, local: false, watcher: "passes" },

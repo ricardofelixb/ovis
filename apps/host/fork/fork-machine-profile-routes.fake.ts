@@ -5,7 +5,6 @@ export const forkLocalRouteCases = [
   ["GET", "/api/fork/github/pull", 400, "bad_request"],
   ["POST", "/api/fork/github/pull/action", 400, "bad_request"],
   ["GET", "/api/fork/github/pull/files", 400, "bad_request"],
-  ["POST", "/api/fork/inbox-widget", 400, "invalid_request"],
   ["GET", "/api/fork/notes", 200, null],
   ["POST", "/api/fork/notes", 200, null],
   ["GET", "/api/fork/notes/file", 400, "bad_path"],
