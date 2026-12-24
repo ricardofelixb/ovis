@@ -1,0 +1,134 @@
+import type { Asked, Choice, Press, Screen } from "../agent.ts";
+import { cells, joined, linesOf, numbered, paragraphs, parted, type Row, showsText } from "../screen.ts";
+
+/**
+ * Codex puts a dialog in the place of its input line: a title out of a few, what it is about, numbered answers with `›`
+ * at one of them, and its keys as the last thing on the screen. Nothing marks where it begins but the title, so what has
+ * another title is no question here, and neither is a screen that shows two of them.
+ */
+interface Dialog {
+  asked: Asked;
+  rows: Row[];
+  cursor: number;
+  /** The row that takes own words, as a note beside it, and the note so far: null while its line is not open. */
+  write: number | null;
+  note: string[] | null;
+  /** The key that takes the row at `›`. */
+  take: string;
+}
+
+const TITLE = /^ {2}(?:Would you like to |Do you want to approve |Implement this plan\?|Enable full access\?|Folder access$|Hooks need review$|Advanced Reasoning$|Select Reasoning Level for |Question \d+\/\d+|Update available · |Field 1\/1(?: |$))/;
+const KEYS = /^(?:press enter to confirm or esc to cancel|enter to submit [|]? ?esc to cancel|enter (?:select|continue|default|confirm) · .*|tab to add notes [|]? ?enter to submit .*|tab or esc to clear notes [|]? ?enter to submit (?:answer|all))$/i;
+/** `[… 76 lines] ^a view all` under the part of a long command that is shown. */
+const CUT = /^\s*\[… \d+ lines\]/;
+/** Over its input line, while it goes on with its work: a question that waits for no answer. */
+const ASIDE = /^ {2}\? \d+ questions?(?: · \d+s)?\n {4}\S+ to answer$/m;
+
+function dialogOn(screen: Screen): Dialog | null {
+  const lines = linesOf(screen);
+  while (lines.at(-1) === "") lines.pop();
+  // no blank line stands over the keys where the pane is full
+  const keysAt = lines.findIndex((_, at) => at >= lines.length - 4 && KEYS.test(joined(lines.slice(at))));
+  const keys = joined(lines.slice(keysAt));
+  const pane = Math.max(...lines.map((line) => Bun.stringWidth(line)));
+  const start = lines.findLastIndex((line) => /^[ ›]+1\. /.test(line));
+  const titles = lines.flatMap((line, at) => at < start && TITLE.test(line) ? [at] : []);
+  if (keysAt < 0 || titles.length !== 1) return null;
+
+  const stop = lines.findIndex((line, at) => at > start && (!line || /^ *─+$/.test(line) || at === keysAt));
+  const block = lines.slice(start, stop);
+  const marked = block.flatMap((line, at) => /^ *› /.test(line) ? [at] : []);
+  const bare = block.map((line) => line.replace("›", " ")), rows = numbered(bare);
+  if (!rows || rows.length < 2 || marked.length !== 1) return null;
+  const cursor = numbered(bare.slice(0, marked[0]! + 1))!.length - 1;
+  const typed = lines.slice(stop, keysAt).filter((line) => !/^[ ─]*$/.test(line));
+  const on = { rows, cursor, write: null, note: null, take: /\bs session\b/.test(keys) ? "s" : "enter" };
+
+  const [title, ...about] = paragraphs(lines.slice(titles[0], start)) as [string[], ...string[][]];
+  const field = /^ {2}Field/.test(title[0]!), rest = about.flat();
+  // of what a tool is given it shows three things, and the beginning of each: fewer stand on fewer rows
+  const cut = rest.some((line) => CUT.test(line) || (field && line.endsWith("..."))) || (field && rest.length > 2);
+  const told = about.map((part) => part.filter((line) => !CUT.test(line)).map((line) => line.slice(2)).join("\n")).filter(Boolean).join("\n\n") || null;
+
+  if (/^ {2}Question/.test(title[0]!)) {
+    const words = [...title.slice(1), ...about.flat()], options = columns(rows, pane);
+    const open = /^tab or esc/i.test(keys);
+    if (!options || words.length === 0 || options.at(-1)!.label !== "None of the above" || (typed.length > 0) !== open || (open && !/^ {2}› /.test(typed[0]!))) return null;
+    const count = /^ {2}(Question \d+\/(?!1\b)\d+)/.exec(title[0]!)?.[1];
+    return {
+      ...on, write: rows.length - 1, note: open ? [typed[0]!.slice(4), ...typed.slice(1)] : null,
+      asked: { text: joined(words), about: count ?? null, many: false, write: true, options: options.slice(0, -1) },
+    };
+  }
+  if (typed.length > 0) return null;
+  if (/^ {2}Folder access/.test(title[0]!)) {
+    const text = joined(about.flat());
+    return text ? { ...on, asked: { text, about: title.slice(1).map((line) => line.trim()).join(""), many: false, write: false, options: plain(rows, pane) } } : null;
+  }
+  if (/^ {2}Update/.test(title[0]!)) {
+    const [text, notes] = joined(title).split(/ (?=Release notes: )/) as [string, string?];
+    return { ...on, asked: { text, about: notes?.replace(/(?<=https:\S*) /g, "") ?? null, many: false, write: false, options: plain(rows, pane, /[-/]$/) } };
+  }
+  if (/^ {2}Hooks/.test(title[0]!)) return { ...on, asked: { text: title[0]!.trim(), about: joined(title.slice(1)), many: false, write: false, options: plain(rows, pane) } };
+  // whether a tool of an MCP server may be used
+  const text = field ? joined(title.slice(1), pane - 4) : joined(title);
+  const options = /^ {2}(?:Would|Do) you/.test(title[0]!) ? plain(rows, pane) : columns(rows, pane);
+  return options && text ? { ...on, asked: { text, about: told, ...cut ? { cut } : {}, many: false, write: false, options } } : null;
+}
+
+/** Words that Codex wrapped at `width`: at a space, and after a hyphen within a word too. */
+const whole = (lines: readonly string[], width: number, within = /[\p{L}\p{N}]-$/u): string =>
+  joined(lines.map((line) => line.trimEnd().replace(within, "$&\0")), width).replace(/\0 (?=[\p{L}\p{N}])|\0/gu, "");
+
+/** Answers with nothing beside them but their key, `(y)`. */
+const plain = (rows: readonly Row[], width: number, within?: RegExp): Asked["options"] =>
+  rows.map(({ label, more, indent }, at) => ({ id: String(at + 1), detail: null, label: whole([label, ...more], width - indent, within).replace(/ \((?:[a-z]|esc)\)$/, "") }));
+
+/** Answers with a second column, or none in a narrow pane; null where that column cannot be told. */
+function columns(rows: readonly Row[], pane: number): Asked["options"] | null {
+  const second = rows.flatMap(({ label }) => { const [first] = /^.*?\S {2,}(?=\S)/.exec(label) ?? []; return first ? [Bun.stringWidth(first)] : []; });
+  const width = Math.min(...second);
+  if (width === Infinity) return rows.some(({ more }) => more.length > 0) ? null : plain(rows, pane);
+  const parts = rows.map(({ label, more }) => [label, ...more].map((line) => parted(line, width)));
+  if (parts.flat().some(([first, rest]) => rest && !/^ *$| {2}$/.test(first))) return null;
+  return parts.map((lines, at) => ({ id: String(at + 1), label: whole(lines.map(([first]) => first), width - 2), detail: joined(lines.map(([, rest]) => rest)) || null }));
+}
+
+export const question = (screen: Screen): Asked | null | false =>
+  dialogOn(screen)?.asked ?? (ASIDE.test(linesOf(screen).join("\n")) && input(screen) !== null ? false : null);
+
+export function press(screen: Screen, { options, text }: Choice): Press | null {
+  const dialog = dialogOn(screen);
+  if (!dialog) return null;
+  const { asked, cursor, write, note, take } = dialog;
+  const row = text ? write : asked.options.findIndex(({ id }) => id === options[0]);
+  if (row === null || row < 0 || options.length !== (text ? 0 : 1)) return null;
+  const at = JSON.stringify([cursor, note]);
+  // a note somebody began in the terminal stays theirs
+  if (note !== null && (row !== cursor || !text)) return null;
+  if (row !== cursor) return { at, key: row > cursor ? "down" : "up" };
+  if (text && note === null) return { at, key: "tab" };
+  if (text && note?.join() === "Add notes") return text.trim() === "Add notes" ? null : { at, text };
+  if (text && !showsText(note!, text)) return null;
+  return { at, key: take, last: true };
+}
+
+/**
+ * The composer stands over the line with the model and the folder, between two rules, or on a background of its own
+ * where the terminal has told Codex its colours. Its own words in it are grey; without colours nobody can tell.
+ */
+export function input(screen: Screen): "empty" | "draft" | null {
+  const raw = screen.split(/\r?\n/), lines = linesOf(screen);
+  const isRule = (line: string | undefined): boolean => /^─+$/.test(line ?? "");
+  const at = lines.findLastIndex((line) => /^[›»!](?: |$)/.test(line));
+  if (at < 0) return null;
+  const end = lines.findIndex((line, row) => row > at && (isRule(lines[at - 1]) ? isRule(line) : !line));
+  const under = end < 0 ? [] : lines.slice(end + 1).filter(Boolean);
+  // a list of Codex's has its keys there
+  if (under.length === 0 || under.length > 5 || under.some((line) => /\b(?:esc|q) (?:to )?(?:back|cancel|close|exit|dismiss|skip)\b|│/.test(line))) return null;
+  const [mark, ...typed] = cells(raw[at]!).filter(({ char }) => char.trim());
+  if (mark!.char === "!") return "draft";
+  // blanks somebody typed stand in the place of its grey words
+  if (typed.length === 0) return "draft";
+  return typed.every(({ dim }) => dim) ? "empty" : screen.includes("\x1b[") ? "draft" : null;
+}

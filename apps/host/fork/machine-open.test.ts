@@ -6,7 +6,7 @@ import type { MachineManager } from "../services/machines/machines.ts";
 
 const machines = [
   { id: "local", name: "vps", kind: "local" },
-  { id: "mini", name: "Mini", kind: "ssh", target: { destination: "ricardos-mac-mini" } },
+  { id: "mini", name: "Mini", kind: "address", address: "https://ricardos-mac-mini.tailnet.ts.net:7317" },
 ] as Machine[];
 const manager = {
   subscribe: () => () => undefined,
@@ -41,7 +41,7 @@ describe("POST /api/machines/open", () => {
       const event = JSON.parse(new TextDecoder().decode(value).replace(/^data: /, "")) as MachineEvent;
       expect(event).toEqual({ type: "open", machine_id: "mini", pane_id: "w3:p2" });
 
-      // this PC by one of its own addresses, as an SSH config may name it
+      // this PC by one of its own addresses
       expect(await (await open("100.96.150.40", "vps", "127.0.0.1")).json()).toEqual({ windows: 1 });
       expect((await open("100.1.2.3", "vps")).status).toBe(404);
       // an address matches whole, not by its first label: every tailnet address starts `100.`
@@ -67,7 +67,7 @@ describe("readFinishes", () => {
       { pc: "mini", epoch: "e1", pane: "w1:p2", id: 2 }, // an earlier finish: the latest is unread
       { pc: "mini", epoch: "e1", pane: "w1:p3", id: 1 },
     ];
-    expect(readFinishes([mini], seen)).toEqual([{ hosts: ["ricardos-mac-mini"], pane_id: "w1:p1" }]);
+    expect(readFinishes([mini], seen)).toEqual([{ hosts: ["ricardos-mac-mini.tailnet.ts.net"], pane_id: "w1:p1" }]);
     expect(readFinishes([mini], seen.map((f) => ({ ...f, epoch: "e0" })))).toEqual([]);
   });
 });

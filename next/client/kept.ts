@@ -1,0 +1,60 @@
+/**
+ * What this device keeps of the new Ovis: what each PC showed last, chats, drafts and what is not handed over yet. One
+ * IndexedDB store, told to the other tabs. Where a browser gives none, nothing outlives the page and all else works.
+ */
+const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("ovis-next");
+
+const store: Promise<IDBDatabase | null> = new Promise((resolve) => {
+  // Safari has left such a request without any answer
+  setTimeout(() => resolve(null), 1_500);
+  try {
+    const asked = indexedDB.open("ovis-next", 1);
+    asked.onupgradeneeded = () => { asked.result.createObjectStore("kept"); };
+    asked.onsuccess = () => resolve(asked.result);
+    asked.onerror = () => resolve(null);
+  } catch { resolve(null); }
+});
+
+async function run<T>(mode: IDBTransactionMode, ask: (kept: IDBObjectStore) => Pick<IDBRequest<T>, "result">): Promise<T | undefined> {
+  const open = await store;
+  if (!open) return undefined;
+  return new Promise((resolve) => {
+    const all = open.transaction("kept", mode);
+    const asked = ask(all.objectStore("kept"));
+    all.oncomplete = () => resolve(asked.result);
+    all.onabort = () => { console.warn(all.error); resolve(undefined); };
+  });
+}
+
+export const kept = <T>(key: string): Promise<T | undefined> => run("readonly", (all) => all.get(key));
+
+/** Everything whose key begins with `prefix`, by the rest of its key. */
+export async function keptUnder<T>(prefix: string): Promise<Map<string, T>> {
+  const found = await run("readonly", (all) => {
+    // in one transaction, or another tab could write between the keys and their values
+    const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`), keys = all.getAllKeys(range), values = all.getAll(range);
+    return { get result() { return keys.result.map((key, i) => [(key as string).slice(prefix.length), values.result[i] as T] as const); } };
+  });
+  return new Map(found);
+}
+
+/** Keeps `value`, or forgets the key where there is none, and tells the other tabs. What cannot be kept holds nothing up. `over`: only where it holds for what is there now. */
+export async function keep(key: string, value: unknown, over?: (now: unknown) => boolean): Promise<void> {
+  if (!await store) return;
+  const put = (all: IDBObjectStore): Pick<IDBRequest<unknown>, "result"> => value === undefined ? all.delete(key) : all.put(value, key);
+  // Safari closes a database under a page that slept, and then refuses at once
+  try {
+    await run<unknown>("readwrite", (all) => {
+      if (!over) return put(all);
+      const now: IDBRequest<unknown> = all.get(key);
+      now.onsuccess = () => { if (over(now.result)) put(all); };
+      return now;
+    });
+  } catch (error) { return console.warn(error); }
+  tabs?.postMessage(key);
+}
+
+/** Calls `changed` with the key when another tab kept something, where this one can read it. */
+export function onKept(changed: (key: string) => void): void {
+  tabs?.addEventListener("message", ({ data }) => void store.then((open) => { if (open) changed(String(data)); }));
+}

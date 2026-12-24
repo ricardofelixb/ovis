@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { sourceBundleVersion } from "../apps/host/fork/platform/bundle-version.ts";
-import { buildIntegration } from "./install-gjc-integration.ts";
+import { buildPiIntegration } from "./install-pi-integration.ts";
 import { binaryName, type ServerPlatform } from "./server-manifest.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -26,7 +25,6 @@ export async function buildBinary(platform: ServerPlatform, outfile: string, ent
     // threadEntry resolves the worker beside the compiled dispatcher, not in its source folder.
     "--entry-naming", "[name].[ext]", "--no-compile-autoload-bunfig", "--no-compile-autoload-dotenv",
     "--define", `OVIS_STATUSLINE_SOURCES=${JSON.stringify(statusline)}`,
-    "--define", `OVIS_BUNDLE_REVISION=${JSON.stringify(sourceBundleVersion(root))}`,
     entry, "apps/host/file-worker.ts", "--outfile", outfile,
   ], { cwd: root, env: process.env, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
   const code = await build.exited;
@@ -35,16 +33,13 @@ export async function buildBinary(platform: ServerPlatform, outfile: string, ent
 
 async function integrations(dir: string): Promise<void> {
   mkdirSync(join(dir, "integrations"), { recursive: true });
-  writeFileSync(join(dir, "integrations", "gjc.js"), await buildIntegration("gjc", "bun"));
-  writeFileSync(join(dir, "integrations", "pi-ask.js"), await buildIntegration("pi-ask", "node"));
-  for (const name of ["install-gjc-integration", "install-pi-integration"]) {
-    // the pi installer takes the agent directory rule from the extension, whose pi-ai import pi alone resolves
-    const result = await Bun.build({ entrypoints: [join(root, "scripts", `${name}.ts`)], target: "bun", format: "esm", outdir: join(dir, "scripts"), naming: `${name}.js`, external: ["@earendil-works/pi-ai"] });
-    if (!result.success) throw new Error(`Could not build ${name}: ${result.logs.map((entry) => entry.message).join("\n")}`);
-  }
+  writeFileSync(join(dir, "integrations", "pi-ask.js"), await buildPiIntegration());
+  // the pi installer takes the agent directory rule from the extension, whose pi-ai import pi alone resolves
+  const result = await Bun.build({ entrypoints: [join(root, "scripts", "install-pi-integration.ts")], target: "bun", format: "esm", outdir: join(dir, "scripts"), naming: "install-pi-integration.js", external: ["@earendil-works/pi-ai"] });
+  if (!result.success) throw new Error(`Could not build install-pi-integration: ${result.logs.map((entry) => entry.message).join("\n")}`);
 }
 
-export interface ArtifactOptions {
+interface ArtifactOptions {
   platform: ServerPlatform;
   dir: string;
   ptySidecar?: { binary: string; record?: string; sha256?: string };

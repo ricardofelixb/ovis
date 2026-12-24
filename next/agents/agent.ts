@@ -1,0 +1,149 @@
+import type { Answer, Commands, Entry, Limit, Question } from "../protocol/v1.ts";
+
+/**
+ * All that is known about one agent program lives in its folder here, and nowhere else. The rest of next/ asks through
+ * this shape, and does without what an agent leaves out: its terminal's text is the chat, and a question is answered in
+ * the terminal. Everything here only reads. Who reads the terminal, and who types into it, is the server.
+ */
+export interface Agent {
+  /** The folder's name, which the protocol carries. */
+  id: string;
+  /** What a person reads. */
+  name: string;
+  /** The names herdr and herdr-core have for it, where they differ from `id`. */
+  reportedAs?: readonly string[];
+  /** The agent it is built on, where a runtime takes it for that one, and how its own command is told from that one's. */
+  builtOn?: { id: string; runs(argv: readonly string[]): boolean };
+
+  /** The command that starts it, or goes on with the conversation `resume` names. */
+  start?(how: { model?: string; resume?: string }): string[];
+  /** The command that signs in, for a terminal of its own. */
+  signIn?: readonly string[];
+
+  /**
+   * The dialog that waits on the screen, whole and for certain; null where there is none, or none that can be read, and
+   * false where nothing waits though the runtime may say so. Whether it is still the one that was read before,
+   * `sameQuestion` tells.
+   */
+  question?(screen: Screen): Asked | null | false;
+  /**
+   * The next key on the way to `answer`, by what the screen shows now: one at a time, and a look after each. The same
+   * press again means that the last one has not arrived yet. null where this dialog does not take that answer.
+   */
+  press?(screen: Screen, answer: Choice): Press | null;
+  /**
+   * What the line it takes messages in holds now: nothing (its own grey words are nothing), or something typed. null
+   * where that cannot be told, or the line is not on the screen: nothing may be typed then. Without this function
+   * nobody knows, and a message is typed without a look.
+   */
+  input?(screen: Screen): "empty" | "draft" | null;
+  /**
+   * What tells that its turn has ended while something it started in it goes on, and wakes it when it ends: `told`, its
+   * words to the runtime beside its status; or, where the runtime does not hand those on, `shown`, its screen at rest,
+   * null while something covers that. The screen counts what an earlier turn started too, which nobody waits for: a
+   * record's `background` leaves that out.
+   */
+  background?: { told(words: string): boolean; shown(screen: Screen): boolean | null };
+  /** The next message it proposes by itself. */
+  suggestion?(screen: Screen): string | null;
+  /** The key, or two parted by a space, that keeps a message for after this turn, where Enter does something else with it. */
+  queueKey?: string;
+  /** How many messages wait in its own queue, for an agent that shows their number in place of their words. */
+  queued?(screen: Screen): number;
+  /**
+   * The same for what stops its work, where that is not `esc`, by what the screen shows now. null where it shows none: the
+   * key that stops one agent quits another that has just come to rest.
+   */
+  stop?(screen: Screen): string | null;
+
+  /** What it does for a message that starts with `/` and one of these names, in `folder`. */
+  commands?(folder: string): Promise<Command[]>;
+
+  /** Its own record of what was said. */
+  records?: Records;
+  /**
+   * While it works its pane stays in that conversation, as tried with the program: a new one waits for the end of the turn,
+   * or is refused. OpenCode and omp go to a new one at once, and their status tells nothing of it.
+   */
+  staysAtWork?: true;
+  /** What is left of its accounts' allowance. */
+  limits?: Limits;
+}
+
+export interface Limits {
+  /** The accounts it is signed in to on this PC. Nobody is asked yet, and no key is read that does not lie beside the name. */
+  accounts(): Promise<Account[]>;
+  /** Asks the program's maker as the program itself does, for the account that `ask` signs in. */
+  read(ask: Ask, account: Pick<Account, "workspace">): Promise<Pick<Limit, "plan" | "windows" | "extra">>;
+}
+
+export interface Account {
+  /** By any of which a person has hidden it. */
+  ids: readonly string[];
+  /** Its address, or another name to know it by. */
+  name: string;
+  /** Whose allowance it uses, where one person has more than one. */
+  workspace: string | null;
+  /** The key the program has now, or why there is none: it has ended, and only the program makes a new one; or the keychain does not give it. */
+  key(): Promise<{ key: string } | { none: "signed_out" | "locked" }>;
+}
+/** The JSON at an address, asked as an account. Whoever does it keeps the key. */
+export type Ask = (url: string, headers?: Record<string, string>) => Promise<unknown>;
+
+export type Command = Commands["commands"][number];
+
+/** What a terminal shows, a line per row, with its colours (SGR) as far as the runtime gives them. */
+export type Screen = string;
+
+/**
+ * A question as far as its screen tells it: which time it was asked is the server's to know. `cut`: the screen shows only
+ * a part of `about`, or of an answer that ends with `…`. The whole is the `detail` of the record's call that has no
+ * answer yet, and holds that part; where none does, the question is for the terminal.
+ */
+export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked"> & { cut?: true };
+export type Choice = Pick<Answer, "options" | "text">;
+
+/**
+ * One key by its name (`enter`, `down`, `space`, `s`), or text to paste. `at` is how the dialog stands before it, so that
+ * two keys down in a row are two presses. `last` hands the answer in.
+ */
+export type Press = { at: string } & ({ key: string; last?: true } | { text: string });
+
+export interface Records {
+  /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare. */
+  of(running: Running): Promise<string[]>;
+  /**
+   * A stretch of a record: the newest entries, those before `before`, or what came after `after`. null when what stood
+   * before `after` is not so any more, as somebody went back to an earlier message: read the newest again. With `turn` the
+   * newest go back to where the last turn began, if that is not too far.
+   */
+  read(record: string, from?: { before?: string; turn?: boolean } | { after: string }): Promise<Stretch | null>;
+  /** All of an entry whose `detail` is true: what a tool was given, and what it answered. */
+  detail(record: string, entry: string): Promise<string | null>;
+  /** Another one whenever the record has changed: cheap enough to ask of every candidate, every second. */
+  mark(record: string): Promise<string>;
+}
+
+/** What the runtime knows of the program in a pane. */
+export interface Running {
+  folder: string;
+  /** The processes in front, the program's own first. */
+  processes: readonly { pid: number; argv: readonly string[] }[];
+  /** The conversation herdr reports for it: an id, or a file. */
+  session: string | null;
+}
+
+export interface Stretch {
+  /** Oldest first. One with an id that was told before replaces it: a tool call that has ended meanwhile. */
+  entries: Entry[];
+  /** Lines of these entries that the agent's screen shows too, oldest first: by them a record is known as the pane's. */
+  shown: string[];
+  /** Where older entries end; null at the record's beginning. */
+  before: string | null;
+  /** Where to go on: at the oldest call that has no answer yet, else at the end. */
+  after: string;
+  /** Something that its last turn started in the background goes on; "unknown" where none is seen that does, and these entries do not go back to the turn's beginning. */
+  background?: true | "unknown";
+  /** When it goes on by itself, as its last turn set. */
+  wakes?: number;
+}

@@ -55,7 +55,7 @@ import { askAnswerOf } from "../../../../packages/protocol/ask.ts";
 import type { CommandOutcome, ConversationPart, ConversationTurn, OmoTaskResult } from "../../../../packages/protocol/protocol.ts";
 import { TurnTime } from "./TurnTime.tsx";
 import { currentLocale, useT } from "../lib/i18n.ts";
-import { keyboardDismissible } from "../lib/keyboard.ts";
+import { keyboardDismissible } from "../../../../packages/terminal/keyboard.ts";
 import { modelText } from "../lib/modelName.ts";
 import { ImageGallery, ToolPathRootContext, turnWork, useUserImages, WorkBlockView } from "./ChatWork.tsx";
 import { badgeClasses } from "./ui/Badge.tsx";

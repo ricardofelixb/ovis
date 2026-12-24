@@ -35,7 +35,7 @@ export function useForkApp({ machines }: { machines: Machine[] }) {
 export function useForkWindowTitle(tabTitle: string | null, waiting: number, screenName: string | null, machine: Machine | undefined, machineId: string, paneId: string | null): void {
   useEffect(() => {
     // Desktop scripts use [host pane]; Screen's prefix enables remote keyboard pass-through.
-    const host = machine?.kind === "local" ? machine.name : machine?.target?.destination;
+    const host = machine?.kind === "local" ? machine.name : machine?.address ? new URL(machine.address).hostname : undefined;
     const suffix = host && paneId ? ` [${host} ${paneId}]` : "";
     const paneTitle = tabTitle ? `${tabTitle} · ${machine?.name ?? machineId}` : null;
     document.title = screenName === null

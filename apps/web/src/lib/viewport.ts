@@ -1,7 +1,7 @@
 import { shouldSyncViewportOnResume } from "./viewportResume.ts";
-import { keyboardAppHeight, keyboardTypingField, keyboardViewportReference, keyboardVisible, notifyKeyboardChange, setNativeKeyboardDismiss } from "./keyboard.ts";
-import { layoutScroll } from "./layoutScroll.ts";
-import { keyboardControl } from "./keyboardControl.ts";
+import { keyboardAppHeight, keyboardTypingField, keyboardViewportReference, keyboardVisible, notifyKeyboardChange, setNativeKeyboardDismiss } from "../../../../packages/terminal/keyboard.ts";
+import { layoutScroll } from "../../../../packages/terminal/layoutScroll.ts";
+import { keyboardControl } from "../../../../packages/terminal/keyboardControl.ts";
 import { iosDeviceCornerRadius } from "./deviceCorner.ts";
 import { safeAreaInsets } from "./safeArea.ts";
 

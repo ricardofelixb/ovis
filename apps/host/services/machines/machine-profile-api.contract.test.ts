@@ -4,6 +4,8 @@ import { hostname } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { files, read, stripComments } from "../../../../scripts/source-scan.ts";
 import { FakeAccountService } from "../../../../packages/mux/account-service-fake.ts";
+import { EXEC_PATH } from "../../../../packages/protocol/machine-exec.ts";
+import { JOB_PATH } from "../../../../packages/protocol/machine-jobs.ts";
 import { unmanagedUpdateStatus } from "../../../../packages/protocol/update.ts";
 import { createServer } from "../../index.ts";
 import * as herdr from "../../herdr/client.ts";
@@ -329,8 +331,8 @@ it("refuses every other route of /api/machines to its owner, as the routes betwe
 const restricted = [
   "/api/herdr/update", "/api/runtime", "/api/runtime/move", "/api/runtime/move/install",
   "/api/runtime/move/stop", "/api/runtime/move/stop-all", "/api/runtime/move/end-previous", "/api/runtime/move/reopen", "/api/runtime/move/start", "/api/runtime/move/cancel",
-  "/api/portal", "/api/portal/start", "/api/relay/direct", "/api/machines", "/api/pc-links", "/api/machines/ssh-candidates",
-  "/api/fleet/machines", "/api/fleet/invites", "/api/fleet/restore/confirm", "/api/bridge", "/api/devices/pair/start",
+  "/api/relay/direct", "/api/machines", "/api/pc-links", "/api/machines/ssh-candidates",
+  "/api/fleet/machines", "/api/fleet/invites", "/api/fleet/restore/confirm", "/api/devices/pair/start",
   "/api/agent-skills",
 ];
 it.each(restricted)("refuses %s even to an owner in the machine profile", async (path) => {
@@ -423,15 +425,6 @@ it("lets nobody in by a Tailscale identity header, the machine's own login inclu
   expect((await fetch(`http://127.0.0.1:${profile}/api/session`, { headers: identity })).status).toBe(401);
   const health = await fetch(`http://127.0.0.1:${profile}/api/health`, { headers: identity });
   expect(await health.text()).toBe('{"ok":true}');
-});
-
-it("treats the bridge token as nobody in the profile", async () => {
-  const bridgeToken = "machine-contract-bridge-token";
-  const { profile, ordinary } = pair({ token, bridgeToken, tailscaleOwner: null });
-  const bearer = { authorization: `Bearer ${bridgeToken}` };
-  expect((await fetch(`http://127.0.0.1:${ordinary}/api/session`, { headers: bearer })).status).toBe(200);
-  expect((await fetch(`http://127.0.0.1:${profile}/api/session`, { headers: bearer })).status).toBe(401);
-  expect(await (await fetch(`http://127.0.0.1:${profile}/api/health?scope=bridge`, { headers: bearer })).text()).toBe('{"ok":true}');
 });
 
 function profileServer(prepare: (stateDir: string) => void = () => {}) {
@@ -579,14 +572,14 @@ const reads = (cwd: string): Record<string, () => unknown> => ({
 });
 
 function shippedRoutes(): string[] {
-  const paths = new Set<string>();
+  const paths = new Set<string>([EXEC_PATH, JOB_PATH]);
   for (const file of [...new Set(["apps/host/agents/**/*.ts", "apps/host/services/**/*.ts", "apps/host/account/**/*.ts", "apps/host/panes/**/*.ts", "apps/host/platform/**/*.ts", "apps/host/dialogs/**/*.ts", "apps/host/core/**/*.ts", "apps/host/*.ts", "apps/host/routes/**/*.ts", "apps/host/relay/**/*.ts", "apps/host/herdr-core/**/*.ts", "apps/host/skills/**/*.ts", "server/**/*.ts", "apps/host/fork/**/*.ts", "packages/protocol/fork/**/*.ts", "packages/protocol/pi-voice.ts", "packages/hc/**/*.ts", "packages/protocol/user-home.ts", "apps/host/approvals/**/*.ts", "apps/host/terminal/**/*.ts", "apps/host/herdr-host/**/*.ts", "apps/host/pane-models/**/*.ts", "apps/host/herdr/**/*.ts", "apps/host/pty/**/*.ts", "apps/host/skill-invocations/**/*.ts", "apps/host/fixtures/**/*.ts", "apps/host/runtime/**/*.ts", "apps/cli/main.ts"].flatMap((pattern) => files(pattern)))].sort().filter((name) => !/\.test\.ts$|\.fake\.ts$/.test(name))) {
     for (const match of stripComments(read(file)).matchAll(/["'`](\/api\/[A-Za-z0-9_\-/]+)["'`]/g)) paths.add(match[1]!.replace(/\/$/, ""));
   }
   return [...paths].sort();
 }
 // a side question's close throws away a copy this server keeps (apps/host/panes/side-question.ts): it asks herdr nothing
-const NO_HERDR = /^\/api\/(?:account|relay|devices|push|alerts|auth|telemetry|preferences|seen|system|fonts|updates|voice|cliproxy|access|health|connection-diagnostics|info|event|herdr-ui|ghostty-config|browser|usage(?!\/login)|pane\/side-question\/close$)(?:\/|$)/;
+const NO_HERDR = /^\/api\/(?:account|relay|devices|push|alerts|auth|telemetry|preferences|seen|system|fonts|updates|cliproxy|access|health|connection-diagnostics|info|event|herdr-ui|ghostty-config|browser|usage(?!\/login)|pane\/side-question\/close$)(?:\/|$)/;
 const ids = { pane_id: "w1:p1", workspace_id: "w1", tab_id: "w1:t1", target: "w1:p1", target_pane_id: "w1:p2", source: "recent", text: "x", keys: "Enter",
   name: "x", label: "x", agent_id: "x", plugin_id: "x", action_id: "x", branch: "x", query: "x", q: "x", ref: "x", id: "x", provider: "claude" };
 const walkQuery = `?${new URLSearchParams({ ...ids, offset: "1", index: "0", start: "0", end: "1" }).toString()}`;
@@ -594,8 +587,6 @@ const walkBody = { ...ids, keys: ["Enter"], direction: "right", cols: 80, rows: 
 const OWN: Record<string, Record<string, string>> = {
   "/api/sessions/history": { agent: "claude" }, "/api/pane/find": { direction: "forward" }, "/api/pane/side-question": { question: "x" },
   "/api/pane/move": { side: "right" }, "/api/pane/model": { model: "opus" },
-  "/api/worktree/create-checked": { expected_core: "c1", expected_repo: "/repo/.git" },
-  "/api/worktree/remove-checked": { expected_core: "c1", expected_repo: "/repo/.git", expected_checkout: "/checkout", expected_git_id: "1:2:3" },
 };
 const NOT_WALKED = /^(?:(?:GET|POST|PUT) \/api\/(?:usage\/login|workspace\/github\/(?:status|sign-in)|agent-catalog\/(?:install|sign-in)|fs\/favicon|workspace\/directories|agent\/commands)|PUT \/api\/fs\/text|POST \/api\/(?:layout\/ratio|pane\/image|pane\/prompt\/answer|pane\/scroll|pane\/swap|tab\/move|workspace\/move|workspace\/pr\/merge|workspace\/clone|workspace\/git-resolve|worktree\/create|worktree\/open|tab\/create|workspace\/create|sessions\/resume)|(?:GET|POST|PUT) \/api\/pane\/(?:selection|conversation\/image)|GET \/api\/plugin\/action)(?:$|\?|\/)/;
 

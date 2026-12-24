@@ -10,7 +10,7 @@ import { neighborPane } from "../../src/lib/layoutMap.ts";
 import { closeLayoutPane, moveLayoutPane, resizeLayout, setLayoutSplitRatio, splitLayout, swapLayoutPanes } from "../../src/lib/layoutTree.ts";
 import { rollupStatus } from "../../src/lib/status.ts";
 import { movedTabOrder } from "../../src/lib/tabOrder.ts";
-import { agentSkillRows, AGENT_TRANSCRIPT_SOURCES, resumedSession, SIDE_QUESTION_ANSWER } from "./fixtures.ts";
+import { agentSkillRows, resumedSession, SIDE_QUESTION_ANSWER } from "./fixtures.ts";
 import { demoWorkspaceIndex } from "./fork-demo.ts";
 import { error, json, noStore, bodyOf, demoOk, layoutBodyOf } from "./respond.ts";
 import { snapshot, collies, takeWorkspaceNumber, type Pane, addAgent, worktreeMetadata, repositoryAt, addDemoLayout, keyOfPane, chats, conversationChanged, replying, forgetHeldReceipts, sockets, repositories, agentOf, planSteps, promptId, paneOf, histories, redrawHistory, demoGrid, BACKGROUND_TASKS, BACKGROUND_EVENTS, BACKGROUND_MORE, BACKGROUND_PROMPT, structureChanged, relabelAutoTabs, focusDemoPane, moveDemoPaneInto, autoTabs, orderControl, note, local, orderOf } from "./state.ts";
@@ -73,6 +73,11 @@ const demoRepoContext = (paneId: string, query: URLSearchParams) => {
   const branch = [...repositories.values()].flatMap((repo) => repo.checkouts).find((checkout) => checkout.path === root)?.branch ?? "main";
   return { root, branch };
 };
+const AGENT_TRANSCRIPT_SOURCES: Record<string, string> = {
+  claude: "claude-transcript", codex: "codex-transcript", omo: "omo-transcript",
+  pi: "pi-transcript", hermes: "hermes-transcript",
+};
+
 export const PLUGINS: PluginActions[] = [
   { plugin_id: "example.layout", name: "Layout", version: "0.1.0", description: "Apply project layouts", enabled: true, actions: [
     { action_id: "apply", title: "Apply layout", description: "Arrange this workspace's panes", contexts: ["workspace"] },

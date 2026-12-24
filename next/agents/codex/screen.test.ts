@@ -1,0 +1,70 @@
+import { expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import type { Choice } from "../agent.ts";
+import { input, press, question } from "./screen.ts";
+
+const recorded = (name: string): string => readFileSync(new URL(`recordings/0.179.0-${name}.ansi`, import.meta.url), "utf8");
+const option = (id: string): Choice => ({ options: [id], text: null });
+const own = (text: string): Choice => ({ options: [], text });
+
+it("goes to the chosen answer and takes it there", () => {
+  const screen = recorded("approve-escalated-2");
+  expect(press(screen, option("1"))).toMatchObject({ key: "up" });
+  expect(press(screen, option("2"))).toMatchObject({ key: "enter", last: true });
+  expect(press(screen, option("3"))).toMatchObject({ key: "down" });
+  expect(press(screen, option("4"))).toBeNull();
+  expect(press(screen, own("only once"))).toBeNull();
+});
+
+it("changes the reasoning level for this session only", () => {
+  expect(press(recorded("effort"), option("1"))).toMatchObject({ key: "s", last: true });
+});
+
+it("hands in one's own words as a note to the last answer, and no note somebody else began", () => {
+  expect(press(recorded("ask-one"), own("only 한글 words"))).toMatchObject({ key: "down" });
+  expect(press(recorded("ask-one-notes"), own("only 한글 words"))).toMatchObject({ text: "only 한글 words" });
+  expect(press(recorded("ask-one-typed"), own("only 한글 words"))).toMatchObject({ key: "enter", last: true });
+  expect(press(recorded("ask-one-typed"), own("others"))).toBeNull();
+  expect(press(recorded("ask-one-typed"), option("1"))).toBeNull();
+  expect(question(recorded("ask-one-typed"))).toEqual(question(recorded("ask-one"))!);
+});
+
+it("reads the same dialog in a narrow pane as in a wide one, and goes to the same answer", () => {
+  expect(question(recorded("mcp-44"))).toEqual(question(recorded("mcp")));
+  expect(question(recorded("update-46-2"))).toEqual(question(recorded("update")));
+  expect(press(recorded("mcp-44"), option("4"))).toMatchObject({ key: "down" });
+  expect(press(recorded("mcp-50-2"), option("2"))).toMatchObject({ key: "enter", last: true });
+  expect(press(recorded("update-46-2"), option("2"))).toMatchObject({ key: "enter", last: true });
+});
+
+it("says that a tool may be given more than the three things that are shown, also where one's value is on the next line", () => {
+  const given = (more: string) => question(Bun.stripANSI(recorded("mcp-44")).replace(/^  to: .*$/m, `$&${more}`));
+  expect(given("\n  copy to: me")).toMatchObject({ cut: true });
+  expect(given("\n  subject:\n  QuarterlyReportForReview")).toMatchObject({ cut: true });
+  expect(given("")).not.toHaveProperty("cut");
+});
+
+it("keeps the blank that parts two words of a command", () => {
+  const wrapped = Bun.stripANSI(recorded("approve-escalated-2")).replace("`touch probe-1`", "`cp src/\n     dest/`");
+  expect((question(wrapped) || null)?.options[1]).toEqual({ id: "2", label: "Yes, and don't ask again for commands that start with `cp src/ dest/`", detail: null });
+});
+
+it("knows a question that Codex goes on without from a dialog that cannot be read", () => {
+  const working = recorded("aside");
+  expect(question(working)).toBe(false);
+  // another dialog in the place of the input line
+  expect(question(working.replace(/›[^›]*$/, "› 1. Something new\n  2. Another\n\n  enter go on · esc close"))).toBeNull();
+});
+
+it("reads no dialog where two could be meant, or where it is answered", () => {
+  const screen = Bun.stripANSI(recorded("approve-escalated-2")).trimEnd();
+  expect(question(screen)).not.toBeNull();
+  expect(question(`  Would you like to run the following command?\n\n${screen}`)).toBeNull();
+  expect(question(`${screen}\n\n• Done.\n`)).toBeNull();
+});
+
+it("takes a message for a draft whatever it looks like", () => {
+  const screen = recorded("input-draft");
+  expect(input(screen.replace("leftover 글", "1. first"))).toBe("draft");
+  expect(input(Bun.stripANSI(screen))).toBeNull();
+});

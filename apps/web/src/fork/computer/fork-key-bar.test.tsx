@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { act } from "react";
 
 import { KeyBarNewKey } from "../../components/KeyBarNewKey.tsx";
-import { type KeyBarItem } from "../../lib/keyBar.ts";
+import { type KeyBarItem } from "../../../../../packages/terminal/keyBar.ts";
 import { openPage } from "../../lib/page.fixture.ts";
 import { loadSettings, saveSettings, SettingsProvider } from "../../lib/settings.ts";
 

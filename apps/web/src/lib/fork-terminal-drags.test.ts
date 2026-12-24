@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { programReadsDrags } from "./programDrags.ts";
-import { terminalScreen } from "./terminalScreen.ts";
+import { terminalScreen } from "../../../../packages/terminal/terminalScreen.ts";
 import { terminalMountHarness } from "./useTerminalMount.fixture.ts";
 
 describe("fork terminal drag pass-through", () => {

@@ -1,0 +1,128 @@
+import "./old.ts";
+import { type ComponentType, type ReactNode, StrictMode, useEffect, useState, useSyncExternalStore } from "react";
+import { createRoot } from "react-dom/client";
+import type { Pane } from "../protocol/v1.ts";
+import { Beside } from "./beside.tsx";
+import { Drafts } from "./drafts.ts";
+import { go, onNavigate } from "./go.ts";
+import { keptUnder } from "./kept.ts";
+import { useKey } from "./keys.ts";
+import { later } from "./later.ts";
+import { News } from "./news.ts";
+import { Note } from "./note.tsx";
+import { Outbox } from "./outbox.ts";
+import { Logo, UNDER, useNarrow } from "./parts.tsx";
+import type { PcKept, PcView } from "./pc.ts";
+import { Pcs, waitingAfter } from "./pcs.ts";
+import { ReadMarks } from "./read.ts";
+import { BoxScreen } from "./screens/box.tsx";
+import { List } from "./screens/list.tsx";
+import { PaneScreen } from "./screens/pane.tsx";
+import { recall, remember } from "./remember.ts";
+import { followTheme, settings } from "./settings.ts";
+import { language, t } from "./words.ts";
+import { view } from "./workspaces.ts";
+import "./style.css";
+
+/** What every screen is given: the PCs as they are known now, what its path names (`/pane/:pane` gives `pane`), and what this device keeps. */
+export interface ScreenProps { pcs: readonly PcView[]; at: Record<string, string>; outbox: Outbox; drafts: Drafts; read: ReadMarks; /** The list lies over it: nobody looks at it now. */ covered: boolean }
+
+/** Every screen beside the list and the path it stands at, after /next. A new one is its file and its line; any other path is the list alone. */
+const SCREENS: readonly (readonly [path: string, screen: ComponentType<ScreenProps>])[] = [
+  ...["/pane/:pane/file/:path", "/pane/:pane/web/:page", "/pane/:pane/changes"].flatMap((path) => [[path, BoxScreen], [`/pc/:pc${path}`, BoxScreen]] as const),
+  ["/pane/:pane", PaneScreen], ["/pane/:pane/:face", PaneScreen], ["/pc/:pc/pane/:pane", PaneScreen], ["/pc/:pc/pane/:pane/:face", PaneScreen],
+];
+
+/** What `path` names in `pattern`, or null when it is another path. */
+function match(pattern: string, path: string): Record<string, string> | null {
+  const [wanted, given] = [pattern, path].map((text) => text.split("/").filter(Boolean));
+  if (wanted!.length !== given!.length || !wanted!.every((part, i) => part.startsWith(":") || part === given![i])) return null;
+  try { return Object.fromEntries(wanted!.flatMap((part, i) => part.startsWith(":") ? [[part.slice(1), decodeURIComponent(given![i]!)]] : [])); } catch { return null; }
+}
+
+const useSheet = later(() => import("./sheet.tsx"));
+
+/** The last screen beside the list, on this device: what a phone shows behind its list. */
+const LAST = "ovis:next-last";
+
+function App({ all, news, outbox, drafts, read }: { all: Pcs; news: News } & Pick<ScreenProps, "outbox" | "drafts" | "read">) {
+  const pcs = useSyncExternalStore(all.subscribe, all.views);
+  const path = useSyncExternalStore(onNavigate, () => location.pathname.slice("/next".length));
+  const narrow = useNarrow();
+  const find = (path: string) => SCREENS.flatMap(([pattern, Screen]) => { const at = match(pattern, path); return at ? [{ Screen, at, path }] : []; })[0];
+  const here = find(path);
+  useEffect(() => { if (here) remember(LAST, path); });
+  const shown = here ?? (narrow ? find(recall(LAST) ?? "") : undefined);
+  const at = shown?.at ?? {}, given = { pcs, at, outbox, drafts, read, covered: !here };
+  // a pane opened by its address comes first; the list behind it is made ready once it stands
+  const [ready, setReady] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setReady(true), 1_000); return () => clearTimeout(timer); }, []);
+  const chosen = at["pane"] === undefined ? undefined : `${at["pc"] === undefined ? "" : `/pc/${encodeURIComponent(at["pc"])}`}|${at["pane"]}`;
+  useEffect(() => { if (here && chosen !== undefined) view(chosen); });
+  const looked = here && chosen, waiting = waitingAfter(pcs, looked)[0];
+  useEffect(() => { news.look(looked); });
+  useKey("waiting", waiting === undefined ? undefined : () => go(waiting));
+  const list = <List {...given} chosen={chosen} />;
+  const screen = shown ? <shown.Screen {...given} /> : <main className="pane flex h-full bg-panel"><p className="m-auto p-8 text-center text-dim">{t.pick}</p></main>;
+  // under the open list of a phone it waits: the list itself tells who asks
+  const note = (here || !narrow) && <Note pcs={pcs} news={news} outbox={outbox} />;
+  if (narrow) return <div className="relative h-full">{shown ? screen : <header className="flex h-[calc(3.25rem+env(safe-area-inset-top,0px))] items-center border-b border-hair bg-chrome px-safe-3 pt-safe"><Logo height={24} /></header>}
+    {(ready || !here) && <Over open={!here} onClose={() => { if (shown) go(`/next${shown.path}`); }}>{list}</Over>}{note}</div>;
+  return <Beside {...{ pcs, read, chosen, list }}><div className="relative h-full min-w-0">{screen}{note}</div></Beside>;
+}
+
+const focus = (box: HTMLElement | null): void => box?.focus();
+
+/** The list of a phone, over the pane: a drawer, or before that has come only a box, which stays one until it is closed. */
+function Over({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const come = useSheet(), [sheet, setSheet] = useState(come);
+  // never while somebody looks at the list: what is under the finger would be made anew
+  if (!open && sheet !== come) setSheet(come);
+  if (sheet) return <sheet.Side label={t.workspaces} open={open} onClose={onClose}>{children}</sheet.Side>;
+  return open && <div role="dialog" aria-modal aria-label={t.workspaces} tabIndex={-1} ref={focus} className={`fixed inset-0 bg-scrim outline-none ${UNDER}`} onKeyDown={({ key }) => { if (key === "Escape") onClose(); }}
+    onClick={({ target, currentTarget }) => { if (target === currentTarget) onClose(); }}><div className="h-full w-75 max-w-[85vw]">{children}</div></div>;
+}
+
+/** The part of the window a keyboard leaves free, which a phone's browser does not take off the page by itself. */
+function followKeyboard(): void {
+  const view = window.visualViewport;
+  if (!view) return;
+  const fit = (): void => {
+    if (view.scale > 1.01) return;
+    document.documentElement.style.setProperty("--height", `${view.height}px`);
+    if (view.offsetTop > 0) window.scrollTo(0, 0);
+  };
+  view.addEventListener("resize", fit);
+  view.addEventListener("scroll", fit);
+  fit();
+}
+
+async function start(): Promise<void> {
+  document.documentElement.lang = language;
+  followTheme();
+  followKeyboard();
+  const [before, outbox, drafts, read] = await Promise.all([keptUnder<PcKept>("pc:"), Outbox.open(), Drafts.open(), ReadMarks.open()]);
+  const all = new Pcs(before, settings.usage);
+
+  let live = "";
+  all.subscribe(() => {
+    const pcs = all.views();
+    read.follow(pcs);
+    const now = pcs.filter(({ connection }) => connection === "live").map(({ address }) => address).join();
+    if (now !== live) { live = now; outbox.wake(); }
+    const waiting = pcs.flatMap(({ entities }) => [...entities.values()]).filter((entity): entity is Pane => entity.kind === "pane" && entity.agent !== null && entity.status === "blocked").length;
+    document.title = waiting > 0 ? `(${waiting}) Ovis` : "Ovis";
+  });
+  read.subscribe(() => read.follow(all.views()));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) all.keepNow(); else { all.wake(); outbox.wake(); } });
+  window.addEventListener("pagehide", all.keepNow);
+  window.addEventListener("online", () => { all.wake(); outbox.wake(); });
+
+  const news = new News(all, outbox);
+  createRoot(document.getElementById("root")!).render(<StrictMode><App all={all} news={news} outbox={outbox} drafts={drafts} read={read} /></StrictMode>);
+}
+void start();
+// the page is read in the device's own letters until these are here, or without a connection. At the first visit they
+// are many files on their way, and wait until what is read has come
+setTimeout(() => { import("./fonts/pretendard/pretendardvariable-dynamic-subset.css").catch(() => {}); }, navigator.serviceWorker?.controller ? 0 : 3_000);
+if (import.meta.env.PROD) void navigator.serviceWorker?.register("/next/sw.js").catch((error: unknown) => { console.warn(error); });

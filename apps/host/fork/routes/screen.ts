@@ -38,9 +38,9 @@ export function isScreenPath(pathname: string): boolean {
 /** The bridge's SSH host for a PC: empty for this one, whose desktop it reaches directly. */
 function sshHost(machine: Machine): string | null {
   if (machine.kind === "local") return "";
-  const target = machine.target;
-  if (!target) return null;
-  return target.port ? `ssh://${target.destination}:${target.port}` : target.destination;
+  if (machine.kind !== "address" || !machine.address) return null;
+  const { hostname } = new URL(machine.address);
+  return hostname.startsWith("-") ? null : hostname;
 }
 
 /**
