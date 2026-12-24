@@ -1,10 +1,9 @@
 import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";
-import type { PiVoiceStatus } from "../../../../packages/protocol/pi-voice.ts";
 import { machinePath } from "../../../../packages/protocol/machines.ts";
 import { host } from "../lib/host.ts";
 import { observeWaitingClock, waitingKey } from "../lib/sentWaiting.ts";
 
-const { errorFrom, getJson, sendJson } = host.http;
+const { errorFrom, sendJson } = host.http;
 
 /** A held newest page asks only for changed turns if it no longer matches the validator. */
 export async function readForkConversation(url: string, historyId: string | undefined, known: { etag: string; body: ConversationResponse } | undefined, signal: AbortSignal, machineId: string, paneId: string) {
@@ -26,9 +25,4 @@ export async function readForkConversation(url: string, historyId: string | unde
 export async function fetchPullRequestBranch(workspaceId: string, branch: string, machineId = "local"): Promise<{ ref: string }> {
   const response = await sendJson(machinePath(machineId, "worktree/pull-request-fetch"), "POST", { workspace_id: workspaceId, branch });
   return (await response.json()) as { ref: string };
-}
-
-/** Whether this pane's Pi can take a live voice call, and whether one is on. */
-export async function fetchPiVoiceStatus(paneId: string, machineId = "local"): Promise<PiVoiceStatus> {
-  return getJson<PiVoiceStatus>(machinePath(machineId, `pane/pi-voice?pane_id=${encodeURIComponent(paneId)}`));
 }

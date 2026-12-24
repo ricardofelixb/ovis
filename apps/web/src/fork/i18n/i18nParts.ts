@@ -1,11 +1,7 @@
 type Parts = Record<string, Record<string, string>>;
 
-// These labels still occur in upstream components; other fork labels belong to the base dictionary.
-const OWNERS: Record<string, string> = {
-  "Start live voice": "composer",
-};
 // Extracted components also use these upstream labels, so they are no longer private to one part.
-const SHARED = ["No microphone found", "Draft", "Comment", "{count} comments", "This change can't be shown.", "Checks", "Merged", "Outdated", "Pull request", "Rebase and merge", "Squash and merge", "Open", "More for {title}"];
+const SHARED = ["Draft", "Comment", "{count} comments", "This change can't be shown.", "Checks", "Merged", "Outdated", "Pull request", "Rebase and merge", "Squash and merge", "Open", "More for {title}"];
 
 /** Extend upstream dictionaries without changing their files or their ownership tests. */
 export function withForkI18n<T extends Parts>(parts: T, fork: Record<string, string>): T {
@@ -18,6 +14,6 @@ export function withForkI18n<T extends Parts>(parts: T, fork: Record<string, str
     const value = Object.values(result).find((entries) => key in entries)?.[key];
     if (value !== undefined) put(key, value, "base");
   }
-  for (const [key, value] of Object.entries(fork)) put(key, value, OWNERS[key] ?? "base");
+  for (const [key, value] of Object.entries(fork)) put(key, value, "base");
   return result;
 }

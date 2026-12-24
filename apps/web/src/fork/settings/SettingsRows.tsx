@@ -1,17 +1,14 @@
-import type { Machine } from "../../../../../packages/protocol/machines.ts";
-import { isPiVoice, PI_VOICES } from "../../../../../packages/protocol/pi-voice.ts";
 import { useContext, useEffect, useState } from "react";
 
 import { useT } from "../../lib/i18n.ts";
 import { useSettings } from "../../lib/settings.ts";
-import { AudioLines, BellOff, GitPullRequest, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, type LucideIcon } from "lucide-react";
-import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, SettingsSelect, Toggle } from "../../components/SettingsControls.tsx";
-import { AssistantSettings } from "../assistant/AssistantSettings.tsx";
+import { BellOff, GitPullRequest, ListTree, Monitor, Notebook, PanelTopClose, Square, SquareTerminal, TextCursor, type LucideIcon } from "lucide-react";
+import { Segmented, SettingsGroup, SettingsQuery, SettingsRow, Toggle } from "../../components/SettingsControls.tsx";
 import { REPLY_ANIMATIONS, type ForkSettings } from "./settings.ts";
 import { FORK_TABS, forkPageLabel, forkPageNote, forkTab, onForkTab, pickForkTab, type ForkTab } from "./page.ts";
 
 /** Settings → Fork: the rows only this fork has, by what they change, kept apart from SettingsDialog.tsx. */
-export function ForkPage({ assistantMachines }: { assistantMachines?: readonly Machine[] | undefined }) {
+export function ForkPage() {
   const { settings, update } = useSettings();
   const t = useT();
   const toggle = (key: ForkSwitch, label: string, icon: LucideIcon, description: string) => <SettingsRow icon={icon} label={label} description={description} reset={[key]}>
@@ -39,9 +36,6 @@ export function ForkPage({ assistantMachines }: { assistantMachines?: readonly M
         <Segmented label={t("Reply animation")} value={settings.replyAnimation} onChange={(replyAnimation) => update({ replyAnimation })}
           options={REPLY_ANIMATIONS.map((mode) => ({ value: mode, label: t(mode === "paragraph" ? "Fade" : "Word by word") }))} />
       </SettingsRow>
-      {toggle("piLiveVoice", t("Pi live voice"), AudioLines, t("A call button in a Pi pane, to talk with it live."))}
-      {settings.piLiveVoice && <LiveVoiceRow />}
-      {assistantMachines && <AssistantSettings machines={assistantMachines} />}
     </SettingsGroup>}
     {shows("fork-agents") && <SettingsGroup title={t("Agents")} section="fork-agents">
       {toggle("foldSubAgents", t("Fold sub-agents"), ListTree, t("Sub-agent tabs fold under the agent that started them."))}
@@ -75,19 +69,6 @@ export function OmarchyRow() {
   return (
     <SettingsRow label={t("Follow Omarchy")} description={description}>
       <Toggle label={t("Follow Omarchy")} checked={settings.followOmarchy} onChange={(followOmarchy) => update({ followOmarchy })} />
-    </SettingsRow>
-  );
-}
-
-function LiveVoiceRow() {
-  const { settings, update } = useSettings();
-  const t = useT();
-  return (
-    <SettingsRow label={t("Voice")} description={t("The voice of a live call with a Pi pane, from the next call on. Same as Pi uses the voice set in Pi's /openai-settings.")} htmlFor="settings-live-voice">
-      <SettingsSelect id="settings-live-voice" value={settings.liveVoice} onChange={(event) => update({ liveVoice: isPiVoice(event.target.value) ? event.target.value : "pi" })}>
-        <option value="pi">{t("Same as Pi")}</option>
-        {PI_VOICES.map((voice) => <option key={voice} value={voice}>{`${voice.charAt(0).toUpperCase()}${voice.slice(1)}`}</option>)}
-      </SettingsSelect>
     </SettingsRow>
   );
 }

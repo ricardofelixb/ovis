@@ -1,5 +1,3 @@
-import { isPiVoice, type PiVoice } from "../../../../../packages/protocol/pi-voice.ts";
-
 import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../../../../../packages/terminal/keyBar.ts";
 
 export const REPLY_ANIMATIONS = ["paragraph", "word"] as const;
@@ -11,12 +9,10 @@ const legacyKeyBarItems: KeyBarItem[] = KEY_BAR_FULL_ITEMS.filter((item) => item
 /** Fork choices. New devices keep upstream's behavior. */
 export interface ForkSettings {
   followOmarchy: boolean;
-  liveVoice: PiVoice | "pi";
   squareCorners: boolean;
   moreViewToggle: boolean;
   foldSubAgents: boolean;
   hideBrand: boolean;
-  piLiveVoice: boolean;
   replyAnimation: ReplyAnimation;
   computerView: boolean;
   /**
@@ -37,10 +33,9 @@ export interface ForkSettings {
 
 export const FORK_DEFAULTS: ForkSettings = {
   followOmarchy: false,
-  liveVoice: "pi",
   squareCorners: false, moreViewToggle: false,
   foldSubAgents: false, hideBrand: false,
-  piLiveVoice: false, replyAnimation: "paragraph",
+  replyAnimation: "paragraph",
   computerView: false,
   muteSubAgents: true, pullRequests: false, notes: false,
 };
@@ -53,10 +48,9 @@ export const FORK_SCOPE = {
 export function sanitizeForkSettings(record: Record<string, unknown>): ForkSettings {
   const settings = { ...FORK_DEFAULTS };
   for (const key of Object.keys(FORK_DEFAULTS) as (keyof ForkSettings)[]) {
-    if (key === "liveVoice" || key === "replyAnimation") continue;
+    if (key === "replyAnimation") continue;
     settings[key] = typeof record[key] === "boolean" ? record[key] : FORK_DEFAULTS[key];
   }
-  settings.liveVoice = isPiVoice(record["liveVoice"]) ? record["liveVoice"] : FORK_DEFAULTS.liveVoice;
   settings.replyAnimation = REPLY_ANIMATIONS.find((mode) => mode === record["replyAnimation"]) ?? FORK_DEFAULTS.replyAnimation;
   return settings;
 }
@@ -71,7 +65,7 @@ export function migrateForkSettings(raw: unknown): unknown {
   // Once a new setting is explicit it always wins, including false and a reset to upstream defaults.
   return { ...keyBarDefaults, squareCorners: true, moreViewToggle: true,
     foldSubAgents: true, hideBrand: true,
-    piLiveVoice: true, computerView: true, pullRequests: true, notes: true, ...record };
+    computerView: true, pullRequests: true, notes: true, ...record };
 }
 
 /** Kept apart from the main record: an older upstream tab must not erase fork choices on save. */

@@ -1138,7 +1138,6 @@ export function PaneTerminal({
         <Composer
           key={paneId}
           paneId={paneId}
-          cwd={cwd}
           inert={peek !== null}
           autoFocus={active && !autoSelected && !coarse}
           active={active}

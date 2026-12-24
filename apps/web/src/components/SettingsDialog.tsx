@@ -75,7 +75,6 @@ export interface SettingsDialogProps {
   onRetrySave: () => void;
   overPreview?: boolean;
   machines?: readonly Machine[];
-  assistantMachines?: readonly Machine[];
 }
 
 /**
@@ -314,7 +313,7 @@ function SettingsFocusEffect({
   return null;
 }
 
-function OpenSettingsDialog({ section = null, linkPage = null, linkSection = null, onPage, onClose, onUsageLogin, onOpenPane, actions, updates, auth, herdrVersion, herdrRuntime = null, herdrCore = null, herdrRuntimeFacts = null, herdrRestoreScreen = false, picturesByDefault = false, bootId = null, onServerRestarted, security, onEnableNotifications, saveError, savePaused, saveRetrying, onRetrySave, overPreview = false, machines = [], assistantMachines, opensAll, withdrawn }: SettingsDialogProps) {
+function OpenSettingsDialog({ section = null, linkPage = null, linkSection = null, onPage, onClose, onUsageLogin, onOpenPane, actions, updates, auth, herdrVersion, herdrRuntime = null, herdrCore = null, herdrRuntimeFacts = null, herdrRestoreScreen = false, picturesByDefault = false, bootId = null, onServerRestarted, security, onEnableNotifications, saveError, savePaused, saveRetrying, onRetrySave, overPreview = false, machines = [], opensAll, withdrawn }: SettingsDialogProps) {
   const t = useT();
   const narrow = useNarrow();
   const [restored] = useState(() => shownBy(settingsEntry(window.history.state)));
@@ -407,7 +406,7 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
       </>;
       case "github": return <GitHubPage machines={machines} watching={auth?.role === "watch"} onOpenPane={onOpenPane} />;
       case "experimental": return <ExperimentalPage />;
-      case "fork": return <ForkPage assistantMachines={auth?.role === "watch" ? undefined : assistantMachines} />;
+      case "fork": return <ForkPage />;
       case "about": return <AboutPage updates={updates} herdrVersion={herdrVersion} herdrRuntime={herdrRuntime} herdrRuntimeFacts={herdrRuntimeFacts} />;
       default: return null;
     }

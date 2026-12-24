@@ -63,20 +63,8 @@ export async function callNative<T>(plugin: string, method: string, options: Rec
   return await call(plugin, method, options) as T;
 }
 
-export function onNativeEvent(plugin: string, eventName: string, listener: (data: unknown) => void): void {
-  bridge()?.nativeCallback?.(plugin, "addListener", { eventName }, listener);
-}
-
 export async function changePc(): Promise<void> {
   await bridge()?.nativePromise?.("HerdrShell", "disconnect", {});
-}
-
-/**
- * The Android app makes a live call Android's own phone call (TelecomCall.java), which silences the
- * WebView's media sound: the reply plays as the call's sound instead, never through Web Audio.
- */
-export function nativeCallAudio(): boolean {
-  return inAndroidApp();
 }
 
 /**
@@ -85,34 +73,6 @@ export function nativeCallAudio(): boolean {
  */
 export function nativeAlerts(): boolean {
   return inAndroidApp() && !hasNativePlugin(PUSH_PLUGIN);
-}
-
-/**
- * Android stops a hidden app's microphone: the Android app keeps a live call going out of sight
- * under an ongoing notification (LiveCallService.java). An app without it stays as it was.
- */
-export function nativeLiveCall(notice: { title: string; body: string; mute: string; unmute: string } | null): void {
-  if (!inAndroidApp()) return;
-  const answer = bridge()?.nativePromise?.("HerdrShell", notice ? "liveCallStarted" : "liveCallEnded", notice ?? {});
-  void answer?.catch(() => undefined);
-}
-
-/** The call's notification shows Mute or Unmute as the call is. */
-export function nativeLiveCallMuted(muted: boolean): void {
-  if (!inAndroidApp()) return;
-  void bridge()?.nativePromise?.("HerdrShell", "liveCallMuted", { muted })?.catch(() => undefined);
-}
-
-let liveCallActions = false;
-
-/** Hang up or Mute tapped on the call's notification, the lock screen's included. Listens once. */
-export function onNativeLiveCallAction(act: (action: "hangup" | "mute") => void): void {
-  if (liveCallActions || !inAndroidApp() || !bridge()?.nativeCallback) return;
-  liveCallActions = true;
-  onNativeEvent("HerdrShell", "liveCallAction", (data) => {
-    const action = (data as { action?: string } | undefined)?.action;
-    if (action === "hangup" || action === "mute") act(action);
-  });
 }
 
 export type NativeAlertsState = "granted" | "denied" | "default";
@@ -137,7 +97,7 @@ export function nativeAlertTaps(): { addEventListener: (type: string, listener: 
   if (!nativeAlerts() || !callback) return undefined;
   return {
     addEventListener: (_type, listener) => {
-      onNativeEvent("HerdrShell", "alertTap", (data) => {
+      callback("HerdrShell", "addListener", { eventName: "alertTap" }, (data) => {
         listener(new MessageEvent("message", { data: { ...(data as object), type: "select-pane", view: "chat" } }));
       });
     },
