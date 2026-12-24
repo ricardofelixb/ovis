@@ -44,7 +44,7 @@ import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettingsRef } from "../lib/settings.ts";
 import { openPullLink } from "../fork/github/pullLinks.ts";
-import { drawFadePiece, drawFadeText, FadeBlock, FadePart, MarkdownTextContext, splitWords, useFadePiece, type FadeProps } from "../fork/chat/wordFade.ts";
+import { drawFadePiece, drawFadeText, FadeBlock, FadeLine, FadePart, MarkdownTextContext, useFadePiece, type FadeProps } from "../fork/chat/wordFade.ts";
 import { ExternalLink, isWebLink, openExternal } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
@@ -393,7 +393,7 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
     const id = only?.type === "text" && more.length === 0 ? names?.words.whole(only.value) : undefined;
     return names === null || only?.type !== "text" || id === undefined ? null : fadeIn("name", <WorktreeName key="name" names={names} id={id} name={only.value} />);
   };
-  return <>{nodes.map((node, index) => {
+  return <FadeLine>{nodes.map((node, index) => {
     const key = `${node.type}-${index}`;
     switch (node.type) {
       case "text": {
@@ -455,7 +455,7 @@ function Inline({ nodes, interactive = true, standalone = false }: { nodes: Inli
           : <span key={key}>{label}{fadeIn("path", <Fragment key="path"> (<code>{node.path}</code>)</Fragment>)}</span>;
       }
     }
-  })}</>;
+  })}</FadeLine>;
 }
 
 function List({ block }: { block: ListBlock }) {
@@ -650,8 +650,8 @@ function ExternalLinkBody({ kind, nodes, standalone }: { kind: ExternalLinkKind;
   const first = nodes[0];
   const text = first !== undefined && first.type === "text" && !first.value.startsWith("\n") ? first.value : "";
   const lead = text.slice(0, leadingLinkPrefixLength(text));
-  // the icon and the letters held beside it are one word with what follows them, unless they are a whole word
-  const fade = useFadePiece(text !== "" && splitWords(text)[0]!.trimEnd().length <= lead.length ? "leaf" : "lead");
+  // the icon, and the letters held beside it, are one word with what follows them
+  const fade = useFadePiece("leaf", "", lead);
   if (text !== "") {
     const tail = text.slice(lead.length);
     const rest: InlineNode[] = tail.length > 0 ? [{ type: "text", value: tail }, ...nodes.slice(1)] : nodes.slice(1);
@@ -708,9 +708,9 @@ const ALERT_TITLE_TONES: Record<MarkdownAlertKind, string> = {
 };
 
 function BlockquoteBlock({ blocks }: { blocks: MarkdownBlock[] }) {
-  const fade = useFadePiece("container");
   const t = useT();
   const alert = useMemo(() => extractMarkdownAlert(blocks), [blocks]);
+  const fade = useFadePiece("container", alert === null ? "quote" : "alert");
   if (alert === null) return <blockquote {...fade}><Blocks blocks={blocks} /></blockquote>;
   const Icon = ALERT_ICONS[alert.kind];
   const label = alert.kind === "note" ? t("Note|markdown alert")

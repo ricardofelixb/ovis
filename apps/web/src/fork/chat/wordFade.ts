@@ -24,9 +24,20 @@ export interface FadeProps {
 export const MarkdownTextContext = createContext<WordFade | null>(null);
 /** The text part drawn, by its place among the turn's; null outside a reply's own words, which do not fade. */
 const FadePartContext = createContext<number | null>(null);
-/** One drawing of a block: `next` is the slot its next word or piece takes, as React visits them in reading order. */
-interface FadeScope { readonly place: string; next: number }
+/**
+ * One drawing of a block: `next` is the slot its next word or piece takes, as React visits them in reading order.
+ * `last` is the word or piece drawn last, and `line` the line it is on while no space has followed it.
+ */
+interface FadeScope { readonly place: string; next: number; line: symbol | null; last: string }
 const FadeScopeContext = createContext<FadeScope | null>(null);
+
+/** The line of text drawn (a paragraph's line, an item, a cell), however deep in formatting; null between blocks. */
+const FadeLineContext = createContext<symbol | null>(null);
+export function FadeLine({ children }: { children: ReactNode }): ReactNode {
+  const around = useContext(FadeLineContext);
+  const [own] = useState(() => Symbol("line"));
+  return createElement(FadeLineContext.Provider, { value: around ?? own }, children);
+}
 
 export function FadePart({ part, children }: { part: number | null; children: ReactNode }): ReactNode {
   return createElement(FadePartContext.Provider, { value: part }, children);
@@ -36,7 +47,7 @@ export function FadePart({ part, children }: { part: number | null; children: Re
 export function FadeBlock({ block, children }: { block: number; children: ReactNode }): ReactNode {
   const fade = useContext(MarkdownTextContext);
   const part = useContext(FadePartContext);
-  const scope: FadeScope | null = fade === null || part === null ? null : { place: `${part}/${block}`, next: 0 };
+  const scope: FadeScope | null = fade === null || part === null ? null : { place: `${part}/${block}`, next: 0, line: null, last: "" };
   useLayoutEffect(() => { if (scope !== null) fade?.trim(scope.place, scope.next); });
   return createElement(FadeScopeContext.Provider, { value: scope }, children);
 }
@@ -47,24 +58,40 @@ interface Given { readonly start: number | null; readonly delay: number | null }
 interface Held { scope: FadeScope | null; from: number; given: Given[]; element: string }
 const useHeld = (): Held => useRef<Held>({ scope: null, from: 0, given: [], element: "" }).current;
 
+/**
+ * The slot `first`, the word or piece about to be drawn, takes. With no space since the last one it is the same word
+ * to the reader, and was one in the text until a link closed or a path was whole (`(src/a` to `(` and a chip), so it
+ * shares that one's slot. CJK characters are words of their own, but for the punctuation that closes them.
+ */
+function firstSlot(scope: FadeScope, line: symbol | null, first: string): number {
+  const joined = line !== null && scope.line === line && !ONLY_SPACE.test(first)
+    && (scope.last === "" || CLOSING_PUNCTUATION.test(first) || !(CJK.test(scope.last) || CJK.test(first)));
+  return joined ? scope.next - 1 : scope.next;
+}
+function moveOn(scope: FadeScope, line: symbol | null, last: string, next: number): void {
+  scope.next = next;
+  scope.last = last;
+  scope.line = ENDS_IN_SPACE.test(last) ? null : line;
+}
+
 // Slots are taken as React visits each child, not when a parent makes all its siblings.
 // Otherwise the text after <strong> gets a slot before the words inside it.
 function FadeText({ fade, text }: { fade: WordFade; text: string }): ReactNode {
   const scope = useContext(FadeScopeContext);
+  const line = useContext(FadeLineContext);
   const held = useHeld();
-  if (scope === null) return text;
-  const from = held.scope === scope ? held.from : scope.next;
-  let slot = from;
   const words = splitWords(text);
+  if (scope === null || words.length === 0) return text;
+  const from = held.scope === scope ? held.from : firstSlot(scope, line, words[0]!);
+  let slot = from;
   const drawn = words.map((word, index) => {
     if (ONLY_SPACE.test(word)) return word;
-    const withPrevious = index === 0 && from > 0 && CLOSING_PUNCTUATION.test(word);
-    const given = fade.give(scope.place, withPrevious ? from - 1 : slot++, held.given[index]);
+    const given = fade.give(scope.place, slot++, held.given[index]);
     held.given[index] = given;
     return createElement("span", { key: index, ...fadeProps(given.delay) }, word);
   });
   held.given.length = words.length;
-  if (held.scope !== scope) { held.scope = scope; held.from = from; scope.next = slot; }
+  if (held.scope !== scope) { held.scope = scope; held.from = from; moveOn(scope, line, words.at(-1)!, slot); }
   return drawn;
 }
 export function drawFadeText(fade: WordFade | null, key: number, text: string): ReactNode {
@@ -74,22 +101,30 @@ export function drawFadeText(fade: WordFade | null, key: number, text: string): 
 /**
  * How a piece that is not a word takes its turn. `leaf` (code, a chip, a rule, an image) takes the
  * next one: its markup (the backticks, the fence) is counted among the words, so it takes none from
- * them. `lead` (a link's icon) fades with the word after it. `container` (a bullet, a quote, a
- * table) shows at once as its first word starts: a fade of its own would dim that word's twice.
+ * them. `container` (a bullet, a quote, a table) shows at once as its first word starts: a fade of
+ * its own would dim that word's twice.
  */
-export type FadeKind = "leaf" | "lead" | "container";
+export type FadeKind = "leaf" | "container";
 
-/** `element` names the one the piece is drawn as now: another in its place (a chart for its source) goes on with the fade. */
-export function useFadePiece(kind: FadeKind = "leaf", element = ""): FadeProps | undefined {
+/**
+ * `element` names the one the piece is drawn as now: another in its place (a chart for its source) goes on with the
+ * fade. `word` is the piece as firstSlot reads it: some word for a chip, "" for an icon, which any word joins.
+ */
+export function useFadePiece(kind: FadeKind = "leaf", element = "", word = "chip"): FadeProps | undefined {
   const fade = useContext(MarkdownTextContext);
   const scope = useContext(FadeScopeContext);
+  const line = useContext(FadeLineContext);
   const held = useHeld();
   if (fade === null || scope === null) {
     // on the page without a fade: one that takes the turn up again must not hide it
     held.given[0] = { start: null, delay: null };
     return undefined;
   }
-  if (held.scope !== scope) { held.scope = scope; held.from = scope.next; if (kind === "leaf") scope.next += 1; }
+  if (held.scope !== scope) {
+    held.scope = scope;
+    held.from = firstSlot(scope, line, word);
+    if (kind === "leaf") moveOn(scope, line, word, held.from + 1);
+  }
   if (held.element !== element) {
     held.element = element;
     if (held.given[0] !== undefined) held.given[0] = fade.from(held.given[0].start);
@@ -120,6 +155,7 @@ const FADE_MS = 250;
 
 const SPACE = /\s/;
 const ONLY_SPACE = /^\s+$/;
+const ENDS_IN_SPACE = /\s$/;
 // Markdown can give the full stop in `**done**.` its own text run, but it is not a new word.
 const CLOSING_PUNCTUATION = /^[.,;:!?…、。！？：；\p{Pe}\p{Pf}]+\s*$/u;
 /** CJK has no spaces between words: each of its characters is a word */

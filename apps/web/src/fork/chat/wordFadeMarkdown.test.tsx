@@ -199,7 +199,7 @@ describe("chips and other pieces fade in their turn", () => {
   });
 
   it("an image drawn as its text fades word by word, not twice", () => {
-    expect(fades("See ![the plot](plot.png) now.").map((piece) => piece.delay)).toEqual([0, 0, 60, 120, 180]);
+    expect(fades("See ![the plot](plot.png) now.").map((piece) => piece.delay)).toEqual([0, 60, 60, 120, 180]);
   });
 
   it("a link's icon and first word share one turn", async () => {
