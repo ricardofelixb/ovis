@@ -65,6 +65,19 @@ describe("fork settings compatibility", () => {
     expect(loadSettings()).toEqual(settings);
   });
 
+  it("ignores retired live voice settings, still migrates a record only liveVoice marks, and drops them on save", () => {
+    const retired = { liveVoice: "cedar", piLiveVoice: false };
+    records.set("ovis:settings", JSON.stringify(retired));
+    records.set("ovis:fork-settings", JSON.stringify({ notes: false, ...retired }));
+    const settings = loadSettings();
+    expect(settings).toMatchObject({ squareCorners: true, computerView: true, notes: false });
+    expect(saveSettings(settings)).toBe(true);
+    for (const record of [settings, JSON.parse(records.get("ovis:settings")!), JSON.parse(records.get("ovis:fork-settings")!)]) {
+      for (const key of Object.keys(retired)) expect(record).not.toHaveProperty(key);
+    }
+    expect(loadSettings()).toEqual(settings);
+  });
+
   it.each([{ extras: ["home-end"] }, { extras: [] }] as const)("preserves an extras-only fork key bar: %j", ({ extras }) => {
     records.set("ovis:settings", JSON.stringify({ contextCircle: true, keyBarExtras: extras }));
     expect(loadSettings().keyBarItems).toEqual([
