@@ -226,6 +226,8 @@ export class WordFade {
   private words = 0;
   private cursor = 0;
   private starts = new Map<string, (number | null | undefined)[]>();
+  /** the blocks whose starts this update dropped (`dropAfter`) */
+  private dropped = new Set<string>();
   private pass = NO_PASS;
   private passAt = 0;
   private started = 0;
@@ -279,6 +281,19 @@ export class WordFade {
   commit(): void {
     this.pass = NO_PASS;
     this.now = null;
+    this.dropped.clear();
+  }
+
+  /**
+   * A new word is drawn in the block at `place`. Text only arrives at the end, so the blocks after it hold other text
+   * than they did (a lone `-` joined the list above it): their starts belong to words that are no longer there.
+   */
+  private dropAfter(place: string): void {
+    const [part, block] = place.split("/");
+    for (const other of this.starts.keys()) {
+      const [otherPart, otherBlock] = other.split("/");
+      if (otherPart === part && Number(otherBlock) > Number(block)) { this.starts.delete(other); this.dropped.add(other); }
+    }
   }
 
   /** The block at `place` holds `count` slots now: those of words it no longer has are free for new ones. */
@@ -287,21 +302,27 @@ export class WordFade {
     if (slots !== undefined && slots.length > count) slots.length = count;
   }
 
-  /** The fade of the word in `slot`: the one its element was mounted with (`held`), or the slot's own, given the first time it is drawn. */
+  /**
+   * The fade of the word in `slot`: the one its element was mounted with (`held`), or the slot's own, given the first
+   * time it is drawn. An element React kept for an earlier word (a raw address's, now its link's) starts when that does.
+   */
   give(place: string, slot: number, held?: Given): Given {
     let slots = this.starts.get(place);
     if (slots === undefined) this.starts.set(place, slots = []);
-    if (held !== undefined) {
+    const own = slots[slot];
+    if (held !== undefined && (own !== undefined || !this.dropped.has(place))) {
+      if (own === null) return { start: null, delay: null };
+      if (own !== undefined && held.start !== null && held.delay !== null && own < held.start) return { start: own, delay: held.delay - (held.start - own) };
       slots[slot] = held.start;
       return held;
     }
-    let start = slots[slot];
-    if (start === undefined) {
-      start = this.nextStart();
-      this.started += 1;
-      if (this.now !== null) slots[slot] = start;
-    }
-    return this.from(start);
+    if (own !== undefined) return this.from(own);
+    const start = this.nextStart();
+    this.started += 1;
+    if (this.now !== null) slots[slot] = start;
+    if (start !== null) this.dropAfter(place);
+    // an element kept from the text that was here counts its delay from when it began to fade
+    return start !== null && held !== undefined && held.start !== null && held.delay !== null ? { start, delay: held.delay + start - held.start } : this.from(start);
   }
 
   /** The fade `slot` has or would be given next, without taking it. */

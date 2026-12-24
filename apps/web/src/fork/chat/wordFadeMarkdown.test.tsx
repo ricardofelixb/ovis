@@ -298,6 +298,27 @@ describe("a reply drawn again as it streams", () => {
     } finally { clock.mockRestore(); await page.close(); }
   });
 
+  it.each([
+    ["a raw address becomes a link's", ["を[文書](https://example.co", "を[文書](https://example.com)で表示"]],
+    ["a lone bullet joins the list above it", ["- one two three four\n-", "- one two three four\n- five six\n\n1. next words"]],
+    ["a lone bullet's paragraph becomes the next one", ["- one two three four\n-", "- one two three four\n- five six\n\nNext words"]],
+    ["a lone bullet joins the list, and a block follows later", ["- one two three four\n-", "- one two three four\n- five", "- one two three four\n- five six\n\n1. next words"]],
+  ])("%s: the words stay in order while they fade", async (_, texts) => {
+    const page = openPage();
+    let now = 10_000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const read = reader(page, () => now);
+      for (const text of texts) {
+        now += 40;
+        await page.render(reply([say(text)], streaming));
+        const starts = read().map((one) => one.start);
+        expect(starts).not.toContain(null);
+        rising(starts as number[]);
+      }
+    } finally { clock.mockRestore(); await page.close(); }
+  });
+
   it("a chart in place of its source goes on with the fade", async () => {
     const Piece = ({ as: Tag }: { as: "pre" | "figure" }) => <Tag {...useFadePiece("leaf", Tag)} />;
     const page = openPage();
