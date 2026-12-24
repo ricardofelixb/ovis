@@ -164,13 +164,15 @@ describe("chips and other pieces fade in their turn", () => {
     ["a visualization", `Before.\n\n\uE200visualize\uE202${JSON.stringify({ path: "/tmp/plot.html" })}\uE201\n\nAfter.`, ".markdown-visualization"],
   ])("%s", async (_label, text, selector) => {
     const page = openPage();
+    // Rendering KaTeX can take part of an interval. Compare the schedule against a fixed clock.
+    const clock = spyOn(performance, "now").mockReturnValue(10_000);
     try {
       await page.render(reply([say(text)], { skills }));
       const pieces = [...page.container.querySelectorAll(LEAF)];
       expect(pieces.map((piece) => piece.getAttribute("style")?.match(/\d+ms/)?.[0])).toEqual(pieces.map((_, index) => `${index * 60}ms`));
       expect(page.one(selector).closest(LEAF)).toBe(pieces[pieces.length - 2]!);
       expect(pieces.filter((piece) => piece.parentElement!.closest(LEAF) !== null)).toEqual([]);
-    } finally { await page.close(); }
+    } finally { clock.mockRestore(); await page.close(); }
   });
 
   it("a worktree's name in text, code and bold", async () => {
