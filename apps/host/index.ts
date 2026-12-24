@@ -62,7 +62,6 @@ import { herdrCoreFacts, rediscoverHc } from "./herdr-core/discovery.ts";
 import { HC_RELEASE, hcInstallTarget, installHc } from "./herdr-core/install.ts";
 import { userHome } from "../../packages/protocol/user-home.ts";
 import { LOCAL_MACHINE, type RuntimeFallback } from "../../packages/protocol/machines.ts";
-import { paneAlertsMuted } from "../../packages/protocol/notify-policy.ts";
 import { defaultStateDir } from "./services/notify/push.ts";
 import { mergeSiblingState, recordedLegacyCredential, siblingStateDir } from "./services/state-merge.ts";
 import { mergeTailnetNodes, TailnetNodes } from "./services/access/tailnet-nodes.ts";
@@ -722,7 +721,8 @@ export function createServer(
         return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === "string") : [];
       },
       access: alertAccess(devices),
-      muted: (pane, pc = LOCAL_MACHINE) => paneAlertsMuted(preferences.get().muted_panes, pc, pane),
+      // fork: keep on upstream sync — with Mute sub-agents, as the push alerts
+      muted: (pane, pc = LOCAL_MACHINE) => core.alertsMuted(pc, pane),
       here: core.usedTill,
       ...options.telemetry ? { counts: nextCounts(options.telemetry, (visit) => core.countVisit(undefined, visit)) } : {},
       finish: (pane) => core.workers.alertOf(pane),

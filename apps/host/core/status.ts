@@ -129,6 +129,9 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     () => lifetime.known === null ? undefined : { place: coreIdentity()?.socket ?? herdrSocketPath(), life: herdrLifetime(lifetime.known) }), kept => kept.resetLocal());
   // fork: keep on upstream sync — tracks hc parent_pane_id across push seed/resync/moved for muteSubAgents (distinct from upstream worker-finish)
   const alertPanes = forkAlertPanes();
+  // fork: keep on upstream sync — mutes all alerts for hc parent_pane_id sub-agents, the new screens' too (distinct from upstream worker-finish)
+  const alertsMuted = (machineId: string, paneId: string): boolean => paneAlertsMuted(preferences.get().muted_panes, machineId, paneId)
+    || helperAlertsMuted(preferences.get().settings.muteSubAgents, alertPanes.pane(machineId, paneId));
   // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
   const push: PushService = lifetime.register(watchInbox(watchAlertPanes(alertPanes, createPushService({
     stateDir: options.stateDir ?? defaultStateDir(),
@@ -142,8 +145,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     lookupPrompt: (paneId, signal) => currentPrompt(paneId, { codexHome: options.codexHome, openCodeStateDir: options.openCodeStateDir, openCodeState: options.openCodeState, signal }),
     inUse: () => present.size > 0 || Date.now() < usedUntil,
     endsShown: () => present.size > 0,
-    // fork: keep on upstream sync — mutes all alerts for hc parent_pane_id sub-agents (distinct from upstream worker-finish)
-    muted: (machineId, paneId) => paneAlertsMuted(preferences.get().muted_panes, machineId, paneId) || helperAlertsMuted(preferences.get().settings.muteSubAgents, alertPanes.pane(machineId, paneId)),
+    muted: alertsMuted,
     // another PC says it with its rows, as it says it to the pages
     finishAlert: (machineId, paneId): string | undefined => machineId === LOCAL_MACHINE ? workers?.alertOf(paneId)
       : machines?.list().find((machine) => machine.id === machineId)?.snapshot?.panes.find((pane) => pane.pane_id === paneId)?.finish_alert,
@@ -1122,7 +1124,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     if (local && shown && present.size > 0) workers?.seen(finish.pane);
     push.finishRead(finish.pane, { shown, marked: local && capabilities().seen === "label" }, finish.pc);
   }
-  return { push, finishRead, inUse: (): boolean => present.size > 0, usedTill: (time: number): void => { usedUntil = time; }, atWork, finishAlertChanged, askChanged,
+  return { push, alertsMuted, finishRead, inUse: (): boolean => present.size > 0, usedTill: (time: number): void => { usedUntil = time; }, atWork, finishAlertChanged, askChanged,
     get omo() { return omo; },
     get letta() { return letta; },
     get claudeAgents() { return claudeAgents; },
