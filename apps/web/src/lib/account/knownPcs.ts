@@ -5,6 +5,7 @@
  */
 import type { MyPc } from "./myPcs.ts";
 import { dropKeptPcFacts } from "../relay/keptPcFacts.ts";
+import { forgetPlaceLists } from "../../fork/navigation/placeList.ts";
 
 export interface KnownPc { readonly server_id: string; readonly name: string }
 
@@ -40,4 +41,5 @@ export function dropKnownPcs(account?: string): void {
   } catch { /* nothing was kept, or nothing readable */ }
   // what the lists said of each PC goes with them (keptPcFacts): a later sign-in reads none of it
   dropKeptPcFacts();
+  void forgetPlaceLists();
 }

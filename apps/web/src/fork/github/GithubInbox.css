@@ -125,7 +125,8 @@
   margin-top: var(--space-4);
 }
 
-.fork-github-group-head {
+.fork-github-group-head,
+.fork-place-head-loading {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -176,7 +177,8 @@
   align-items: flex-start;
 }
 
-.fork-github-summary {
+.fork-github-summary,
+.fork-place-row-loading {
   /* holds a draft's hidden "Draft:" words: placed against the page, they would make it scroll */
   position: relative;
   display: grid;
@@ -285,6 +287,30 @@
 .fork-github-stack-below { margin-inline-start: var(--space-4); margin-top: var(--space-half); }
 /* a PR reviewed by you that got new commits since */
 .fork-github-row-updated { color: var(--status-working); }
+
+/* a row before the first read (PlaceLoading.tsx): a real row's box and lines, with nothing to press */
+.fork-place-row-loading { cursor: default; }
+.fork-place-head-loading { gap: 0; cursor: default; }
+/* an empty line of the head's own text gives it the head's height */
+.fork-place-head-loading::before { content: "\200b"; }
+
+.fork-place-text-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+}
+
+.fork-place-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  color: var(--text-dim);
+  text-align: center;
+}
+.fork-place-failed p { margin: 0; }
 
 /* A sidebar with the room for it (256px and more) always shows the search field and draws no Search button. A narrower
    one folds the field into the button: the field is drawn only while open, and then takes the row. */

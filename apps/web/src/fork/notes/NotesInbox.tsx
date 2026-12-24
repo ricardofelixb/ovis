@@ -10,21 +10,34 @@ import { ago } from "../github/github.ts";
 import { useKeptScroll } from "../github/github.ts";
 import { usePhoneSheetBack } from "../../lib/sheetHistory.ts";
 import { closePlace, onPlaceLeft, usePlace } from "../navigation/place.ts";
-import { deleteNote, listNotes, newNote, readNote, renameNote, saveNote, searchedNotes } from "./notes.ts";
+import { PlaceReadFailed, PlaceRowsLoading, PlaceTextLoading } from "../navigation/PlaceLoading.tsx";
+import { onPlaceListsForgotten, signedOutOf } from "../navigation/placeList.ts";
+import { deleteNote, keepNotes, keptNotes, listNotes, newNote, readNote, renameNote, saveNote, searchedNotes } from "./notes.ts";
 import "./Notes.css";
 
 const NoteEditor = lazy(() => import("./NoteEditor.tsx"));
 
 /* What Notes keeps while the app is open: the list, each note read, the open one and the search. */
 let notes: Note[] | null = null;
+/** read this visit: the list an earlier one left on this device has no texts to search */
+let listRead = false;
+/** counts the times they were forgotten: a list asked for before is not kept after */
+let forgotten = 0;
 const files = new Map<string, NoteFile>();
 let open: string | null = null;
 let searched = "";
 const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
-const useNotes = () => useSyncExternalStore(subscribe, () => notes, () => null);
+const useNotes = () => useSyncExternalStore(subscribe, () => notes ??= keptNotes(), () => null);
 const useOpen = () => useSyncExternalStore(subscribe, () => open, () => null);
+
+function setNotes(next: Note[]): void { notes = next; keepNotes(next); }
+/** A device that may no longer read the notes keeps none of them. */
+export function forgetNotes(): void { notes = null; listRead = false; forgotten++; files.clear(); keepNotes(null); emit(); }
+/** Saves what the open note has unsaved. */
+let saveOpen: (() => Promise<void>) | null = null;
+onPlaceListsForgotten(() => { const saved = saveOpen?.(); open = null; forgetNotes(); return saved; });
 
 /** A note as the server now has it: kept, and moved to the top of the list. */
 function kept(file: NoteFile, was = file.path): void {
@@ -33,7 +46,7 @@ function kept(file: NoteFile, was = file.path): void {
   if (notes !== null) {
     const listed = notes.find((note) => note.path === was);
     const note: Note = { path: file.path, title: noteTitle(file.path), folder: listed?.folder ?? "", updated_at: file.updated_at, text: file.text };
-    notes = [note, ...notes.filter((other) => other.path !== was && other.path !== file.path)];
+    setNotes([note, ...notes.filter((other) => other.path !== was && other.path !== file.path)]);
   }
   if (open === was) open = file.path;
   emit();
@@ -52,6 +65,7 @@ export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { b
   const list = useNotes();
   const current = useOpen();
   const [error, setError] = useState(false);
+  const [tries, setTries] = useState(0);
   const [query, setQueryState] = useState(searched);
   const setQuery = (next: string): void => { searched = next; setQueryState(next); };
   const [searchAsked, setSearchAsked] = useState(false);
@@ -61,12 +75,18 @@ export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { b
   useEffect(() => {
     // coming back shows the last list at once and reads it again behind it: an agent may have written one
     let cancelled = false;
-    listNotes().then((next) => { if (!cancelled) { notes = next; setError(false); emit(); } }, () => { if (!cancelled) setError(true); });
+    const asked = forgotten;
+    listNotes().then((next) => { if (!cancelled && asked === forgotten) { setNotes(next); listRead = true; setError(false); emit(); } }, (reason: unknown) => {
+      if (signedOutOf(reason)) forgetNotes();
+      if (!cancelled) setError(true);
+    });
     return () => { cancelled = true; };
-  }, []);
+  }, [tries]);
   const create = async (): Promise<void> => {
+    const asked = forgotten;
     try {
       const file = await newNote();
+      if (asked !== forgotten) return;
       kept(file);
       openNote(file.path);
       onOpenItem?.();
@@ -112,7 +132,8 @@ export function NotesInbox({ wide, watching, back, onOpenItem }: ViewProps & { b
     </header>
     <div ref={scroll} className="inbox-scroll">
       {error && list !== null && <p className="fork-github-note" role="alert">{t("Could not read the notes")}</p>}
-      {list === null ? <p className="inbox-empty" role={error ? "alert" : "status"}>{error ? t("Could not read the notes") : t("Reading notes…")}</p>
+      {list === null && error ? <PlaceReadFailed words={t("Could not read the notes")} onRetry={() => { setError(false); setTries((value) => value + 1); }} />
+        : list === null || shown.length === 0 && !listRead && !error ? <PlaceRowsLoading label={t("Reading notes…")} />
         : shown.length > 0 ? <ul className="fork-github-list">{shown.map(row)}</ul>
         : <p className="inbox-empty" role="status">{query.trim() !== "" ? t("No notes match") : t("No notes yet")}</p>}
     </div>
@@ -147,38 +168,66 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
   const t = useT();
   const [file, setFile] = useState<NoteFile | null>(() => files.get(path) ?? null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [unread, setUnread] = useState(false);
+  const [tries, setTries] = useState(0);
   const [title, setTitle] = useState(() => noteTitle(path));
   const [deleting, setDeleting] = useState(false);
   const where = useRef(path);
+  // what is typed when the notes are forgotten is still saved, but the answer is not kept
+  const opened = useRef(forgotten);
+  const keep = useCallback((next: NoteFile, was: string): void => { if (opened.current === forgotten) kept(next, was); }, []);
   const saved = useRef<string | null>(file?.text ?? null);
   const pending = useRef<(() => string) | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** the last save sent */
+  const saving = useRef(Promise.resolve());
   const titleField = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
+    const asked = forgotten;
+    const sent = saving.current;
     readNote(path).then((read) => {
-      if (cancelled || pending.current !== null) return;
+      // typed or saved since: what was read may be older
+      if (cancelled || pending.current !== null || saving.current !== sent) return;
+      if (asked !== forgotten) { setUnread(true); return; }
       files.set(read.path, read); saved.current = read.text; setFile(read);
-    }, (reason: unknown) => { if (!cancelled && files.get(path) === undefined) setFailed(reason instanceof ApiError && reason.status === 404 ? t("This note is gone") : t("Could not read this note")); });
+    }, (reason: unknown) => {
+      if (signedOutOf(reason)) forgetNotes();
+      if (cancelled || files.get(path) !== undefined) return;
+      if (reason instanceof ApiError && reason.status === 404) setFailed(t("This note is gone"));
+      else setUnread(true);
+    });
     return () => { cancelled = true; };
-  }, [path, t]);
+  }, [path, t, tries]);
 
   const flush = useCallback((keepalive = false): Promise<void> => {
     clearTimeout(timer.current);
     const read = pending.current;
-    if (read === null) return Promise.resolve();
+    if (read === null) return saving.current;
     pending.current = null;
     const text = read();
-    if (text === saved.current) return Promise.resolve();
+    if (text === saved.current) return saving.current;
     saved.current = text;
     const at = where.current;
-    return saveNote(at, text, keepalive).then((next) => { kept(next, at); setFailed(null); }, () => { saved.current = null; setFailed(t("Not saved: check the connection")); });
-  }, [t]);
+    const save: Promise<void> = saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => {
+      // a newer save went out after this one: only that one's answer counts
+      if (saving.current !== save) return;
+      saved.current = null;
+      // kept for the next save, unless more was typed since
+      pending.current ??= () => text;
+      setFailed(t("Not saved: check the connection"));
+    });
+    return saving.current = save;
+  }, [keep, t]);
   useEffect(() => {
+    // keepalive only where the page may go: a browser refuses one over 64 KiB
     const hidden = () => { if (document.visibilityState === "hidden") void flush(true); };
     document.addEventListener("visibilitychange", hidden);
-    return () => { document.removeEventListener("visibilitychange", hidden); void flush(true); };
+    // a sign-out waits for it: what is unsaved, and once more what failed on its way
+    const save = () => flush().then(() => flush());
+    saveOpen = save;
+    return () => { if (saveOpen === save) saveOpen = null; document.removeEventListener("visibilitychange", hidden); void flush(); };
   }, [flush]);
   // A new note asks for its name on the first loaded render, not on later edits.
   const titleOffered = useRef(false);
@@ -197,13 +246,14 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
       const next = await renameNote(was, name);
       where.current = next.path;
       setTitle(noteTitle(next.path));
-      kept(next, was);
+      keep(next, was);
     } catch (reason) {
       setFailed(reason instanceof ApiError && reason.code === "name_taken" ? t("Another note has that name") : t("Could not rename this note"));
       setTitle(noteTitle(was));
     }
   };
 
+  const loading = <PlaceTextLoading className="fork-note-editor" label={t("Reading notes…")} />;
   return <article className="fork-note" aria-label={title}>
     <header className="fork-note-top">
       {!wide && <button type="button" className="icon-button inbox-round" aria-label={t("Back|fork inbox")} title={t("Back|fork inbox")} onClick={() => { void flush(); (onClose ?? closeNote)(); }}><ArrowLeft aria-hidden="true" /></button>}
@@ -214,8 +264,9 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
     </header>
     {failed !== null && <p className="fork-github-note" role="alert">{failed}</p>}
     <div className="fork-note-body">
-      {file === null ? failed === null && <p className="inbox-unchosen" role="status">{t("Reading notes…")}</p>
-        : <Suspense fallback={<p className="inbox-unchosen" role="status">{t("Reading notes…")}</p>}>
+      {unread ? <PlaceReadFailed words={t("Could not read this note")} onRetry={() => { setUnread(false); setTries((value) => value + 1); }} />
+        : file === null ? failed === null && loading
+        : <Suspense fallback={loading}>
           <NoteEditor text={file.text} editable={!watching} label={title}
             onText={(read) => { pending.current = read; clearTimeout(timer.current); timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS); }} />
         </Suspense>}
@@ -225,8 +276,10 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
         pending.current = null; clearTimeout(timer.current);
         const was = where.current;
         await deleteNote(was);
+        // nor a save that failed meanwhile
+        pending.current = null;
         files.delete(was);
-        if (notes !== null) notes = notes.filter((note) => note.path !== was);
+        if (notes !== null) setNotes(notes.filter((note) => note.path !== was));
         setDeleting(false);
         if (!wide) (onClose ?? closeNote)(); else { open = null; emit(); }
       }} />}

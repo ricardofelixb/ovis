@@ -157,6 +157,7 @@ import { linkSelects, useLinkLanding, useMachineGone, useNotificationTargets, us
 import { useAddressBar } from "./lib/useAddressBar.ts";
 import { ForkPlaceButtons, ForkPlacePane, ForkPlaceSection } from "./fork/navigation/Places.tsx";
 import { closePlace } from "./fork/navigation/place.ts";
+import { forgetPlaceLists } from "./fork/navigation/placeList.ts";
 import { HiddenAgents } from "./fork/hidden/HiddenAgents.tsx";
 import { sessionMenuLines, sizeWords, useSessionStats, workedWords } from "./lib/sessionStats.ts";
 import { LazyFilesHost, LazySurface } from "./components/LazySurface.tsx";
@@ -379,6 +380,8 @@ export function App() {
     setPushOn(false);
     resetPushHealth();
     forgetComputerLogins();
+    // before signOut: a note's last save needs the cookie too
+    await forgetPlaceLists();
     let reload = false;
     try {
       ({ reload } = await endSignIn(auth?.via));

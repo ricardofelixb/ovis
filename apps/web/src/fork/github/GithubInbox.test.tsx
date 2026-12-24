@@ -10,6 +10,7 @@ import { closeGithubPull, ForkGithubPane, GithubInbox, refreshGithubListing } fr
 import { openPullLink, setPullLinkOpener } from "./pullLinks.ts";
 import { ForkPlaceButtons, ForkPlacePane, ForkPlaceSection } from "../navigation/Places.tsx";
 import { setPlace } from "../navigation/place.ts";
+import { forgetPlaceLists } from "../navigation/placeList.ts";
 import { closeNote } from "../notes/NotesInbox.tsx";
 import { ForkPage } from "../settings/SettingsRows.tsx";
 import { pickForkTab } from "../settings/page.ts";
@@ -462,7 +463,9 @@ test("an action reads the page again as the account it was read with, clearing t
 
 test("a page read as one account is read again for a row another account listed, before it offers anything", async () => {
   for (const [number, closes] of [[512, true], [513, false]] as const) {
+    // no list, in memory or kept on the device, says which account the repository is read by
     refreshGithubListing();
+    window.localStorage.removeItem("ovis:fork-list:github");
     const chat = await phoneChat();
     await chat.follow(`https://github.com/owner/repo/pull/${number}`);
     await chat.details()[0]!.answer(detailOf(number, { viewer: "me", author: "me" }));
@@ -516,4 +519,187 @@ test("a press waiting to be confirmed is dropped when the page turns out to be a
   await click("Squash and merge");
   await click("Close");
   expect(chat.of("/api/fork/github/pull/action")).toHaveLength(0);
+});
+
+/** Its own number per test: pages read stay in memory from one to the next. */
+const keptRow = (number: number) => ({ repository: "owner/repo", number, title: "Fix this", url: `https://github.com/owner/repo/pull/${number}`, branch: "topic", author: "me", draft: false, fork: false, updated_at: "2026-01-01", checks: "failing", review: "none", checkout: null, workspace_id: "old" });
+const LIST_KEY = "ovis:fork-list:github";
+
+test("a list kept from an earlier visit draws at once, and Checkout waits for the workspace the new read gives", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(601)], yours: [], team: [] }));
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: (url: string) => url.startsWith(DETAIL) ? Promise.resolve(Response.json(detailOf(601)))
+    : url === "/api/fork/github/pulls" ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(Response.json({ files: [] })) });
+  await openPull();
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  // a workspace id from another visit may name another repository's workspace now
+  expect(button("Checkout")).toBeUndefined();
+  expect(button("Clone and checkout")).toBeUndefined();
+  await act(async () => answer(Response.json({ accounts: ["me"], review: [{ ...keptRow(601), workspace_id: "w1" }], yours: [], team: [] })));
+  await actUntil(() => button("Checkout") !== undefined);
+  await closeAll();
+});
+
+test("a kept list that is damaged reads as none, and a sign-out forgets it", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ review: [{ number: 1 }], yours: [] }));
+  responseCode = 409; payload = { error: { code: "gh_signed_out", message: "Sign in" } };
+  await wideGithub();
+  expect(page.one(".inbox-scroll").textContent).toContain("Sign in on this PC");
+  await closeAll();
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(602)], yours: [], team: [] }));
+  await wideGithub();
+  expect(button("Fix this")).toBeUndefined();
+  expect(window.localStorage.getItem(LIST_KEY)).toBe("null");
+  // coming back shows none of it either, and asks again
+  await unmount();
+  const before = calls;
+  await wideGithub();
+  expect(button("Fix this")).toBeUndefined();
+  expect(calls).toBe(before + 1);
+  await closeAll();
+});
+
+test("signing out closes the section, and asks for nothing the PC could still answer", async () => {
+  const answers: ((reply: Response) => void)[] = [];
+  const list = () => Response.json({ accounts: ["me"], review: [keptRow(607)], yours: [], team: [] });
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => url.startsWith(DETAIL) ? Response.json(detailOf(607)) : url === "/api/fork/github/pulls" ? new Promise<Response>((resolve) => { answers.push(resolve); }) : Response.json({ files: [] }) });
+  setPlace("github");
+  await page.render(<SettingsProvider>
+    <ForkPlaceSection wide drawerOpen={false} watching={false} onOpened={() => {}}><div className="workspaces" /></ForkPlaceSection>
+    <ForkPlacePane wide watching={false} onOpenList={() => {}} onOpened={() => {}} />
+  </SettingsProvider>);
+  await act(async () => answers[0]!(list()));
+  await click("Fix this");
+  await click("Refresh");
+  await act(async () => forgetPlaceLists());
+  await act(async () => answers[1]!(list()));
+  expect(page.container.querySelector(".workspaces")).not.toBeNull();
+  expect(page.container.textContent).not.toContain("Fix this");
+  expect(window.localStorage.getItem(LIST_KEY)).toBeNull();
+  expect(answers).toHaveLength(2);
+  await closeAll();
+});
+
+test("a page on its way when the list is refused is not shown", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(610)], yours: [], team: [] }));
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/610");
+  await chat.of("/api/fork/github/pulls")[0]!.answer({}, 403);
+  await chat.details()[0]!.answer(detailOf(610, { body: "a private line" }));
+  expect(page.container.textContent).not.toContain("a private line");
+  expect(button("Try again")).toBeDefined();
+  await closeAll();
+});
+
+test("a page read before goes, with its actions, once reading it again is refused", async () => {
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/611");
+  await chat.details()[0]!.answer(detailOf(611, { body: "a private line", can_write: true, merge_methods: ["squash"] }));
+  await act(async () => closeGithubPull());
+  setSystemTime(Date.now() + 60_000);
+  await chat.follow("https://github.com/owner/repo/pull/611");
+  expect(button("Squash and merge")).toBeDefined();
+  await chat.details()[1]!.answer({}, 403);
+  expect(page.container.textContent).not.toContain("a private line");
+  expect(button("Squash and merge")).toBeUndefined();
+  expect(button("Try again")).toBeDefined();
+  await closeAll();
+});
+
+test("a page this device may no longer read takes the rows off the screen, even when the list cannot be read", async () => {
+  let refused = false;
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
+    if (url.startsWith(DETAIL)) { refused = true; return Response.json({}, { status: 403 }); }
+    return refused ? Response.json({ error: { code: "gh_failed", message: "No" } }, { status: 503 }) : Response.json({ accounts: ["me"], review: [keptRow(608)], yours: [], team: [] });
+  } });
+  await openPull();
+  await actUntil(() => page.one(".fork-github").textContent.includes("Could not read"));
+  expect(page.one(".fork-github").textContent).not.toContain("Fix this");
+  await closeAll();
+});
+
+test("a kept row offers no clone while the list cannot be read, and Checkout once it can", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(606)], yours: [], team: [] }));
+  let fails = true;
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
+    if (url.startsWith(DETAIL)) return Response.json(detailOf(606));
+    if (url !== "/api/fork/github/pulls") return Response.json({ files: [] });
+    return fails ? Response.json({ error: { code: "gh_failed", message: "No" } }, { status: 503 }) : Response.json({ accounts: ["me"], review: [{ ...keptRow(606), workspace_id: "w1" }], yours: [], team: [] });
+  } });
+  await openPull();
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  expect(button("Clone and checkout")).toBeUndefined();
+  fails = false;
+  await click("Refresh");
+  await actUntil(() => button("Checkout") !== undefined);
+  await closeAll();
+});
+
+test("a first read shows placeholder rows, and Try again reads after it fails", async () => {
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  await wideGithub();
+  expect(page.one(".inbox-scroll [role=status]").textContent).toContain("Reading pull requests…");
+  expect(page.container.querySelectorAll(".inbox-scroll .skeleton").length).toBeGreaterThan(0);
+  await act(async () => answer(Response.json({ error: { code: "gh_failed", message: "No" } }, { status: 409 })));
+  await actUntil(() => button("Try again") !== undefined);
+  await click("Try again");
+  await act(async () => answer(Response.json(payload)));
+  await actUntil(() => button("Fix this") !== undefined);
+  await closeAll();
+});
+
+test("a page says what its row knows while it is read, and Try again reads it after it fails", async () => {
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => url.startsWith(DETAIL) ? new Promise<Response>((resolve) => { answer = resolve; }) : Response.json({ ...payload as object, review: [keptRow(604)] }) });
+  await openPull();
+  await actUntil(() => page.container.querySelector(".fork-github-pull-meta") !== null);
+  const words = page.one(".fork-github-pull").textContent;
+  for (const known of ["Open", "me", "topic", "Checks failing"]) expect(words).toContain(known);
+  await act(async () => answer(detailUnread()));
+  await actUntil(() => button("Try again") !== undefined);
+  await click("Try again");
+  await act(async () => answer(Response.json(detailOf(604))));
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  await closeAll();
+});
+
+test("resting on a row reads its page once, before and through the press that opens it", async () => {
+  let details = 0;
+  let answer: (reply: Response) => void = () => {};
+  Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: string) => {
+    if (!url.startsWith(DETAIL)) return Response.json({ accounts: ["me"], review: [keptRow(605)], yours: [], team: [] });
+    details++;
+    return new Promise<Response>((resolve) => { answer = resolve; });
+  } });
+  await wideGithub();
+  const over = (type: string) => act(async () => { button("Fix this").dispatchEvent(new page.window.MouseEvent(type, { bubbles: true }) as unknown as Event); });
+  await over("pointerover");
+  await over("pointerout");
+  await act(() => Bun.sleep(150));
+  expect(details).toBe(0);
+  await over("pointerover");
+  await act(async () => forgetPlaceLists());
+  await act(() => Bun.sleep(150));
+  expect(details).toBe(0);
+  await act(async () => setPlace("github"));
+  await over("pointerout");
+  await over("pointerover");
+  await actUntil(() => details === 1);
+  await click("Fix this");
+  await act(async () => answer(Response.json(detailOf(605))));
+  await actUntil(() => page.container.querySelector(".fork-github-facts") !== null);
+  expect(details).toBe(1);
+  await closeAll();
+});
+
+test("a link to a kept row leaves a clone when the list cannot be read", async () => {
+  window.localStorage.setItem(LIST_KEY, JSON.stringify({ accounts: ["me"], review: [keptRow(609)], yours: [], team: [] }));
+  const chat = await phoneChat();
+  await chat.follow("https://github.com/owner/repo/pull/609");
+  await chat.details()[0]!.answer(detailOf(609));
+  expect(button("Clone and checkout")).toBeUndefined();
+  await chat.of("/api/fork/github/pulls")[0]!.answer({ error: { code: "gh_failed", message: "No" } }, 503);
+  await actUntil(() => button("Clone and checkout") !== undefined);
+  await closeAll();
 });
