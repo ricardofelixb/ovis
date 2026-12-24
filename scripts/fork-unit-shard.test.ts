@@ -18,9 +18,9 @@ function fixture(files: Record<string, string>): string {
 }
 
 it("uses upstream's unit file boundary, including Copilot, with no hidden exclusions", () => {
-  const unit = ["apps/web/src/a.test.tsx", "server/a.test.ts", "scripts/a.test.ts", "apps/host/agents/copilot/a.test.ts", "apps/host/integrations/a.test.ts", "apps/telemetry/a.test.ts", "apps/push-relay/a.test.ts", "apps/relay/a.test.ts", "apps/cli/a.test.ts", "apps/tui/a.test.ts", "packages/protocol/a.test.ts"];
+  const unit = ["apps/web/src/a.test.tsx", "server/a.test.ts", "scripts/a.test.ts", "apps/host/agents/copilot/a.test.ts", "apps/host/integrations/a.test.ts", "apps/telemetry/a.test.ts", "apps/push-relay/a.test.ts", "apps/relay/a.test.ts", "apps/cli/a.test.ts", "next/src/a.test.tsx", "packages/protocol/a.test.ts"];
   const integration = ["apps/host/a.contract.test.ts", "apps/host/services/updates/updater.test.ts", "apps/host/herdr/a.test.ts", "apps/host/pty/a.test.ts"];
-  const root = fixture(Object.fromEntries([...unit, ...integration, "shared/stale.test.ts", "other/a.test.ts", "apps/web/src/not-a-test.ts", "src/stale.test.tsx"].map((name) => [name, ""])));
+  const root = fixture(Object.fromEntries([...unit, ...integration, "apps/tui/stale.test.ts", "shared/stale.test.ts", "other/a.test.ts", "apps/web/src/not-a-test.ts", "src/stale.test.tsx"].map((name) => [name, ""])));
   expect(selectUnitFiles(root)).toEqual(unit.sort());
 });
 
