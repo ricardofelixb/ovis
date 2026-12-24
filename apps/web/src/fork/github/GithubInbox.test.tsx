@@ -13,7 +13,6 @@ import { setPlace } from "../navigation/place.ts";
 import { forgetPlaceLists } from "../navigation/placeList.ts";
 import { closeNote } from "../notes/NotesInbox.tsx";
 import { ForkPage } from "../settings/SettingsRows.tsx";
-import { pickForkTab } from "../settings/page.ts";
 
 let page: Page;
 const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -44,7 +43,6 @@ afterEach(async () => {
   closeGithubPull();
   closeNote();
   setPullLinkOpener(null);
-  pickForkTab("fork-places");
   for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }
 });
 // A pull request's page reads its detail; these tests are about the list and Checkout, so it stays unread.
@@ -257,7 +255,6 @@ test("the sidebar footer offers Pull requests and Notes only when their fork swi
 });
 
 test("the fork Pull requests switch controls the inbox independently of upstream's Show pull requests", async () => {
-  pickForkTab("fork-places");
   window.localStorage.setItem("ovis:settings", JSON.stringify({ showPullRequests: true }));
   window.localStorage.setItem("ovis:fork-settings", JSON.stringify({ pullRequests: true, notes: true }));
   await page.render(<SettingsProvider>

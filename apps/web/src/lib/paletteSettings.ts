@@ -30,7 +30,7 @@ export function settingsPageEntries(t: Translate): SettingsPageEntry[] {
     { id: "environments", label: t("PCs & devices"), aliases: [t("Connect devices"), t("Other PCs"), t("Add PC"), t("Show in sidebar"), t("phone install keep screen on app")].join(" ") },
     { id: "github", label: t("GitHub"), aliases: [t("Show pull requests"), t("pull requests PR badge gh")].join(" ") },
     { id: "experimental", label: t("Experimental"), aliases: `${t("Start a replaced server again")} ${t("Named agent groups")} ${t("Lock pinned agents")} ${t("Collie")} ${t("Codex panes: let Codex select and scroll")} ${t("OMP: side conversations chip")}` },
-    { id: "fork", label: forkPageLabel(t), aliases: [t("Pull requests"), t("Notes"), t("Fold sub-agents"), t("Mute sub-agents"), t("Square corners"), t("Hide logo"), t("Computer view")].join(" ") },
+    { id: "fork", label: forkPageLabel(t), aliases: [t("Pull requests"), t("Notes"), t("Fold sub-agents"), t("Mute sub-agents"), t("Square corners"), t("Hide logo"), t("Computer view"), t("Reply animation"), t("View toggle in More"), t("Follow Omarchy")].join(" ") },
     { id: "about", label: t("About"), aliases: t("version update release herdr") },
     { id: "environments", section: "devices", label: t("Connected to this PC"), aliases: t("machines computers plugins phone pair relay QR code Remote PCs") },
     { id: "agents", section: "guide", label: t("Setup guide"), aliases: t("onboarding first run getting started welcome") },

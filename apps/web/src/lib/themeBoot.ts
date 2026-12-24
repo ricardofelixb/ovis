@@ -133,7 +133,7 @@ function customChoice(storage: () => Pick<Storage, "getItem">, side: Mode): stri
   }
 }
 
-/** Whether the main record follows this device's Omarchy theme (Settings → Appearance). */
+/** Whether the main record follows this device's Omarchy theme (Settings → Fork → Look). */
 export function followsOmarchy(stored: StoredAppearance): boolean {
   const record = stored.main?.value;
   return typeof record === "object" && record !== null && (record as Record<string, unknown>)["followOmarchy"] === true;

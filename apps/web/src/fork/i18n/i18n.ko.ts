@@ -15,5 +15,5 @@ export const FORK_KO: Record<string, string> = {
   ...FORK_I18N.ko,
   "Follow Omarchy": "Omarchy 따라가기",
   "This device has not sent its Omarchy theme. Its theme-set hook (scripts/omarchy-theme-hook.sh) sends it whenever the theme changes.": "이 기기는 아직 Omarchy 테마를 보내지 않았습니다. theme-set 훅(scripts/omarchy-theme-hook.sh)이 테마가 바뀔 때마다 보냅니다.",
-  "Draws this device in its Omarchy theme, {name}, and changes with it. Only on this device: the themes above stay for the others.": "이 기기를 Omarchy 테마 {name}(으)로 그리고 테마가 바뀌면 따라 바꿉니다. 이 기기에서만: 다른 기기는 위의 테마를 유지합니다.",
+  "Draws this device in its Omarchy theme, {name}, and changes with it. Only on this device: your Appearance themes stay for the others.": "이 기기를 Omarchy 테마 {name}(으)로 그리고 테마가 바뀌면 따라 바꿉니다. 이 기기에서만: 다른 기기는 '모양'의 테마를 유지합니다.",
 };
