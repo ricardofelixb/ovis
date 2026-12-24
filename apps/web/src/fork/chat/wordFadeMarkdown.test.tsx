@@ -228,6 +228,9 @@ describe("a reply drawn again as it streams", () => {
   const steps: [string, string, string, string, Partial<ComponentProps<typeof Turn>>, Partial<ComponentProps<typeof Turn>>][] = [
     ["a link closes", "see [the docs](https://ex", "see [the docs](https://example.com) now ok", "nowok", streaming, streaming],
     ["a file path completes", "open src/a", "open src/a/b.ts now please", "nowplease", streaming, streaming],
+    ["a file path in parentheses completes", "open (src/a", "open (src/a/b.ts) now please", "nowplease", streaming, streaming],
+    ["a file path after an equals sign completes", "with in=src/a", "with in=src/a/b.ts now please", "nowplease", streaming, streaming],
+    ["a link in parentheses closes", "see ([the docs](https://ex", "see ([the docs](https://example.com)) now ok", "nowok", streaming, streaming],
     ["a reference definition ends the split", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on\n\n[d]: https://example.com", "goeson[d]:https://example.com", streaming, streaming],
     ["an answer ends a wait", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on", "goeson", { live: true, waiting: true }, streaming],
     ["the reply ends", "First words\n\nSecond", "First words\n\nSecond block ends.", "blockends.", streaming, {}],
@@ -277,6 +280,21 @@ describe("a reply drawn again as it streams", () => {
       expect(starts.slice(0, 6)).toEqual([null, null, null, null, null, null]);
       // after the cells come the labels of the table's copy buttons
       expect([...new Set(starts.slice(6, 15))]).toEqual([now, now + 60]);
+    } finally { clock.mockRestore(); await page.close(); }
+  });
+
+  it("a quote that becomes an alert shows no later than the words after it", async () => {
+    const page = openPage();
+    let now = 10_000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      await page.render(reply([say("Read these words first.\n\n> [!NOT")], streaming));
+      expect(page.one("blockquote").getAttribute("style")).toContain("240ms");
+      now += 1_000;
+      await page.render(reply([say("Read these words first.\n\n> [!NOTE]\n> This matters.\n\nNext steps.")], streaming));
+      expect(page.one(".markdown-alert").hasAttribute("data-fork-fade")).toBe(false);
+      const added = [...page.container.querySelectorAll(LEAF)].filter((word) => /matters|Next|steps/.test(word.textContent!));
+      expect(added.map((word) => word.getAttribute("style")?.match(/-?\d+ms/)?.[0])).toEqual(["0ms", "60ms", "120ms"]);
     } finally { clock.mockRestore(); await page.close(); }
   });
 
