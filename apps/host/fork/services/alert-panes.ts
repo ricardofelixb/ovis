@@ -39,7 +39,7 @@ export type ForkAlertPanes = ReturnType<typeof forkAlertPanes>;
 
 /**
  * Wraps PushService so `alertPanes` tracks pane snapshots, resyncs, moves and resets without touching upstream `push.ts`.
- * KEEP ON UPSTREAM SYNC: mounted inside `watchInbox` in `apps/host/core/status.ts`.
+ * KEEP ON UPSTREAM SYNC: mounted around `createPushService` in `apps/host/core/status.ts`.
  */
 export function watchAlertPanes(alertPanes: ForkAlertPanes, push: PushService): PushService {
   return {

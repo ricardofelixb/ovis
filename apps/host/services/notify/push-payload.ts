@@ -237,8 +237,6 @@ export interface PushService {
   unsubscribe(endpoint: string): void;
   retired(endpoint: string): boolean;
   sendTest(endpoint: string): Promise<PushDelivery | null>;
-  /** A push that shows nothing; a newer one under the same topic replaces it unread. */
-  sendQuiet(endpoint: string, message: PushPayload, topic: string): Promise<PushDelivery | null>;
   /**
    * What this server knows of one subscription, for its owner holding its keys: null for anyone
    * else, for an unknown subscription and for a legacy owner (undefined), all alike. A retired

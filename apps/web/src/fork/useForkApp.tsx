@@ -5,7 +5,6 @@ import { pageTitle } from "../lib/headerSessions.ts";
 import { useNotificationState } from "../lib/useNotifications.ts";
 import { useForkNotificationState } from "./notifications.ts";
 import { forgetComputerLogins, useComputerView } from "./computer/computerSettings.ts";
-import { useInboxWidget } from "./inboxWidget.ts";
 
 const ComputerView = lazy(() => import("./computer/ComputerView.tsx").then(({ ComputerView }) => ({ default: ComputerView })));
 
@@ -15,7 +14,6 @@ export function useForkApp({ machines }: { machines: Machine[] }) {
   useForkNotificationState(notificationState.notifications, notificationState.setNotifications);
   const [screenMachineId, setScreenMachineId, keptScreenId] = useComputerView();
   const machineName = (id: string) => machines.find((item) => item.id === id)?.name ?? id;
-  useInboxWidget();
   const desktopId = screenMachineId ?? keptScreenId;
   const desktopName = desktopId === null ? null : machineName(desktopId);
   const desktopHidden = screenMachineId === null;

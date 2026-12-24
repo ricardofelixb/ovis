@@ -64,7 +64,6 @@ import { currentPrompt, onPromptAnswering, waitingCard } from "../panes/prompt-r
 import { OpenCodePromptState } from "../agents/opencode/opencode-prompt.ts";
 import { keepPaneMutes } from "../services/notify/pane-mutes-file.ts";
 import { createPushService, defaultStateDir } from "../services/notify/push.ts";
-import type { PushService } from "../services/notify/push-payload.ts";
 import { SessionPlans } from "../panes/session-plan.ts";
 import { readStatuslineContext } from "../agents/claude/statusline.ts";
 import { userHome } from "../../../packages/protocol/user-home.ts";
@@ -72,7 +71,6 @@ import type { TelemetryVisit, VisitPane } from "../services/telemetry-records.ts
 import type { UsageLoginService } from "../services/usage/usage-login.ts";
 import type { UsageService } from "../services/usage/usage.ts";
 import { broadcastMessage, type Client } from "./connections.ts";
-import { paneLastWords, stopInbox, watchInbox } from "../fork/services/inbox-widget.ts";
 import { forkAlertPanes, watchAlertPanes } from "../fork/services/alert-panes.ts";
 import { readRawSnapshot, type RawSnapshotHub } from "./status-raw-snapshot.ts";
 import { statusCollectorArgs } from "./status-collector.ts";
@@ -132,8 +130,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
   // fork: keep on upstream sync — mutes all alerts for hc parent_pane_id sub-agents, the new screens' too (distinct from upstream worker-finish)
   const alertsMuted = (machineId: string, paneId: string): boolean => paneAlertsMuted(preferences.get().muted_panes, machineId, paneId)
     || helperAlertsMuted(preferences.get().settings.muteSubAgents, alertPanes.pane(machineId, paneId));
-  // fork: the phone widget watches what the alerts see (apps/host/fork/services/inbox-widget.ts)
-  const push: PushService = lifetime.register(watchInbox(watchAlertPanes(alertPanes, createPushService({
+  const push = lifetime.register(watchAlertPanes(alertPanes, createPushService({
     stateDir: options.stateDir ?? defaultStateDir(),
     serverId: options.serverId,
     timing: options.alertTiming,
@@ -160,7 +157,7 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
       return { title: pushPaneTitle(pane), ...(kind ? { agent_kind: kind } : {}) };
     },
     onAlertDelivered: () => options.telemetry?.tally("alerts_delivered"),
-  })), { stateDir: options.stateDir ?? defaultStateDir(), serverId: options.serverId, now: options.statusNow, lastWords: paneLastWords(options, (id) => machines?.endpoint(id)) }), service => service.resetLocal());
+  })), service => service.resetLocal());
   const stopMutes = preferences.subscribe(() => push.mutesChanged());
 
   // on herdr-core every status is the program's own report (completion.ts reportedOnly)
@@ -1096,7 +1093,6 @@ export function createStatusHub<Owner, Lease>({ options, sessions, devices, pref
     mutes.stop();
     stopSubmitted();
     stopAnswered();
-    stopInbox(push);
     stopServed();
   } };
 

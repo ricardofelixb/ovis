@@ -5,8 +5,6 @@ import { handleScreenOpen, handleScreenRequest, isScreenPath } from "./screen.ts
 import { handleGithubAction, handleGithubFiles, handleGithubPull, handleGithubPulls } from "./github.ts";
 import { handleGithubClone } from "./github-clone.ts";
 import { handleNotes } from "./notes.ts";
-import { handleInboxWidget } from "../services/inbox-widget.ts";
-import { INBOX_WIDGET_PATH } from "../../../../packages/protocol/fork/inbox-widget.ts";
 import { FORK_PANE_VIEW_PATH } from "../../../../packages/protocol/fork/pane.ts";
 import { handlePaneView } from "./pane-view.ts";
 
@@ -36,6 +34,5 @@ export function routeForkApi(request: Request, url: URL, ctx: ServerContext, cal
   if (pathname === "/api/fork/github/pulls") { setRequestRoute(pathname); ctx.timeout(request, 75); return handleGithubPulls(request, () => ctx.services.core.clientSnapshot(), caller.readOnly); }
   if (pathname === "/api/fork/notes" || pathname === "/api/fork/notes/file") { setRequestRoute(pathname); return handleNotes(request, url, caller.readOnly); }
   if (pathname === FORK_PANE_VIEW_PATH) { setRequestRoute(pathname); return handlePaneView(request, caller.readOnly, (id) => ctx.services.core.machines?.endpoint(id)); }
-  if (pathname === INBOX_WIDGET_PATH) { setRequestRoute(pathname); return handleInboxWidget(request, ctx.services.core.push, caller.deviceId ?? null); }
   return null;
 }

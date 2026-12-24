@@ -275,14 +275,14 @@ export function createPushService(options: PushServiceOptions): PushService {
   const topics = new PushTopics(() => clock.now(), (endpoint) => store().has(endpoint));
 
   /** `again`: how long to wait at least before the same push may be taken after all; null when it was, or never will be. */
-  async function deliver(subscription: PushSubscriptionRecord, sent: PushPayload, urgency: "normal" | "high", quietTopic?: string): Promise<{ delivery: PushDelivery; again: number | null }> {
+  async function deliver(subscription: PushSubscriptionRecord, sent: PushPayload, urgency: "normal" | "high"): Promise<{ delivery: PushDelivery; again: number | null }> {
     const toApp = RELAY_ENDPOINT_PATH.test(new URL(subscription.endpoint).pathname);
     const message: PushPayload = {
       ...sent,
       // the alert's words in the language this device said it reads (AlertPrefs.language)
       body: alertBodyIn(sent.body, subscription.alerts?.language),
       // the phone app shows the alerts of all its PCs side by side, and one replaces another of its tag
-      ...(toApp && quietTopic === undefined ? { tag: `${pcMark()}-${sent.tag}` } : {}),
+      ...(toApp ? { tag: `${pcMark()}-${sent.tag}` } : {}),
     };
     // denied here, nothing went out: not a delivery, so nothing is recorded
     if (options.canDeliver && !options.canDeliver(subscription.device_id)) return { delivery: { ok: false, status: null, gone: false }, again: null };
@@ -292,7 +292,7 @@ export function createPushService(options: PushServiceOptions): PushService {
     const { publicKey, privateKey } = keysFor(subscription.endpoint);
     const ttl = pushTtlSeconds(message.kind);
     // none to the push relay: it has one token for a phone and all its PCs, and four topics would be four for them together
-    const topic = quietTopic ?? (toApp || message.pane_id === null ? undefined : topics.of(subscription.endpoint, message.tag, ttl, privateKey));
+    const topic = toApp || message.pane_id === null ? undefined : topics.of(subscription.endpoint, message.tag, ttl, privateKey);
     const request = (payload: PushPayload) => webpush.generateRequestDetails(subscription, JSON.stringify(payload), {
       vapidDetails: { subject, publicKey, privateKey },
       TTL: ttl,
@@ -812,11 +812,6 @@ export function createPushService(options: PushServiceOptions): PushService {
       const subscription = store().get(endpoint);
       if (!subscription) return null;
       return (await deliver(subscription, { pane_id: null, title: "Ovis", body: "Alerts are on for this device", tag: "herdr-test" }, "normal")).delivery;
-    },
-
-    async sendQuiet(endpoint, message, topic) {
-      const subscription = store().get(endpoint);
-      return subscription ? (await deliver(subscription, message, "normal", topic)).delivery : null;
     },
 
     async devicePaired(event, origin = []) {
