@@ -192,7 +192,7 @@ describe("chips and other pieces fade in their turn", () => {
     const fade = new WordFade();
     fade.update(0, 3, true, false, 0);
     const html = renderToStaticMarkup(<SettingsProvider><InlineImagesContext.Provider value={images}><MarkdownTextContext.Provider value={fade}>
-      <FadePart part={0}><Markdown>{images.text}</Markdown></FadePart>
+      <Markdown fadePart={0}>{images.text}</Markdown>
     </MarkdownTextContext.Provider></InlineImagesContext.Provider></SettingsProvider>);
     expect([...html.matchAll(/animation-delay:(\d+)ms/g)].map((match) => Number(match[1]))).toEqual([0, 60, 120]);
     expect(html).toMatch(/animation-delay:60ms[^>]*><button[^>]*markdown-image-chip/);

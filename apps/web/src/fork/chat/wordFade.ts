@@ -28,7 +28,7 @@ const FadePartContext = createContext<number | null>(null);
 interface FadeScope { readonly place: string; next: number }
 const FadeScopeContext = createContext<FadeScope | null>(null);
 
-export function FadePart({ part, children }: { part: number; children: ReactNode }): ReactNode {
+export function FadePart({ part, children }: { part: number | null; children: ReactNode }): ReactNode {
   return createElement(FadePartContext.Provider, { value: part }, children);
 }
 

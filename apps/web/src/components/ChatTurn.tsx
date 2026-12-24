@@ -34,7 +34,7 @@ import { AskAnswerLine, AsksOnContext } from "./AskCards.tsx";
 import { linkFilePaths } from "./FilePathLink.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { InlineImagesContext, Markdown, type InlineImages } from "./Markdown.tsx";
-import { FadePart, MarkdownTextContext, useWordFade } from "../fork/chat/wordFade.ts";
+import { MarkdownTextContext, useWordFade } from "../fork/chat/wordFade.ts";
 import { ChatDetails, ChatRowMemoryContext, useChatRowToggle } from "../lib/chatRowState.tsx";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { formatCompactCount, splitDisplayPath, turnChangedFiles } from "../lib/toolMeta.ts";
@@ -778,9 +778,9 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     <SkillActivityList parts={turn.parts} />
     {goal !== null && <GoalActivity goal={goal} />}
     {segments.map((segment) => segment.kind === "work" ? block(segment)
-      : segment.kind === "commentary" ? segment.parts.map(part => <FadePart key={`update:${work.at.get(part)}`} part={texts.indexOf(part)}><Markdown own>{part.text}</Markdown></FadePart>)
+      : segment.kind === "commentary" ? segment.parts.map(part => <Markdown key={`update:${work.at.get(part)}`} own fadePart={texts.indexOf(part)}>{part.text}</Markdown>)
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
-        ? <FadePart key={`answer:${work.at.get(item.part)}`} part={texts.indexOf(item.part)}><Markdown own skills={skills} visualizations streaming={item.part === streaming} seen={seen.current}>{item.part.text}</Markdown></FadePart>
+        ? <Markdown key={`answer:${work.at.get(item.part)}`} own skills={skills} visualizations streaming={item.part === streaming} seen={seen.current} fadePart={texts.indexOf(item.part)}>{item.part.text}</Markdown>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
     {(afterUpdate || (head === undefined && live && answer.length === 0)) && block(null)}
     {hasTools && <TurnFilesSummary parts={turn.parts} />}

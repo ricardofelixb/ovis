@@ -44,7 +44,7 @@ import { previewChunks } from "../lib/textPreview.ts";
 import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettingsRef } from "../lib/settings.ts";
 import { openPullLink } from "../fork/github/pullLinks.ts";
-import { drawFadePiece, drawFadeText, FadeBlock, MarkdownTextContext, splitWords, useFadePiece, type FadeProps } from "../fork/chat/wordFade.ts";
+import { drawFadePiece, drawFadeText, FadeBlock, FadePart, MarkdownTextContext, splitWords, useFadePiece, type FadeProps } from "../fork/chat/wordFade.ts";
 import { ExternalLink, isWebLink, openExternal } from "../lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
@@ -805,10 +805,11 @@ const SettledMarkdownBlock = memo(function SettledMarkdownBlock({
  * `seen`: the reader has already seen the text this mounts with (a chat opened mid-reply, a row the
  * list draws again), so those blocks stay still and only what streams in after them fades.
  * `own`: the words are this Chat's agent's own, so a Collie's names for its worktrees lead to them (lib/collieWords.ts).
+ * `fadePart`: the text's place among its reply's, whose words fade in one by one (fork/chat/wordFade.ts).
  */
-export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false, own = false }: {
+export const Markdown = memo(function Markdown({ children, className, html = false, skills = null, visualizations = false, streaming = false, seen = false, own = false, fadePart = null }: {
   children: string; className?: string; html?: boolean; skills?: SkillMatcher | null;
-  visualizations?: boolean; streaming?: boolean; seen?: boolean; own?: boolean;
+  visualizations?: boolean; streaming?: boolean; seen?: boolean; own?: boolean; fadePart?: number | null;
 }) {
   const names = useContext(CollieNamesContext);
   const images = useContext(InlineImagesContext);
@@ -857,6 +858,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
     <SkillMatcherContext.Provider value={skills ?? around}>
       <OwnNamesContext.Provider value={own ? names : null}>
       <TableCellBreaksContext.Provider value={true}>
+      <FadePart part={fadePart}>
       <div className={wrapperClass} data-cell-breaks="" data-streaming={animateStreaming ? "true" : undefined}>
         {useIncremental ? (
           splitBlocks.map((blockSource, index) => (
@@ -874,6 +876,7 @@ export const Markdown = memo(function Markdown({ children, className, html = fal
           <ArrivingContext.Provider value={streaming}><Blocks blocks={blocks!} from={0} /></ArrivingContext.Provider>
         )}
       </div>
+      </FadePart>
       </TableCellBreaksContext.Provider>
       </OwnNamesContext.Provider>
     </SkillMatcherContext.Provider>
