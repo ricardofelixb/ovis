@@ -47,9 +47,9 @@ type ForkSwitch = { [K in keyof ForkSettings]: ForkSettings[K] extends boolean ?
 
 /**
  * Settings → Fork → Look → Follow Omarchy: offered on a device whose theme-set hook sent its Omarchy
- * theme (lib/omarchyTheme.ts), and kept while it is on, so it can be turned off again.
+ * theme (omarchyTheme.ts), and kept while it is on, so it can be turned off again.
  */
-export function OmarchyRow() {
+function OmarchyRow() {
   const { settings, omarchyTheme, update } = useSettings();
   const t = useT();
   if (omarchyTheme === null && !settings.followOmarchy) return null;
