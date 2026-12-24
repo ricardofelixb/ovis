@@ -209,6 +209,8 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
     saved.current = text;
     const at = where.current;
     return saving.current = saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => {
+      // a newer save went out after this one: only that one's answer counts
+      if (saved.current !== text) return;
       saved.current = null;
       // kept for the next save, unless more was typed since
       pending.current ??= () => text;
