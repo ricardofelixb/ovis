@@ -9,7 +9,7 @@ import { useT } from "../lib/i18n.ts";
 import { KeyBarSettings } from "./KeyBarSettings.tsx";
 import { onSettingsHistory, recordSettings, settingsEntry, settingsLevels, type SettingsLevel } from "../lib/settingsHistory.ts";
 import { ForkPage } from "../fork/settings/SettingsRows.tsx";
-import { forkPageLabel, revealForkSection } from "../fork/settings/page.ts";
+import { forkPageLabel } from "../fork/settings/page.ts";
 import { foldSettingsText, SettingsQuery, settingsQueryWords } from "./SettingsControls.tsx";
 import type { UpdatesModel } from "../lib/updates.ts";
 import type { UserError } from "../lib/userError.ts";
@@ -262,7 +262,7 @@ function SettingsFocusEffect({
         following.current = { group: pointed, page };
       } else {
         tab(page)?.focus();
-        if (named) { awaited.current = { named, page }; revealForkSection(named); }
+        if (named) awaited.current = { named, page };
       }
     } else if (before.page !== page && narrow) {
       if (page !== null) backRef.current?.focus();
@@ -353,7 +353,6 @@ function OpenSettingsDialog({ section = null, linkPage = null, linkSection = nul
   const openFromSearch = (id: SettingsPage, groups: string[] = []): void => {
     if (id === page && !searching && !keyBarOpen) return;
     landing.current = { page: id, sections: groups }; setQuery(""); openPage(id);
-    if (groups[0] !== undefined) revealForkSection(groups[0]);
   };
   const openKeyBar = (): void => {
     settingsScrollRef.current = settingsBodyRef.current?.scrollTop ?? 0;

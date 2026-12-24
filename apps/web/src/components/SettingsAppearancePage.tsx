@@ -19,7 +19,6 @@ import { FONT_FAMILY_MAX_CHARS, sanitizeFontFamily } from "../lib/fontFamily.ts"
 import { UI_FONT_MAX, UI_FONT_MIN, UI_FONT_PRESET_FAMILY, uiFontPreset, type UiFontPreset } from "../lib/typography.ts";
 import { canListInstalledFonts, filterFamilies, isMonospaceFamily, queryInstalledFonts } from "../lib/installedFonts.ts";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
-import { OmarchyRow } from "../fork/settings/SettingsRows.tsx";
 import { useVisibleAnimation } from "../lib/visibleAnimation.ts";
 
 const FONT_LIST_LIMIT = 150;
@@ -377,7 +376,6 @@ export function AppearancePage() {
     </SettingsGroup>
 
     <SettingsGroup section="interface">
-      <OmarchyRow />
       <SettingsRow icon={Rows3} label={t("Density")} description={t("On this device, Compact makes text one step smaller and rows shorter, so more fits on the screen. Comfortable is the roomier default.")} wide reset={["density"]}>
         <Segmented label={t("Density")} value={settings.density} onChange={(density) => update({ density })} options={[{ value: "comfortable", label: t("Comfortable") }, { value: "compact", label: t("Compact") }]} />
       </SettingsRow>

@@ -15,5 +15,5 @@ export const FORK_JA: Record<string, string> = {
   ...FORK_I18N.ja,
   "Follow Omarchy": "Omarchy に追従",
   "This device has not sent its Omarchy theme. Its theme-set hook (scripts/omarchy-theme-hook.sh) sends it whenever the theme changes.": "このデバイスはまだ Omarchy のテーマを送っていません。theme-set フック (scripts/omarchy-theme-hook.sh) がテーマを変えるたびに送ります。",
-  "Draws this device in its Omarchy theme, {name}, and changes with it. Only on this device: the themes above stay for the others.": "このデバイスを Omarchy のテーマ {name} で表示し、テーマの変更に追従します。このデバイスだけ: ほかのデバイスは上のテーマのままです。",
+  "Draws this device in its Omarchy theme, {name}, and changes with it. Only on this device: your Appearance themes stay for the others.": "このデバイスを Omarchy のテーマ {name} で表示し、テーマの変更に追従します。このデバイスだけ: ほかのデバイスは「外観」のテーマのままです。",
 };

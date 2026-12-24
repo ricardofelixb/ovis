@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sends this machine's Omarchy theme to Ovis, so a browser here with Settings → Appearance →
+# Sends this machine's Omarchy theme to Ovis, so a browser here with Settings → Fork → Look →
 # Follow Omarchy on is drawn in it. Omarchy runs it after every theme change; run it once by hand
 # after installing. Install it on each Omarchy machine:
 #

@@ -1,5 +1,5 @@
 /**
- * The page drawn in the Omarchy theme of the device it runs on (Settings → Appearance → Follow
+ * The page drawn in the Omarchy theme of the device it runs on (Settings → Fork → Look → Follow
  * Omarchy). That device's theme-set hook sends its colors.toml to the server, which tells it to
  * this browser on the PC event stream (shared/omarchy-theme.ts); a browser on any other device
  * (a phone) is told none and keeps the chosen theme. The theme is drawn over the default theme's
