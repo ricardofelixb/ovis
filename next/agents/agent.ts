@@ -1,4 +1,8 @@
-import type { Answer, Commands, Entry, Limit, Question } from "../protocol/v1.ts";
+import type { Answer, Commands, Detail, Entry, Limit, Question, Runs } from "../protocol/v1.ts";
+import type { ModelChoice } from "./models.ts";
+
+/** What one option of a command takes, each with its words. */
+export const option = (name: string, ...values: string[]): Readonly<Record<string, readonly string[]>> => Object.fromEntries(values.map((value) => [value, [name, value]]));
 
 /**
  * All that is known about one agent program lives in its folder here, and nowhere else. The rest of next/ asks through
@@ -10,13 +14,21 @@ export interface Agent {
   id: string;
   /** What a person reads. */
   name: string;
-  /** The names herdr and herdr-core have for it, where they differ from `id`. */
+  /** The names herdr, herdr-core and the Herdr app have for it, where they differ from `id`. */
   reportedAs?: readonly string[];
   /** The agent it is built on, where a runtime takes it for that one, and how its own command is told from that one's. */
   builtOn?: { id: string; runs(argv: readonly string[]): boolean };
 
   /** The command that starts it, or goes on with the conversation `resume` names. */
   start?(how: { model?: string; resume?: string }): string[];
+  /**
+   * What it may do without asking, and how hard it thinks, each by the name its own command has for it (or today's
+   * Settings, which keep the choice), with the words that say so on its command. Read from its `--help`.
+   */
+  permissions?: Readonly<Record<string, readonly string[]>>;
+  efforts?: Readonly<Record<string, readonly string[]>>;
+  /** For one that would run everything without asking: the text of a file that makes it ask, and the words on its command that load it. */
+  asks?: { file: string; source: string; words(path: string): readonly string[] };
   /** The command that signs in, for a terminal of its own. */
   signIn?: readonly string[];
 
@@ -44,6 +56,23 @@ export interface Agent {
    * record's `background` leaves that out.
    */
   background?: { told(words: string): boolean; shown(screen: Screen): boolean | null };
+  /**
+   * What it calls the conversation, by the title it gives its terminal: null while that has no name, undefined where the
+   * title only tells what it does now. Without this function all of the title is the name.
+   */
+  topic?(title: string): string | null | undefined;
+  /**
+   * Reads the answer it is writing from its screen, handed one look after the other: an answer longer than the screen is
+   * put together. null where the screen shows none, or it is not certain that these are the agent's words.
+   */
+  writes?(): (screen: Screen) => Written | null;
+  /**
+   * The same from the program itself, where a server of its own tells it to whoever listens: calls `hear` with what it
+   * writes in the conversation of `record`, null for nothing, until the function it gives back is called. No screen is
+   * read for it, and the text is Markdown as the agent writes it, whose end may have signs that are not closed yet.
+   * Without a `record` it is not known yet which one it will be: for a server that does not repeat what was before.
+   */
+  tells?(record: string | null, hear: (written: Written | null) => void): () => void;
   /** The next message it proposes by itself. */
   suggestion?(screen: Screen): string | null;
   /** The key, or two parted by a space, that keeps a message for after this turn, where Enter does something else with it. */
@@ -55,6 +84,13 @@ export interface Agent {
    * key that stops one agent quits another that has just come to rest.
    */
   stop?(screen: Screen): string | null;
+
+  /** The model and the effort it runs, by what its terminal shows and what its record said last; null where the record says nothing new. */
+  runs?(screen: Screen, recorded: Runs | null): Runs;
+  models?: ModelChoice;
+
+  /** How it is asked something beside its conversation. */
+  aside?: Aside;
 
   /** What it does for a message that starts with `/` and one of these names, in `folder`. */
   commands?(folder: string): Promise<Command[]>;
@@ -70,27 +106,53 @@ export interface Agent {
   limits?: Limits;
 }
 
+interface Run { argv: readonly string[]; input: string; folder: string; env?: Readonly<Record<string, string>>; /** What it keeps all the same, where that is known before. */ left?: string }
+/** A run of its own command without a terminal, that may only read, starts nothing of the person's own that it can do without, answers once and leaves nothing behind: neither in the conversation nor beside it. */
+export interface Aside {
+  /** The run has the whole conversation. Without this it is told the end of it in words. */
+  copies?: true;
+  /** `record` is the conversation, `folder` where its pane works. What `words` says goes to the standard input as `input`: everybody on this PC can read the arguments of a command. */
+  run(record: string, folder: string, words: string, signal: AbortSignal): Run | Promise<Run>;
+  /** What one line of its output says: the last `text` is the answer, unless it `failed` or the run did not end well. `left` names what the run keeps all the same. */
+  read(line: string): { text?: string; failed?: true; left?: string } | undefined;
+  /** Takes that away; `signal` when there is no more time for it. */
+  clear?(left: string, signal: AbortSignal): Promise<unknown>;
+}
+
 export interface Limits {
   /** The accounts it is signed in to on this PC. Nobody is asked yet, and no key is read that does not lie beside the name. */
   accounts(): Promise<Account[]>;
-  /** Asks the program's maker as the program itself does, for the account that `ask` signs in. */
-  read(ask: Ask, account: Pick<Account, "workspace">): Promise<Pick<Limit, "plan" | "windows" | "extra">>;
+  /** Asks the program's maker as the program itself does, for the account that `ask` signs in. null: that account has none of it. */
+  read(ask: Ask, account: Pick<Account, "ids" | "name" | "workspace">, /** Throws where it was hidden meanwhile: for one that does without `ask`. */ check?: () => void): Promise<Pick<Limit, "plan" | "windows" | "extra" | "spare"> & { /** Its name, and what it may be hidden by, where only the answer tells it. */ name?: string; ids?: readonly string[] } | null>;
+  /** The hub knows this service too. */
+  inHub?: true;
 }
 
 export interface Account {
   /** By any of which a person has hidden it. */
   ids: readonly string[];
+  /** What tells its owner from the next one at the same place, where the first id does not: a digest of its key, say. */
+  whose?: string;
+  /** By this name the old Ovis signs the program in to it again, which tells of a page to do that on. */
+  renew?: string;
   /** Its address, or another name to know it by. */
   name: string;
   /** Whose allowance it uses, where one person has more than one. */
   workspace: string | null;
-  /** The key the program has now, or why there is none: it has ended, and only the program makes a new one; or the keychain does not give it. */
-  key(): Promise<{ key: string } | { none: "signed_out" | "locked" }>;
+  /** The name does not say whose it is: another PC may have the same for somebody else. */
+  here?: true;
+  /** The key the program has now, with the plan it notes beside it, or why there is none: it has ended, and only the program makes a new one; or the keychain does not give it. `as`: how the maker wants it, where that is not `Bearer`. */
+  key(): Promise<{ key: string; as?: string; plan?: string | null } | { none: "signed_out" | "locked" }>;
+  /** What the program itself showed last, and when, for the time its maker does not answer. */
+  shown?(): Promise<Pick<Limit, "windows"> & { read: number } | null>;
 }
-/** The JSON at an address, asked as an account. Whoever does it keeps the key. */
-export type Ask = (url: string, headers?: Record<string, string>) => Promise<unknown>;
+/** The JSON at an address, asked as an account; `body` is posted. Whoever does it keeps the key. What it throws has the maker's `status`. */
+export type Ask = (url: string, headers?: Record<string, string>, body?: unknown) => Promise<unknown>;
 
 export type Command = Commands["commands"][number];
+
+/** The words an agent has written since its last call of a tool, as Markdown; `part` is another number for others. `over`: it writes no more of them, and its record has them soon, if it does not yet. */
+export interface Written { part: number; text: string; over?: boolean }
 
 /** What a terminal shows, a line per row, with its colours (SGR) as far as the runtime gives them. */
 export type Screen = string;
@@ -109,19 +171,42 @@ export type Choice = Pick<Answer, "options" | "text">;
  */
 export type Press = { at: string } & ({ key: string; last?: true } | { text: string });
 
+/** A picture as a record keeps it: `data` in base64. */
+export interface Picture { type: string; data: string }
+
 export interface Records {
   /** Records that may be the pane's, likeliest first. Which one it is, the screen decides: `read` it and compare. */
   of(running: Running): Promise<string[]>;
+  /** Which of these the pane's program itself says it is in, where it tells that. */
+  own?(running: Running, records: readonly string[]): Promise<string | undefined>;
   /**
    * A stretch of a record: the newest entries, those before `before`, or what came after `after`. null when what stood
    * before `after` is not so any more, as somebody went back to an earlier message: read the newest again. With `turn` the
-   * newest go back to where the last turn began, if that is not too far.
+   * newest go back to where the last turn began, if that is not too far. With `files` a turn that ends tells what it
+   * changed, for which more of the record is read.
    */
-  read(record: string, from?: { before?: string; turn?: boolean } | { after: string }): Promise<Stretch | null>;
+  read(record: string, from?: ({ before?: string; turn?: boolean } | { after: string }) & { files?: boolean }): Promise<Stretch | null>;
   /** All of an entry whose `detail` is true: what a tool was given, and what it answered. */
-  detail(record: string, entry: string): Promise<string | null>;
+  detail(record: string, entry: string): Promise<Detail | null>;
+  /** The picture `n` of an entry that has `pictures`, which only such records tell. */
+  picture?(record: string, entry: string, n: number): Promise<Picture | null>;
   /** Another one whenever the record has changed: cheap enough to ask of every candidate, every second. */
   mark(record: string): Promise<string>;
+  /** What a person knows the conversation by who wants to go on with it; null for one nobody said anything in, or a helper's. */
+  about(record: string): Promise<About | null>;
+  /** A conversation may be open in another folder than the one it is looked for in. */
+  anywhere?: true;
+}
+
+export interface About {
+  /** What `start` goes on with it by. */
+  resume: string;
+  /** The folder it was in, and the others it worked in too. */
+  folder: string;
+  others?: string[];
+  title: string;
+  /** When something was last said in it. */
+  at: number;
 }
 
 /** What the runtime knows of the program in a pane. */
@@ -131,6 +216,8 @@ export interface Running {
   processes: readonly { pid: number; argv: readonly string[] }[];
   /** The conversation herdr reports for it: an id, or a file. */
   session: string | null;
+  /** No program: somebody looks for the earlier conversations of the folder, of which there may be many. */
+  past?: true;
 }
 
 export interface Stretch {
@@ -146,4 +233,8 @@ export interface Stretch {
   background?: true | "unknown";
   /** When it goes on by itself, as its last turn set. */
   wakes?: number;
+  /** What commands printed that were to open a pull request: its address often stands nowhere else. */
+  opened?: { at: number | null; text: string }[];
+  /** The model and the effort as these lines say them last. */
+  runs?: Runs;
 }

@@ -1,6 +1,19 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `a9f37f769fe8f0204aea3309301820f2eaf2a55d`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `f2cb5e16718ab57b2878b93bfea1448a7d26ba7b`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to f2cb5e167
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Count a page of the new screens as in use, as upstream does. Keep `StatusHubOptions`, the sub-agent mute and the inbox hook. |
+| `apps/host/index.ts`, `apps/host/routes/dispatch.ts` | Keep the fork's sockets and `ForkServices` with upstream's new `/v1` host, which is now always there. |
+| `apps/web/src/App.tsx`, `apps/web/src/lib/useAppActions.ts` | Keep Computer and the guarded selection of new panes. Pass upstream's `closeSettings`. |
+| `apps/web/src/components/MachineSidebar.tsx` | Put upstream's "Open the new screens" row at the start of the fork's `SidebarFooter`. |
+
+Two fixes follow the merge. The new screens' key bar (`next/client/terminal/bar.tsx`) names the fork's Super key. The new screens ask the host which panes are muted, so `alertsMuted` in `apps/host/core/status.ts` now answers them and the push alerts alike, with `Mute sub-agents` (`apps/host/fork/services/next-mute.test.ts`).
+
+`OVIS_NEW_FIRST` stays off by default, as upstream has it. No fork feature was replaced. Upstream did not change the lockfile.
 
 ## Upstream sync to a9f37f769
 

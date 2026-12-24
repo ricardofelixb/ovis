@@ -77,7 +77,7 @@ bounded private storage and absent-only response defaults.
 ## Agent of Empires IME rewrite sequences
 
 The dictation hypotheses and SwiftKey word-commit sequences in
-`scripts/terminal-safari-ime-regression.ts` and `scripts/terminal-ipad-ime-regression.ts` adapt
+`scripts/terminal-safari-ime-regression.ts`, `scripts/terminal-ipad-ime-regression.ts` and `next/ways/ways.typing.ts` adapt
 the test sequences of
 [`agent-of-empires/agent-of-empires`](https://github.com/agent-of-empires/agent-of-empires),
 `web/tests/live-terminal-ime-rewrite.spec.ts` and
@@ -264,7 +264,7 @@ Copyright (c) 2026 T3 Tools Inc.
   `apps/web/src/components/chat/MessagesTimeline.logic.ts`,
   `apps/web/src/components/chat/MessagesTimeline.tsx`
 - `src/components/ComposerModel.tsx`, `src/components/ComposerModel.css`,
-  `src/components/ModelPicker.tsx`, `src/components/ModelPickerChoices.tsx`,
+  `next/client/picker.tsx`, `src/components/ModelPicker.tsx`, `src/components/ModelPickerChoices.tsx`,
   `src/lib/modelPicker.ts` <-
   `apps/web/src/components/chat/ModelPickerContent.tsx`,
   `apps/web/src/components/chat/ModelPickerSidebar.tsx`,

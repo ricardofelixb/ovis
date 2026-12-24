@@ -1,73 +1,145 @@
-import type { Pane, Pc, Question, Workspace } from "../protocol/v1.ts";
+import { panesIn } from "../protocol/shape.ts";
+import type { Pane, Pc, Question, Stopped, Tab, Workspace } from "../protocol/v1.ts";
 import { keep } from "./kept.ts";
-import { PcConnection, type PcKept, type PcView } from "./pc.ts";
+import { isSaid, PcConnection, type PcKept, type PcView } from "./pc.ts";
+import { settings, touch } from "./settings.ts";
+import { HOME, isElsewhere, isReached, type Reached, reached } from "./way.ts";
+import { t } from "./words.ts";
 
 const KEEP_EVERY_MS = 1_000;
 
-/** Every PC of the list, each on a connection of its own: one that is off takes nothing from the others. */
+/** Every PC of the list, and what is kept of each between two visits. */
 export class Pcs {
+  /** Of each PC this device reaches by itself, by its address. */
   #connections = new Map<string, PcConnection>();
-  #views: readonly PcView[] = [];
+  #reached: readonly Reached[] = [];
+  /** In the order somebody gave them on this device. */
+  #views: readonly PcView[] | null = null;
   #changed = new Set<() => void>();
   #keeping: ReturnType<typeof setTimeout> | undefined;
   /** How old what was written last is: a tab that has heard nothing since has nothing to write, and another one may. */
-  #written = new Map<string, number>();
+  #written: Map<string, number>;
 
-  /** `before` is what was kept of each PC, by its address. The PC the page came from leads, and names the others. */
-  constructor(private readonly before: Map<string, PcKept>, private readonly usage = false) { this.#look(); }
+  /** `before` is what was kept of each PC, by its address. */
+  constructor(private readonly before: Map<string, PcKept>, private readonly usage = false) {
+    this.#written = new Map([...before].map(([address, { seen }]) => [address, seen]));
+    this.#open();
+    reached?.follow(this.#open);
+  }
 
-  readonly views = (): readonly PcView[] => this.#views;
+  readonly views = (): readonly PcView[] => this.#views ??= arranged(this.#known());
   readonly subscribe = (changed: () => void): (() => void) => {
     this.#changed.add(changed);
     return () => { this.#changed.delete(changed); };
   };
-
   wake(): void { for (const connection of this.#connections.values()) connection.wake(); }
 
   /** Writes down what the PCs show, at once: a page put away may never come back. */
   keepNow = (): void => {
     clearTimeout(this.#keeping);
     this.#keeping = undefined;
-    for (const { address, entities, seen } of this.#views) {
-      if (seen === null || seen === (this.#written.get(address) ?? this.before.get(address)?.seen)) continue;
+    const views = this.views();
+    for (const { address, entities, seen, watch } of views) {
+      if (seen === null || seen === this.#written.get(address)) continue;
       this.#written.set(address, seen);
-      void keep(`pc:${address}`, { entities: [...entities.values()], seen } satisfies PcKept);
+      void keep(`pc:${address}`, { entities: [...entities.values()], seen, watch } satisfies PcKept);
+    }
+    for (const address of this.#written.keys()) if (!views.some((view) => view.address === address)) {
+      this.#written.delete(address);
+      if (!isElsewhere(address)) void keep(`pc:${address}`, undefined);
     }
   };
 
-  #look = (): void => {
-    const own = this.#open("");
-    const addresses = ["", ...(pcOf(own.view())?.others ?? []).map(({ id }) => `/pc/${encodeURIComponent(id)}`)];
-    for (const [address, connection] of this.#connections) if (!addresses.includes(address)) {
-      connection.close();
-      for (const known of [this.#connections, this.#written, this.before]) known.delete(address);
-      void keep(`pc:${address}`, undefined);
+  #open = (): void => {
+    this.#reached = reached?.list() ?? [{ address: "", id: null, name: "" }];
+    for (const [address, connection] of this.#connections) if (!this.#reached.some((pc) => pc.address === address)) { connection.close(); this.#connections.delete(address); }
+    for (const pc of this.#reached) {
+      const open = this.#connections.get(pc.address);
+      if (open) { open.name(pc); continue; }
+      const connection = new PcConnection(pc, undefined, this.before, this.usage);
+      this.#connections.set(pc.address, connection);
+      connection.subscribe(this.#tell);
     }
-    this.#views = addresses.map((address) => this.#open(address).view());
+    this.#tell();
+  };
+
+  #tell = (): void => {
+    this.#views = null;
     this.#keeping ??= setTimeout(this.keepNow, KEEP_EVERY_MS);
     for (const changed of this.#changed) changed();
   };
 
-  #open(address: string): PcConnection {
-    const open = this.#connections.get(address);
-    if (open) return open;
-    const connection = new PcConnection(address, undefined, this.before.get(address), this.usage);
-    this.#connections.set(address, connection);
-    connection.subscribe(this.#look);
-    return connection;
+  /**
+   * One that this device reaches by itself may stand behind another too: an address there opens it as well. The list shows
+   * it by its own way alone, also while that is away: what waits to be sent, and what is written, is kept by address.
+   */
+  #known(): readonly PcView[] {
+    const views = this.#reached.flatMap(({ address }) => this.#connections.get(address)!.views());
+    // on a page that a PC serves two may say the same of themselves, as a copied machine does, and both are shown
+    const itself = new Set(reached ? views.flatMap(({ address, server }) => server && isReached(address) ? [server] : []) : []);
+    return views.map((pc) => pc.server && itself.has(pc.server) && !isReached(pc.address) ? { ...pc, twin: true } : pc);
   }
 }
 
+/** By the old client's name for each; one that was added since stands after those. Of two that go by one name each says the first signs of what it is by itself, four or as many as tell them apart. */
+function arranged(pcs: readonly PcView[]): PcView[] {
+  const place = ({ id }: PcView): number => { const at = settings.pcOrder.indexOf(id ?? "local"); return at < 0 ? settings.pcOrder.length : at; };
+  const same = ({ name }: PcView): string => name.trim().toLowerCase();
+  return [...pcs].sort((a, b) => place(a) - place(b)).map((pc) => {
+    const others = shownOf(pcs).filter((other) => same(other) === same(pc) && other.server && other.server !== pc.server);
+    if (!pc.server || others.length === 0) return pc;
+    let signs = 4;
+    while (signs < 12 && others.some(({ server }) => server!.slice(0, signs) === pc.server!.slice(0, signs))) signs += 1;
+    return { ...pc, name: `${pc.name} · ${pc.server.slice(0, signs)}` };
+  });
+}
+
+/** The PC the page belongs to. */
+export const ownOf = (pcs: readonly PcView[]): PcView => pcs.find(({ id }) => id === null) ?? pcs[0]!;
+/** Those that are not hidden on this device, in the old client; a link and an alert open a pane of any. */
+export function shownOf(pcs: readonly PcView[]): readonly PcView[] {
+  const all = pcs.filter(({ twin }) => !twin), shown = all.filter(({ id }) => !settings.hiddenPcs.includes(id ?? "local"));
+  return shown.length > 0 ? shown : all;
+}
+export const isOn = ({ connection, brief }: PcView): boolean => connection === "live" || brief;
+/** It does not answer, and that is not for this device having no connection: what stood there last asks nobody now. */
+export const isAway = (pcs: readonly PcView[], pc: PcView): boolean => !isOn(pc) && pc.connection !== "connecting" && (isSaid(pc) || pcs.some(isOn));
+/** Why there is nothing to see of a pane of `pc`, which may not be in the list. */
+export const whyNone = (pcs: readonly PcView[], pc = ownOf(pcs)): string => isOn(pc) ? t.gone : t.connection[pc.connection];
+
 export const pcOf = ({ entities }: PcView): Pc | undefined => entities.get("pc") as Pc | undefined;
 export const paneOf = ({ entities }: PcView, id: string): Pane | undefined => entities.get(`pane:${id}`) as Pane | undefined;
+/** The id by which the pane is told that herdr itself has as `own`, where that is another one: it went to another workspace. */
+export const toldBy = ({ entities }: PcView, own: string): string | undefined => [...entities.values()].find((entity): entity is Pane => entity.kind === "pane" && entity.own === own)?.id;
 export const panesOf = (pc: PcView, workspace: Workspace): Pane[] => workspace.panes.flatMap((id) => paneOf(pc, id) ?? []);
 export const workspacesOf = (pc: PcView): Workspace[] =>
   (pcOf(pc)?.workspaces ?? []).flatMap((id) => pc.entities.get(`workspace:${id}`) as Workspace | undefined ?? []);
+export const tabOf = ({ entities }: PcView, { id }: Pane): Tab | undefined => [...entities.values()].find((entity): entity is Tab => entity.kind === "tab" && panesIn(entity.shape).includes(id));
 export const questionIn = ({ entities }: PcView, pane: string): Question | undefined =>
   [...entities.values()].find((entity): entity is Question => entity.kind === "question" && entity.pane === pane);
-export const linkTo = (pc: PcView, pane: string, face = ""): string => `/next${pc.address}/pane/${encodeURIComponent(pane)}${face && `/${face}`}`;
-/** Where agents wait for an answer, from `place` (`address|pane`) on and round again, so that one after the other has its turn. */
+export const tabsOf = (pc: PcView, workspace: Workspace): Tab[] => workspace.tabs.flatMap((id) => pc.entities.get(`tab:${id}`) as Tab | undefined ?? []);
+/** What a restart ended there, and this device may start again: a terminal that is gone, or in which an agent runs again, offers none. */
+export const stoppedIn = (pc: PcView): Stopped["panes"] => pc.watch || !isOn(pc) ? [] : (pcOf(pc)?.stopped?.panes ?? []).filter(({ pane }) => paneOf(pc, pane)?.agent === null);
+
+/** The face each pane was looked at with last, since the page was opened. */
+const faces = new Map<string, string>();
+export function seenWith(address: string, pane: string, face: string): void { faces.set(`${address}|${pane}`, face); }
+/** As the old client opens one that was not looked at yet: by its setting, or an agent's chat on a phone and the terminal on a PC. */
+export const agentsFace = (): string => (settings.opensWith ?? (touch ? "chat" : "terminal")) === "chat" ? "" : "terminal";
+const firstFace = (pc: PcView, pane: string): string => paneOf(pc, pane)?.agent !== null ? agentsFace() : "terminal";
+
+export const faceOf = (pc: PcView, pane: string): string => faces.get(`${pc.address}|${pane}`) ?? firstFace(pc, pane);
+
+export const linkTo = (pc: PcView, pane: string, face = faceOf(pc, pane)): string => `${HOME}${pc.address}/pane/${encodeURIComponent(pane)}${face && `/${face}`}`;
+/** Where new work begins in a new tab of `workspace`. */
+/** Whether new work can be begun on a PC from this device. */
+export const canBegin = (pcs: readonly PcView[], pc: PcView): boolean => !ownOf(pcs).watch && !pc.watch && !isSaid(pc);
+export const linkToNew = (pc: PcView, workspace: string): string => `${HOME}${pc.address}/new/${encodeURIComponent(workspace)}`;
+/** How many agents go no further until somebody looks, as the title and the icon of the app say it: one that asks, and one whose turn failed. */
+export const inNeed = (pcs: readonly PcView[]): number => shownOf(pcs).filter((pc) => isOn(pc) || pc.connection !== "connecting" && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace))).filter(({ agent, status, failed }) => agent && (status === "blocked" || failed)).length;
+/** Where agents wait for an answer, from `place` (`address|pane`) on and round again, so that one after the other has its turn. On a PC that is hidden they do while somebody is there. */
 export function waitingAfter(pcs: readonly PcView[], place: string | undefined): string[] {
-  const all = pcs.flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), here = all.findIndex(({ pc, pane }) => `${pc.address}|${pane.id}` === place);
+  const there = pcs.find(({ address }) => place?.startsWith(`${address}|`)), other = there?.twin && !isAway(pcs, there) ? there.server : undefined, shown = shownOf(pcs).filter(({ server }) => !other || server !== other);
+  const all = pcs.filter((pc) => (pc === there || shown.includes(pc)) && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), here = all.findIndex(({ pc, pane }) => `${pc.address}|${pane.id}` === place);
   return [...all.slice(here + 1), ...all.slice(0, Math.max(0, here))].filter(({ pane }) => pane.agent && pane.status === "blocked").map(({ pc, pane }) => linkTo(pc, pane.id));
 }

@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Entry } from "../protocol/v1.ts";
-import { type Json, jsonlRecords, type Told } from "./jsonl.ts";
+import { type Json, jsonlRecords, patched, type Told } from "./jsonl.ts";
 
 const records = jsonlRecords({
   of: () => Promise.resolve([]),
@@ -46,7 +46,7 @@ it("follows a record that grows, and tells a call again once it is answered", as
   const file = record(line(said("go")), line(call("build")));
   const first = (await records.read(file))!;
   expect(words(first.entries)).toEqual(["go", "build null"]);
-  expect(await records.detail(file, first.entries[1]!.id)).toBe("command:\nrun build\nand more");
+  expect(await records.detail(file, first.entries[1]!.id)).toEqual({ given: { command: "run build\nand more" }, answer: null });
   const last = line(answer("build"));
   appendFileSync(file, last.slice(0, 20));
   expect(words((await records.read(file, { after: first.after }))!.entries)).toEqual(["build null"]);
@@ -55,7 +55,7 @@ it("follows a record that grows, and tells a call again once it is answered", as
   expect(words(next.entries)).toEqual(["build true", "built"]);
   expect(next.entries[0]!.id).toBe(first.entries[1]!.id);
   expect((await records.read(file, { after: next.after }))!.entries).toEqual([]);
-  expect(await records.detail(file, first.entries[1]!.id)).toBe("command:\nrun build\nand more\n\ndone");
+  expect(await records.detail(file, first.entries[1]!.id)).toEqual({ given: { command: "run build\nand more" }, answer: "done" });
 });
 
 it("reads on over a line it does not know", async () => {
@@ -87,6 +87,37 @@ it("goes back to the beginning, to a message far above, and to one on a way that
   expect(words((await records.read(file))!.entries)).toEqual(["anew"]);
   appendFileSync(file, line(said("back again"), left));
   expect(words((await records.read(file))!.entries)).toEqual(["one", "build null", "back again"]);
+});
+
+it("tells at the end of a turn which files it changed, however long the turn was and wherever reading began", async () => {
+  const edits = (name: string, ...paths: string[]): string[] => [line({ ...call(name), edits: paths }), line(answer(name))], over = (): string => line({ type: "over" });
+  const changed = (read: { entries: Entry[] } | null): string[][] => read!.entries.flatMap((entry) => entry.type === "files" ? [entry.changed] : []);
+  const wide = Array.from({ length: 60 }, (_, at) => [line(call(`${at}`)), line(answer(`${at}`, "x".repeat(9_000)))]).flat();
+  const file = record(line(said("go")), ...edits("one", "/shop/a.ts"), ...wide, ...edits("two", "/shop/a.ts", "relative.ts"),
+    line(call("long")), line({ ...answer("long", "x".repeat(100_000)), edits: ["/shop/b.ts"] }),
+    line({ ...call("three"), edits: ["/shop/not.ts"] }), line({ ...answer("three"), ok: false }), line({ ...said("and the docs"), during: true }));
+  const { after } = (await records.read(file, { files: true }))!;
+  expect(changed(await records.read(file, { files: true }))).toEqual([]);
+  appendFileSync(file, line(said("done", "text")) + over());
+  expect(changed(await records.read(file))).toEqual([]);
+  expect(changed(await records.read(file, { after, files: true }))).toEqual([["/shop/a.ts", "/shop/b.ts"]]);
+  expect(changed(await records.read(file, { files: true }))).toEqual([["/shop/a.ts", "/shop/b.ts"]]);
+  // a turn that says nothing of its end has ended by the next message, and its files are told before that
+  appendFileSync(file, line(said("next")) + edits("four", "/shop/c.ts").join("") + line(said("last")));
+  expect(words((await records.read(file, { files: true }))!.entries.slice(-4))).toEqual(["next", "four true", "", "last"]);
+  expect(changed(await records.read(file, { files: true })).at(-1)).toEqual(["/shop/c.ts"]);
+});
+
+it("tells of a file how it was before the turn and how it is after it", async () => {
+  const added = { added: "/shop/a.ts" }, changed = "/shop/a.ts", deleted = { deleted: "/shop/a.ts" };
+  const after = async (...edits: unknown[]) => (await records.read(record(line(said("go")), ...edits.map((edit) => line({ type: "edited", edits: [edit] })), line({ type: "over" })), { files: true }))!.entries[1];
+  expect(await after(added, changed)).toMatchObject({ changed: ["/shop/a.ts"], added: ["/shop/a.ts"] });
+  expect(await after(changed, deleted)).toMatchObject({ changed: ["/shop/a.ts"], deleted: ["/shop/a.ts"] });
+  expect(await after(added, deleted)).toBeUndefined();
+  expect(await after(added, deleted, changed)).toMatchObject({ changed: ["/shop/a.ts"], added: ["/shop/a.ts"] });
+  // a new one that moves was never where it began
+  expect(await after(added, ...patched("update", "/shop/a.ts", "/shop/b.ts"))).toMatchObject({ changed: ["/shop/b.ts"], added: ["/shop/b.ts"] });
+  expect(await after(deleted, added, added)).toEqual({ type: "files", id: expect.any(String), at: null, changed: ["/shop/a.ts"] });
 });
 
 it("knows what its last turn started in the background and has not ended, and looks further back for its beginning", async () => {

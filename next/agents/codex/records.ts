@@ -1,45 +1,67 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import type { Running } from "../agent.ts";
-import { type Json, jsonlRecords, type Told } from "../jsonl.ts";
+import { basename, join } from "node:path";
+import type { Records, Running } from "../agent.ts";
+import { modelOf } from "./models.ts";
+import { type Json, jsonlRecords, patched, picturesOf, titled, type Told } from "../jsonl.ts";
 
 const HOME = process.env["CODEX_HOME"] ?? join(homedir(), ".codex");
 
-/** The conversation herdr or its command names, then this folder's and all others by Codex's own list: one goes on in any folder. */
-function newest({ folder, processes, session }: Running): string[] {
+/** Codex's own list of its conversations; null where there is none yet. */
+function threads(): Database | null {
+  const list = (existsSync(HOME) ? readdirSync(HOME) : []).filter((name) => /^state_\d+\.sqlite$/.test(name)).sort().at(-1);
+  return list ? new Database(join(HOME, list), { readonly: true }) : null;
+}
+
+/** The conversation herdr or its command names, then this folder's and all others by Codex's own list: one goes on in any folder. An old one is compressed. */
+function newest({ folder, processes, session, past }: Running): string[] {
   const words = processes.flatMap(({ argv }) => argv);
   const named = [session ?? "", words[words.indexOf("resume") + 1] ?? ""].map((name) => /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/.exec(name)?.[0] ?? "");
-  const list = (existsSync(HOME) ? readdirSync(HOME) : []).filter((name) => /^state_\d+\.sqlite$/.test(name)).sort().at(-1);
+  using list = threads();
   if (!list) return [];
-  using threads = new Database(join(HOME, list), { readonly: true });
   // the rest is what programs and Codex's own helpers said to it
-  return threads.query<{ path: string }, string[]>(`SELECT rollout_path AS path FROM threads
+  return list.query<{ path: string }, string[]>(`SELECT rollout_path AS path FROM threads
     WHERE id IN (?1, ?2) OR (source IN ('cli', 'vscode') AND archived = 0)
-    ORDER BY id = ?1 DESC, id = ?2 DESC, cwd = ?3 DESC, updated_at DESC LIMIT 40`).all(...named as [string, string], folder).map(({ path }) => path).filter((path) => existsSync(path));
+    ORDER BY id = ?1 DESC, id = ?2 DESC, cwd IN (?3, '\\\\?\\' || ?3) DESC, updated_at DESC LIMIT 40`).all(...named as [string, string], folder).map(({ path }) => path).filter((path) => existsSync(path) || (past && existsSync(`${path}.zst`)));
 }
+
+const about: Records["about"] = (record) => {
+  using list = threads();
+  // most files end with their conversation's id, which the list finds at once. An older Codex has no names
+  const at = (where: string, ...values: string[]): Json | null | undefined => list?.query<Json, string[]>(`SELECT * FROM threads WHERE ${where}rollout_path = ?`).get(...values, record);
+  const row = at("id = ? AND ", basename(record, ".jsonl").slice(-36)) ?? at(""), title: string | undefined = row?.["name"] || row?.["title"] || row?.["first_user_message"];
+  return Promise.resolve(row && title ? { resume: row["id"], folder: row["cwd"].replace(/^\\\\\?\\(?=[a-z]:\\)/i, ""), title: titled(title), at: row["updated_at"] * 1000 } : null);
+};
 
 /** What Codex tells the model in the person's place. */
 const CONTEXT = /^\s*(?:# AGENTS\.md instructions[^]*<\/INSTRUCTIONS>\s*$|<(?:environment_context|permissions instructions|turn_aborted|subagent_notification|skill|image|\/image|user_instructions)\b)/;
 
 const ASIDE = "request_user_input_async";
+const editedBy = (changes: Record<string, Json>): Told[] => [{ type: "edited", edits: Object.entries(changes).flatMap(([path, { type, move_path }]) => patched(type, path, move_path)) }];
 
 function tell(line: Json): Told[] {
   const at = Date.parse(line["timestamp"]) || null, payload: Json = line["payload"] ?? {};
   const note = (text: unknown): Told[] => typeof text === "string" && text ? [{ type: "note", at, text }] : [];
-  const text = (type: "text" | "thinking", words: string): Told[] => words.trim() ? [{ type, at, text: words.trim() }] : [];
-  if (line["type"] === "compacted") return note("Context compacted");
+  const text = (type: "text" | "thinking", words: string, update = false): Told[] => words.trim() ? [type === "text" && update ? { type, at, text: words.trim(), update } : { type, at, text: words.trim() }] : [];
+  if (line["type"] === "compacted") return [{ type: "note", at, text: "", of: "summary" }];
   // going back to an earlier message goes on in a new file, which begins there
   if (line["type"] === "session_meta") return payload["history_base"] ? note("Conversation reverted to this point") : [];
+  if (line["type"] === "turn_context") return [{ type: "runs", runs: { model: modelOf(payload["model"]), effort: payload["effort"] ?? null } }];
   switch (payload["type"]) {
-    case "turn_aborted": return note(payload["reason"] === "interrupted" ? "Conversation interrupted" : null);
-    case "task_complete": return note(payload["error"]?.message).map((told) => ({ ...told, failed: true }));
+    case "turn_aborted": return [...note(payload["reason"] === "interrupted" ? "Conversation interrupted" : null).map((told) => ({ ...told, of: "stop" as const })), { type: "over" }];
+    case "task_complete": return [...note(payload["error"]?.message).map((told) => ({ ...told, failed: true as const })), { type: "over" }];
     case "reasoning": return text("thinking", textOf(payload["summary"]));
     case "message": return payload["role"] === "user" ? said(payload["content"], at)
-      : payload["role"] === "assistant" ? text(payload["channel"] === "analysis" ? "thinking" : "text", textOf(payload["content"])) : [];
-    // what it says while its turn goes on. What it asks then is told with the call
-    case "item_completed": return payload["item"]?.delivery === "async" && !payload["item"].questions ? text("text", textOf(payload["item"].content)) : [];
+      : payload["role"] === "assistant" ? text(payload["channel"] === "analysis" ? "thinking" : "text", textOf(payload["content"]), payload["phase"] === "commentary") : [];
+    case "item_completed": {
+      const item: Json = payload["item"] ?? {};
+      if (item["type"] === "FileChange" && item["status"] === "completed") return editedBy(item["changes"]);
+      // what it says while its turn goes on. What it asks then is told with the call
+      return item["delivery"] === "async" && !item["questions"] ? text("text", textOf(item["content"]), true) : [];
+    }
+    // the same in a conversation that an older Codex began
+    case "patch_apply_end": return payload["success"] ? editedBy(payload["changes"]) : [];
     case "function_call": case "custom_tool_call": {
       const input = inputOf(payload["arguments"] ?? payload["input"]);
       // a question it goes on without: a message answers it
@@ -48,7 +70,7 @@ function tell(line: Json): Told[] {
     }
     case "function_call_output": case "custom_tool_call_output": {
       const answer = textOf(payload["output"]);
-      return [{ type: "answer", call: payload["call_id"], ok: !failed(answer), text: answer }];
+      return [{ type: "answer", call: payload["call_id"], ok: !failed(answer), text: answer, ...picturesOf(payload["output"]) }];
     }
     default: return [];
   }
@@ -57,13 +79,15 @@ function tell(line: Json): Told[] {
 function said(content: unknown, at: number | null): Told[] {
   const words = (Array.isArray(content) ? content : []).map((part) => String(part.text ?? "")).filter((part) => !CONTEXT.test(part)).join("\n").trim();
   const [, command, result] = /^<user_shell_command>\s*<command>\n([\s\S]*?)\n<\/command>\s*<result>\n([\s\S]*?)\s*<\/result>/.exec(words) ?? [];
-  if (command) return [{ type: "user", at, text: `! ${command}`, files: [] }, { type: "note", at, text: result! }];
+  if (command) return [{ type: "user", at, text: `! ${command}`, files: [] }, { type: "note", at, text: result!.replace(/^Exit code: 0\nDuration: [^\n]*\nOutput:\n/, ""), of: "output" }];
   const [, reply] = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/.exec(words) ?? [];
   let answers = words;
   try {
     if (reply) answers = (JSON.parse(reply) as { answer?: string }[]).map(({ answer }) => answer ?? "").join("\n");
   } catch { /* somebody's own words after all */ }
-  return answers ? [{ type: "user", at, text: answers, files: [] }] : [];
+  // the answer to what it asked by the way begins no turn
+  const held = picturesOf(content);
+  return answers || held.pictures ? [{ type: "user", at, text: answers, files: [], ...held, ...reply && { during: true } }] : [];
 }
 
 /** What a tool was given: JSON, or a script or a patch as it is. */
@@ -87,4 +111,4 @@ const textOf = (content: unknown): string => typeof content === "string" ? conte
 /** Codex keeps no sign of a failure but the words its runner puts first. */
 const failed = (answer: string): boolean => /^(?:Script failed\b|(?:Process exited with code|Exit code:) [1-9]|apply_patch verification failed)/m.test(answer.slice(0, 2000)) && !/^Script completed\b/m.test(answer.slice(0, 2000));
 
-export const records = jsonlRecords({ of: (running) => Promise.resolve(newest(running)), tell });
+export const records: Records = { ...jsonlRecords({ of: (running) => Promise.resolve(newest(running)), tell }), about, anywhere: true };

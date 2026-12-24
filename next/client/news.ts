@@ -1,12 +1,15 @@
+import { asksToAllow } from "../protocol/plain.ts";
 import type { Pane, Question } from "../protocol/v1.ts";
 import type { Outbox, Sent } from "./outbox.ts";
 import type { PcView } from "./pc.ts";
-import { type Pcs, paneOf, pcOf, questionIn } from "./pcs.ts";
+import { isAway, isOn, type Pcs, paneOf, pcOf, questionIn } from "./pcs.ts";
 import { settings } from "./settings.ts";
-import { grants } from "./words.ts";
 
 /** Something somebody is told of a pane they do not look at: its question, or else that it finished or stopped on an error. */
 export interface Item { key: string; address: string; pane: Pane; question: Question | undefined }
+
+/** Loaded only where somebody wants it. */
+const sounds = settings.sound ? import("./sound.ts").catch(() => null) : null;
 
 /** Finished work is told of where it took this long, for somebody who wants to hear only of that. */
 const LONG_MS = 60_000;
@@ -60,14 +63,21 @@ export class News {
   };
 
   /** Somebody looks at this pane now, `address|pane`, or at none. */
-  look(place: string | undefined): void { this.#looked = place; this.#set(this.#items.filter((item) => placeOf(item) !== place)); }
+  look(place: string | undefined): void { this.#looked = place; this.#set(this.#items.filter((item) => !this.#sees(item))); }
+  /** Whether somebody looks at the pane of `item`, at this address of its PC or at another one. */
+  #sees(item: Item): boolean {
+    if (placeOf(item) === this.#looked) return true;
+    const views = this.pcs.views(), looked = views.find(({ address }) => this.#looked === `${address}|${item.pane.id}`);
+    return looked?.server !== undefined && isOn(looked) && looked.server === views.find(({ address }) => address === item.address)?.server;
+  }
   drop(key: string): void { this.#set(this.#items.filter((item) => item.key !== key)); }
 
   #follow = (): void => {
-    const views = this.pcs.views(), now = (item: Item): Item | null => this.#now(item, views.find(({ address }) => address === item.address));
+    const views = this.pcs.views();
+    const now = (item: Item): Item | null => { const view = views.find(({ address }) => address === item.address); return this.#now(item, view, view !== undefined && isAway(views, view)); };
     const items = this.#items.flatMap((item) => now(item) ?? []);
-    for (const item of views.flatMap((view) => this.#hear(view))) {
-      if (placeOf(item) === this.#looked || !now(item)) continue;
+    for (const item of views.flatMap((view) => view.twin ? [] : this.#hear(view))) {
+      if (this.#sees(item) || !now(item)) continue;
       // who waits for an answer comes before what is done, but never in the place of what somebody reads
       const done = item.question ? items.findIndex(({ question }, i) => i > 0 && !question) : -1;
       items.splice(done < 0 ? items.length : done, 0, item);
@@ -80,7 +90,7 @@ export class News {
     const { address, entities } = view, missed = this.#missed.has(address);
     if (view.connection !== "live" || pcOf(view)?.problem || (missed && (view.seen ?? 0) <= this.#back)) return [];
     this.#missed.delete(address);
-    const all = this.#known.get(address), old = document.hidden || missed || !all;
+    const all = this.#known.get(address), first = missed || !all, old = document.hidden || first, silent = settings.silentPcs.some((pc) => pc === view.server || pc === view.name || view.name.startsWith(`${pc} · `));
     const questions = new Map([...entities.values()].flatMap((entity) => entity.kind === "question" ? [[entity.pane, entity]] : []));
     const known = new Map<string, Known>(), found: Item[] = [];
     for (const pane of entities.values()) {
@@ -91,19 +101,22 @@ export class News {
       const asked = question && `${address}|${question.id}`;
       const news = asked ? !this.#asked.has(asked) && wantsQuestion(question) : rest !== null && before !== undefined && (before.told === null || (rest === "failed" && before.told === "done")) && wantsRest(pane, working);
       // one that cannot be read yet may turn out to ask for something they do want to hear of
-      if (asked && (old || news || question.options.length > 0)) this.#asked.add(asked);
-      known.set(pane.id, { busy, working, told: rest && (old || !before ? "failed" : news ? rest : before.told) });
-      if (news && !old && !pane.quiet) found.push({ key: asked ?? `${address}|${pane.id} ${rest} ${pane.since}`, address, pane, question });
+      if (asked && (first || news || question.options.length > 0)) this.#asked.add(asked);
+      known.set(pane.id, { busy, working, told: rest && (first || !before ? "failed" : news || pane.finish === "told" ? rest : before.told) });
+      if (!news || first || pane.quiet || silent) continue;
+      const key = asked ?? `${address}|${pane.id} ${rest} ${pane.since}`, shown = !document.hidden && `${address}|${pane.id}` === this.#looked;
+      if (!shown || document.hasFocus()) void sounds?.then((loaded) => { loaded?.sound(question || pane.failed ? "question" : "done", key, shown); });
+      if (!old) found.push({ key, address, pane, question });
     }
     this.#known.set(address, known);
     return found;
   }
 
-  /** `item` as it is now; null once it is over. An answer that did not arrive is told, though its question may be gone. */
-  #now(item: Item, view: PcView | undefined): Item | null {
+  /** `item` as it is now; null once it is over, or its PC is `away`. An answer that did not arrive is told, though its question may be gone. */
+  #now(item: Item, view: PcView | undefined, away: boolean): Item | null {
     const sent = item.question && answerTo(this.outbox.items(), item.address, item.question);
     if (!view || sent?.state === "delivered") return null;
-    if (view.connection !== "live") return item;
+    if (view.connection !== "live") return away && !sent ? null : item;
     const pane = paneOf(view, item.pane.id), question = pane && questionIn(view, pane.id);
     if (!pane || (item.question ? question?.id !== item.question.id : restOf(pane) !== restOf(item.pane))) return sent ? item : null;
     // muted meanwhile, or readable only now and of a kind they do not want to hear of
@@ -118,13 +131,13 @@ export class News {
   }
 }
 
-function wantsQuestion({ options }: Question): boolean {
-  return settings.alerts?.[grants(options.map(({ label }) => label)).some((grant) => grant === "deny") ? "permission" : "question"] === true;
-}
+const wantsQuestion = (question: Question): boolean => settings.alerts?.[asksToAllow(question) ? "permission" : "question"] === true;
 
 /** Work whose beginning nobody saw counts as long. */
-function wantsRest({ failed, since }: Pane, working: number | null): boolean {
+function wantsRest({ failed, since, finish }: Pane, working: number | null): boolean {
   if (failed) return settings.alerts?.error === true;
   if (!settings.alerts || settings.alerts.done === "off") return false;
-  return settings.alerts.done === "always" || working === null || since === undefined || since - working >= LONG_MS;
+  // one that is held may be told later
+  if (!settings.alerts.workers && (finish === "held" || finish === "told")) return false;
+  return settings.alerts.done === "always" || finish === "long" || working === null || since === undefined || since - working >= LONG_MS;
 }

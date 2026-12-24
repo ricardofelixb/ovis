@@ -1,11 +1,19 @@
-import type { Pane, Pc, Status, Workspace } from "../protocol/v1.ts";
+import type { Change, Find, Found as Place, Pane, Pc, Status, Tab, Workspace } from "../protocol/v1.ts";
 import type { Grid, Terminal } from "./terminal.ts";
+
+/**
+ * A pane as its runtime has it: what somebody called it, and what its program calls its terminal now. Of these names.ts
+ * makes its title. `terminal` is another one where a pane's id was given again, and where its agent was started
+ * anew or went to another conversation, as far as the runtime tells.
+ */
+export type Found = Omit<Pane, "title" | "topic"> & { given: string | null; titled: string | null; terminal: string };
 
 /** What a runtime shows now: its workspaces, and their panes, in the order to show them. */
 export interface Reading {
   version: string;
   workspaces: Workspace[];
-  panes: Pane[];
+  tabs: Tab[];
+  panes: Found[];
   /** By pane with an agent, the mark of its `State`. */
   marks: Map<string, string>;
 }
@@ -23,8 +31,8 @@ export interface State {
   since: number | null;
 }
 
-/** What is typed: text as one paste, or one key by its name (`enter`, `down`, `esc`, `s`). */
-export type Input = { text: string } | { key: string };
+/** What is typed: text as one paste, or one key by its name (`enter`, `down`, `esc`, `s`), or a command for a shell, with Enter. */
+export type Input = { text: string } | { key: string } | { command: string };
 
 /** What a runtime knows of the program in front of a pane. */
 export interface Running {
@@ -40,6 +48,8 @@ export interface Runtime {
   readonly kind: Pc["runtime"];
   /** It hands on what a program says of its work in the background. Where it does not, the screen of one at rest tells that. */
   readonly tellsBackground?: true;
+  /** The name of the other machine its programs run on: no folder, no record and no process it names is one of this PC. */
+  readonly elsewhere?: string;
   read(): Promise<Reading>;
   /** null for a pane without an agent. */
   state(pane: string): Promise<State | null>;
@@ -47,13 +57,19 @@ export interface Runtime {
   screen(pane: string): Promise<string>;
   /** The last lines a pane printed, those above its screen too, wrapped ones joined, without colours. Of a program on the alternate screen, its screen. */
   history(pane: string, lines: number): Promise<string>;
-  /** Types at once. When it fails, nobody knows whether the input arrived. */
-  type(pane: string, input: Input): Promise<void>;
+  /** Types at once. When it fails, nobody knows whether the input arrived. `access`: as for a change, nothing is typed once it has ended. */
+  type(pane: string, input: Input, access?: AbortSignal): Promise<void>;
   running(pane: string): Promise<Running>;
   /** Opens its terminal, in the size wanted or the one it has. `take`: from whoever has it open, where the runtime gives it to one only. */
   open(pane: string, wanted: Grid | null, take: boolean): Promise<Terminal>;
+  /** Changes the tabs, and answers the pane it made. When it fails, the error says why, for a person. `access` ends when whoever wants it may not any more. */
+  change(change: Change, access?: AbortSignal): Promise<string | null>;
+  /** The id it has for a pane itself, where that is not the one it tells. */
+  own?(pane: string): string;
   /** Whether somebody looks at it who is not here, as far as the runtime tells. */
   watched(pane: string): Promise<boolean>;
+  /** Finds a text in all lines of a pane and brings it into view, where a viewer does not have them itself. */
+  find?(pane: string, asked: Find, access?: AbortSignal): Promise<Place>;
   /** Tells everybody on the runtime that the work which ended at `since` was read; false where it keeps no word of that. */
   seen(pane: string, since: number | null): Promise<boolean>;
 }
@@ -62,18 +78,22 @@ export interface Runtime {
 export const pasted = (text: string): string =>
   `\x1b[200~${text.replace(/\r\n?|\n/g, "\r").replace(/[^\P{Cc}\t\r]/gu, "")}\x1b[201~`;
 
+/** The folder each workspace works in: that of its first terminal, for as long as one of them has it. A tab that is put before the others is no move to another folder. */
+export class Homes {
+  #kept = new Map<string, string>();
+  of(workspace: string, folders: readonly string[]): string {
+    const kept = this.#kept.get(workspace), folder = kept !== undefined && folders.includes(kept) ? kept : folders[0] ?? "";
+    this.#kept.set(workspace, folder);
+    return folder;
+  }
+}
+
 /** A path's last part, a Windows path's too. */
 export const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 /**
  * What a shell calls its terminal: `user@host:~/shop`, or a path. An agent that has not named its own leaves that there.
- * "/review the login" is a task, and "/tmp" may be one: only the pane's own folder tells (titleOf).
+ * "/review the login" is a task, and "/tmp" may be one: only the pane's own folder tells.
  */
 const SHELL_TITLE = /^[^:@\s]+@[^:@\s]+:|^~([\\/]|$)|^\/[^\s/]+\/|^[A-Za-z]:[\\/]/;
-
-/**
- * What a pane is called: the name somebody gave it, else what its agent says it works on, without the sign some agents
- * set before it ("✳ Fix the login"), else its folder.
- */
-export const titleOf = (given: string | null | undefined, agent: Pane["agent"], said: string | null | undefined, folder: string): string =>
-  given || (agent === null || SHELL_TITLE.test(said ?? "") || said === folder ? "" : said?.replace(/^[\p{S}\p{Po}]\s+/u, "").trim()) || folderName(folder);
+export const isShells = (title: string): boolean => SHELL_TITLE.test(title);

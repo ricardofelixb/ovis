@@ -56,8 +56,10 @@ describe("the list of a real runtime", () => {
     expect(marks.get(id)).toBe((await live.runtime.state(id))!.mark);
 
     await goOn("working");
-    const change = await until(() => events[1], (event) => event !== undefined);
-    expect(change).toMatchObject({ type: "change", put: [{ kind: "pane", status: "working", title: "Stop double payments" }], gone: [expect.stringMatching(/^question:/)] });
+    // herdr may tell a moment later than the screen
+    const changes = () => events.flatMap((event) => event.type === "change" ? [event] : []);
+    await until(() => changes().flatMap(({ gone }) => gone), (gone) => gone.some((id) => id.startsWith("question:")));
+    await until(() => changes().flatMap(({ put }) => put).at(-1), (last) => last?.kind === "pane" && last.status === "working" && last.title === "Stop double payments");
 
     await live.kill();
     const lost = await until(() => events.at(-1), (event) => event?.type === "change" && event.put[0]?.kind === "pc");
@@ -91,8 +93,18 @@ describe("the list of a real runtime", () => {
     const omo = await live.open(root, ["bash", "-c", "exec -a omo sleep 60"]), pi = await live.open(root, ["bash", "-c", "(exec -a omo sleep 60); true"]);
     for (const pane_id of [omo, pi]) await ask(socket, "pane.report_agent", { pane_id, source: "test", agent: "pi", state: "idle" });
     const agents = async (): Promise<unknown> => Object.fromEntries((await runtime.read()).panes.map(({ id, agent }) => [id, agent?.name]));
-    expect(await until(agents, (found) => JSON.stringify(found).includes("OmO"))).toMatchObject({ [omo]: "OmO", [pi]: "pi" });
+    expect(await until(agents, (found) => JSON.stringify(found).includes("OmO"))).toMatchObject({ [omo]: "OmO", [pi]: "Pi" });
     expect([(await runtime.state(omo))?.agent, (await runtime.state(pi))?.agent]).toEqual(["omo", "pi"]);
+  }, 60_000);
+
+  it.skipIf(!herdr!.here)("herdr: says of which agent nothing is above what shows, as of one that takes the whole screen", async () => {
+    await using live = await herdr!.start();
+    const { root, runtime, socket } = live, pane_id = await live.open(root, ["sh", "-c", "seq 500; read line; printf '\\033[?1049h'; sleep 60"]);
+    await ask(socket, "pane.report_agent", { pane_id, source: "test", agent: "codex", state: "idle" });
+    const whole = async (): Promise<unknown> => (await runtime.read()).panes.find(({ id, agent }) => id === pane_id && agent)?.whole ?? false;
+    expect(await until(whole, (whole) => !whole)).toBe(false);
+    await runtime.type(pane_id, { key: "enter" });
+    expect(await until(whole, Boolean)).toBe(true);
   }, 60_000);
 
   for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: work that somebody looked at is finished no more, for every reader`, async () => {

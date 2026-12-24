@@ -1,21 +1,21 @@
 import { Drawer } from "@base-ui/react/drawer";
-import type { ReactElement, ReactNode } from "react";
+import type { MouseEvent, ReactElement, ReactNode } from "react";
 import type { Choice } from "./more.tsx";
 import { UNDER } from "./parts.tsx";
 import { t } from "./words.ts";
 
-const EASE = "duration-300 ease-[cubic-bezier(.32,.72,0,1)] data-swiping:duration-0";
+const EASE = "duration-200 ease-[cubic-bezier(.32,.72,0,1)] data-swiping:duration-0";
 
 /** A panel that comes in over the page from below. It goes with a swipe, a tap beside it, Escape. */
-function Sheet({ label, trigger, tapped, children }: { tapped: boolean; label: string; trigger: ReactElement; children: ReactNode }) {
+export function Sheet({ label, trigger, tapped, open, onClose, focus, children }: { label: string; children: ReactNode } & ({ trigger: ReactElement; tapped: boolean; open?: never; onClose?: never; focus?: never } | { trigger?: never; tapped?: never; open: true; onClose: () => void; focus: () => HTMLElement | null })) {
   return (
-    <Drawer.Root swipeDirection="down" defaultOpen={tapped}>
-      <Drawer.Trigger render={trigger} />
+    <Drawer.Root swipeDirection="down" {...open ? { open, onOpenChange: (now: boolean) => { if (!now) onClose(); } } : { defaultOpen: tapped }}>
+      {trigger && <Drawer.Trigger render={trigger} />}
       <Drawer.Portal>
         <Drawer.Backdrop className={`fixed inset-0 bg-scrim opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0 ${EASE}`} />
         <Drawer.Viewport className="fixed inset-0 flex items-end">
-          <Drawer.Popup className={`w-full rounded-t-xl border-t border-line bg-panel pb-safe shadow-drawer outline-none transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] data-starting-style:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}`}>
-            <i className="mx-auto mt-2 mb-1 block h-1 w-9 rounded-full bg-line-strong" />
+          <Drawer.Popup {...focus && { initialFocus: () => focus() ?? true }} className={`flex max-h-[calc(100%-1.5rem)] w-full flex-col rounded-t-xl border-t border-line bg-panel pb-safe shadow-drawer outline-none transition-transform [transform:translateY(var(--drawer-swipe-movement-y))] data-starting-style:[transform:translateY(100%)] data-ending-style:[transform:translateY(100%)] ${EASE}`}>
+            <i className="mx-auto mt-2 mb-1 block h-1 w-9 flex-none rounded-full bg-line-strong" />
             <Drawer.Title className="sr-only">{label}</Drawer.Title>
             {children}
           </Drawer.Popup>
@@ -43,13 +43,17 @@ export function Side({ label, open, onClose, children }: { label: string; open: 
   );
 }
 
-/** The menu of `More` on a phone. */
-export function PhoneMenu({ label, head, button, choices, row, inside, tapped }: { tapped: boolean; label: string; head: string | undefined; button: ReactElement; choices: readonly Choice[]; row: string; inside: (choice: Choice) => ReactNode }) {
+/** The menu of `More` on a phone; without a button that of a row a finger rested on. */
+export function PhoneMenu({ label, head, button, onClose, onClickCapture, choices, row, inside, tapped = false }: { label: string; head: ReactNode; choices: readonly Choice[]; row: string; inside: (choice: Choice) => ReactNode } & ({ tapped: boolean; button: ReactElement; onClose?: never; onClickCapture?: never } | { onClose: () => void; onClickCapture: (event: MouseEvent) => void; button?: never; tapped?: never })) {
   return (
-    <Sheet label={label} trigger={button} tapped={tapped}>
-      <div className="px-3 pb-5">
+    <Sheet label={label} {...button ? { trigger: button, tapped } : { open: true, onClose, focus: () => null }}>
+      <div onClickCapture={onClickCapture} className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-5">
         {head && <p className="truncate px-2 pt-2 pb-2.5 font-mono text-xs">{head}</p>}
-        {choices.map((choice) => <Drawer.Close key={choice.label} className={`${row} min-h-12 gap-3`} {...choice.href ? { nativeButton: false, render: <a href={choice.href} /> } : { onClick: choice.act }}>{inside(choice)}</Drawer.Close>)}
+        {choices.map((choice, at) => {
+          const key = `${at} ${choice.label}`, look = { className: `${row} min-h-12 gap-3`, children: inside(choice), onClick: choice.act };
+          // what leads to others to choose from leaves it open
+          return choice.into ? <button key={key} type="button" {...look} /> : <Drawer.Close key={key} {...look} {...choice.uses} {...choice.href && { nativeButton: false, render: <a href={choice.href} data-replace={choice.replace} /> }} />;
+        })}
         <Drawer.Close className="mt-2 min-h-11 w-full rounded-md border border-line-strong bg-box font-medium text-strong">{t.cancel}</Drawer.Close>
       </div>
     </Sheet>
