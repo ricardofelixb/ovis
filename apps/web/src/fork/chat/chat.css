@@ -1,5 +1,7 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-fork-fade] { animation: fork-word-fade 250ms ease backwards; }
+  /* a bullet, a quote or a table waits for its first word, then shows at once: its words fade on their own */
+  [data-fork-fade="container"] { animation: fork-word-fade 1ms step-end backwards; }
 }
 
 @keyframes fork-word-fade { from { opacity: 0; } }
