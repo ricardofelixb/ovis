@@ -2,6 +2,7 @@ import { useContext, useId } from "react";
 import { visualizationName, visualizationTitle, type VisualizationReference } from "../../../../packages/protocol/visualization.ts";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { useT } from "../lib/i18n.ts";
+import type { FadeProps } from "../fork/chat/wordFade.ts";
 
 /**
  * A Codex visualization reference in a chat answer: a card with the file's own name, the reference's title under
@@ -12,12 +13,12 @@ import { useT } from "../lib/i18n.ts";
  * out for what the Page renderer's sandbox was measured not to hold (WebRTC reaches other hosts, a script takes
  * the keyboard focus).
  */
-export function Visualization({ path, title }: VisualizationReference) {
+export function Visualization({ path, title, fade }: VisualizationReference & { fade?: FadeProps | undefined }) {
   const t = useT();
   const open = useContext(OpenFileContext);
   const name = visualizationName(path), second = visualizationTitle({ path, title });
   const named = useId();
-  return <div className="markdown-visualization flex items-center justify-between gap-[var(--space-3)] min-w-0 max-w-full my-[var(--space-4)] rounded-lg border [border-width:var(--hairline)] border-border-hairline bg-surface-frame-panel bg-clip-padding px-[var(--space-3)] py-[var(--space-2-5)] shadow-highlight">
+  return <div className="markdown-visualization flex items-center justify-between gap-[var(--space-3)] min-w-0 max-w-full my-[var(--space-4)] rounded-lg border [border-width:var(--hairline)] border-border-hairline bg-surface-frame-panel bg-clip-padding px-[var(--space-3)] py-[var(--space-2-5)] shadow-highlight" {...fade}>
     <div className="markdown-visualization-text flex flex-col gap-[var(--space-half)] min-w-0">
       <span id={named} className="markdown-visualization-name font-medium text-text-strong wrap-anywhere">{name}</span>
       {/* the hidden break is for a copy alone: the rich text of a selection (lib/markdownClipboard.ts) keeps no

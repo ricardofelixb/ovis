@@ -34,7 +34,7 @@ import { AskAnswerLine, AsksOnContext } from "./AskCards.tsx";
 import { linkFilePaths } from "./FilePathLink.tsx";
 import { AgentMark } from "./AgentMark.tsx";
 import { InlineImagesContext, Markdown, type InlineImages } from "./Markdown.tsx";
-import { MarkdownTextContext, useWordFade } from "../fork/chat/wordFade.ts";
+import { FadePart, MarkdownTextContext, useWordFade } from "../fork/chat/wordFade.ts";
 import { ChatDetails, ChatRowMemoryContext, useChatRowToggle } from "../lib/chatRowState.tsx";
 import { OpenFileContext } from "../lib/filePaths.ts";
 import { formatCompactCount, splitDisplayPath, turnChangedFiles } from "../lib/toolMeta.ts";
@@ -664,7 +664,7 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     if (memory !== null) memory.drawn = true;
   }, [memory]);
   const arriving = arrived && !live && !redrawn;
-  const wordFade = useWordFade(turn, animateReplyWords && turn.role === "assistant", seen.current, live);
+  const wordFade = useWordFade(turn, animateReplyWords && turn.role === "assistant", seen.current, live, foldWork && foldUpdates, requestDetails);
   const named = useRef<{ runs: Map<number, string>; dormant: Map<number, string> } | null>(null);
   named.current = null;
   useLayoutEffect(() => {
@@ -767,6 +767,8 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
       showThinking={showThinking} expandThinking={expandThinking} pendingHead={isHead && (afterUpdate || answer.length === 0)} />;
   };
   const agentName = agent ? agentDisplayLabel(agent) : null;
+  // a part's place among the texts, which a thought or a tool recorded ahead of it does not move
+  const texts = turn.parts.filter((part) => part.kind === "text");
   const hasTools = !live && answer.length > 0 && turn.parts.some((part) => part.kind === "tool" && part.error !== true);
   return <MarkdownTextContext.Provider value={wordFade}><article className={`${CHAT_TURN_CLS} chat-turn-agent${live ? " is-live" : ""} flex flex-col items-start gap-[var(--space-3)] text-text data-[fresh=true]:[&>.markdown]:transition-opacity data-[fresh=true]:[&>.markdown]:duration-[var(--dur-base)] data-[fresh=true]:[&>.markdown]:ease-out data-[fresh=true]:[&>.markdown]:starting:opacity-0 data-[fresh=true]:motion-reduce:[&>.markdown]:transition-none`} data-fresh={arriving && !animateReplyWords ? "true" : undefined} {...metaTap}>
     {agentName !== null && <div className="chat-agent-head inline-flex items-center gap-[6px] mb-[calc(-1*var(--space-1))] select-none" aria-hidden="true">
@@ -776,9 +778,9 @@ export const Turn = memo(function Turn({ paneId, agent = null, turn, rowKey, liv
     <SkillActivityList parts={turn.parts} />
     {goal !== null && <GoalActivity goal={goal} />}
     {segments.map((segment) => segment.kind === "work" ? block(segment)
-      : segment.kind === "commentary" ? segment.parts.map(part => <Markdown key={`update:${work.at.get(part)}`} own>{part.text}</Markdown>)
+      : segment.kind === "commentary" ? segment.parts.map(part => <FadePart key={`update:${work.at.get(part)}`} part={texts.indexOf(part)}><Markdown own>{part.text}</Markdown></FadePart>)
       : answerItems(segment.parts, requestDetails).map((item) => item.kind === "text"
-        ? <Markdown key={`answer:${work.at.get(item.part)}`} own skills={skills} visualizations streaming={item.part === streaming} seen={seen.current}>{item.part.text}</Markdown>
+        ? <FadePart key={`answer:${work.at.get(item.part)}`} part={texts.indexOf(item.part)}><Markdown own skills={skills} visualizations streaming={item.part === streaming} seen={seen.current}>{item.part.text}</Markdown></FadePart>
         : <FailedRequests key={`failed:${work.at.get(item.parts[0]!)}`} at={work.at.get(item.parts[0]!)!} parts={item.parts} followed={work.at.get(item.parts.at(-1)!)! < turn.parts.length - 1} live={live} />))}
     {(afterUpdate || (head === undefined && live && answer.length === 0)) && block(null)}
     {hasTools && <TurnFilesSummary parts={turn.parts} />}

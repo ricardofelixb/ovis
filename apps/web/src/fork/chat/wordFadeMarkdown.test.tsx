@@ -9,7 +9,7 @@ import { CollieNamesContext, WorktreeWords } from "../../lib/collieWords.ts";
 import { OpenFileContext } from "../../lib/filePaths.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
-import { FadePart, MarkdownTextContext, WordFade } from "./wordFade.ts";
+import { FadeBlock, FadePart, MarkdownTextContext, useFadePiece, WordFade } from "./wordFade.ts";
 
 // bun's navigator has no languages; the i18n under the code block's copy button reads them
 const saved = Object.getOwnPropertyDescriptor(navigator, "languages");
@@ -147,7 +147,9 @@ it.each([
     for (const box of boxes) expect(box.getAttribute("style")).toBe(box.querySelector(LEAF)!.getAttribute("style"));
     const words = [...page.container.querySelectorAll(LEAF)];
     expect(words.filter((word) => word.parentElement!.closest(LEAF) !== null)).toEqual([]);
-    expect(words.map((word) => word.getAttribute("style")?.match(/\d+ms/)?.[0])).toEqual(words.map((_, index) => `${index * 60}ms`));
+    const delays = words.map((word) => Number(/(\d+)ms/.exec(word.getAttribute("style")!)![1]));
+    rising(delays);
+    expect(new Set(delays).size).toBe(delays.length);
   } finally { await page.close(); }
 });
 
@@ -223,23 +225,22 @@ describe("chips and other pieces fade in their turn", () => {
 
 describe("a reply drawn again as it streams", () => {
   const streaming = { live: true };
-  const steps: [string, string, string, Partial<ComponentProps<typeof Turn>>, Partial<ComponentProps<typeof Turn>>][] = [
-    ["a link closes", "see [the docs](https://ex", "see [the docs](https://example.com) now ok", streaming, streaming],
-    ["a file path completes", "open src/a", "open src/a/b.ts now please", streaming, streaming],
-    ["a reference definition ends the split", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on\n\n[d]: https://example.com", streaming, streaming],
-    ["an answer ends a wait", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on", { live: true, waiting: true }, streaming],
-    ["a paragraph becomes a table", "Before\n\n| One | Two |", "Before\n\n| One | Two |\n| --- | --- |\n| three | four |", streaming, streaming],
-    ["the reply ends", "First words\n\nSecond", "First words\n\nSecond block ends.", streaming, {}],
+  const steps: [string, string, string, string, Partial<ComponentProps<typeof Turn>>, Partial<ComponentProps<typeof Turn>>][] = [
+    ["a link closes", "see [the docs](https://ex", "see [the docs](https://example.com) now ok", "nowok", streaming, streaming],
+    ["a file path completes", "open src/a", "open src/a/b.ts now please", "nowplease", streaming, streaming],
+    ["a reference definition ends the split", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on\n\n[d]: https://example.com", "goeson[d]:https://example.com", streaming, streaming],
+    ["an answer ends a wait", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on", "goeson", { live: true, waiting: true }, streaming],
+    ["the reply ends", "First words\n\nSecond", "First words\n\nSecond block ends.", "blockends.", streaming, {}],
   ];
   for (const [when, wait] of [["while its words still fade", 30], ["after they faded", 5_000]] as const) {
-    it.each(steps)(`%s, ${when}`, async (label, before, after, first, then) => {
+    it.each(steps)(`%s, ${when}`, async (label, before, after, fresh, first, then) => {
       const page = openPage();
       let now = 10_000;
       const clock = spyOn(performance, "now").mockImplementation(() => now);
       try {
         const read = reader(page, () => now);
         await page.render(reply([say(before)], first));
-        const old = read().filter((one) => one.char !== "|");
+        const old = read();
         await page.render(reply([say(before)], first));
         now += wait;
         await page.render(reply([say(after)], then));
@@ -251,14 +252,54 @@ describe("a reply drawn again as it streams", () => {
           if (wait > 1_000 && one.start === null) return;
           expect({ label, ...one }).toEqual({ label, ...old[index]! });
         });
-        const added = shown.slice(old.length).map((one) => one.start);
-        expect(added.length).toBeGreaterThan(0);
+        expect(text(shown).endsWith(fresh)).toBe(true);
+        const added = shown.slice(-fresh.length).map((one) => one.start);
         expect(added).not.toContain(null);
         rising([...old.map((one) => one.start!), ...added as number[]]);
         expect(Math.min(...added as number[])).toBeGreaterThanOrEqual(now);
       } finally { clock.mockRestore(); await page.close(); }
     });
   }
+
+  it("a paragraph becomes a table, whose next row still fades", async () => {
+    const page = openPage();
+    let now = 10_000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const read = reader(page, () => now);
+      const table = "| One | Two |\n| --- | --- |";
+      for (const text of ["| One | Two |", table]) {
+        await page.render(reply([say(text)], streaming));
+        now += 5_000;
+      }
+      await page.render(reply([say(`${table}\n| three | four |`)], streaming));
+      const starts = read().map((one) => one.start);
+      expect(starts.slice(0, 6)).toEqual([null, null, null, null, null, null]);
+      // after the cells come the labels of the table's copy buttons
+      expect([...new Set(starts.slice(6, 15))]).toEqual([now, now + 60]);
+    } finally { clock.mockRestore(); await page.close(); }
+  });
+
+  it("a chart in place of its source goes on with the fade", async () => {
+    const Piece = ({ as: Tag }: { as: "pre" | "figure" }) => <Tag {...useFadePiece("leaf", Tag)} />;
+    const page = openPage();
+    let now = 10_000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const fade = new WordFade();
+      fade.update(0, 1, true, false, now);
+      const render = (tag: "pre" | "figure") => page.render(<MarkdownTextContext.Provider value={fade}><FadePart part={0}><FadeBlock block={0}><Piece as={tag} /></FadeBlock></FadePart></MarkdownTextContext.Provider>);
+      await render("pre");
+      expect(page.one("pre").getAttribute("style")).toContain("0ms");
+      fade.commit();
+      now += 100;
+      await render("figure");
+      expect(page.one("figure").getAttribute("style")).toContain("-100ms");
+      now += 300;
+      await render("pre");
+      expect(page.one("pre").hasAttribute("data-fork-fade")).toBe(false);
+    } finally { clock.mockRestore(); await page.close(); }
+  });
 
   it("StrictMode's second render gives each word the same fade", async () => {
     const text = "First **bold** words.\n\n- item with `code`\n- [the docs](https://example.com)";
