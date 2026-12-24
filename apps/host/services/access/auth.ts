@@ -19,7 +19,6 @@ import type { AccessRefusal } from "../../../../packages/protocol/access.ts";
 import { isLoopbackAddress } from "./access.ts";
 import { PAGE_MEDIA_ROUTE } from "../files/file-view.ts";
 import { badRequest, jsonResponse } from "../../platform/http.ts";
-import { PI_VOICE_PATH } from "../../../../packages/protocol/pi-voice.ts";
 
 export const TOKEN_COOKIE = "ovis_token";
 /** a paired device's own credential; the same flags as the token cookie */
@@ -118,7 +117,7 @@ export const isNextApi = (pathname: string): boolean => pathname.startsWith("/v1
 
 /** /api/health, /api/auth and /api/devices/pair stay open so a client can discover the gate and pass it. */
 export function requiresAuth(pathname: string): boolean {
-  if (pathname === "/ws" || pathname === PI_VOICE_PATH || pathname.startsWith("/screen/")) return true;
+  if (pathname === "/ws" || pathname.startsWith("/screen/")) return true;
   if (!pathname.startsWith("/api/")) return isNextApi(pathname);
   // a rendered page's media address is its own credential, kept to the client that rendered it for a fixed time
   // (file-page.ts): the page has no origin and sends no cookie

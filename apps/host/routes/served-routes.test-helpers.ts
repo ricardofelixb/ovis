@@ -122,7 +122,6 @@ export const SERVED: Readonly<Record<RoutePath, string>> = {
   "pane/model": "GET POST",
   "pane/move": "POST",
   "pane/omo-tasks": "GET",
-  "pane/pi-voice": "GET",
   "pane/plan": "GET",
   "pane/prompt": "GET",
   "pane/prompt/answer": "POST",

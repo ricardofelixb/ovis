@@ -159,7 +159,6 @@ export const ROUTES = {
   "pane/model": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/move": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/omo-tasks": { pc: "api", wait: "short", local: true, watcher: "passes" },
-  "pane/pi-voice": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/plan": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/prompt": { pc: "api", wait: "short", local: true, watcher: "passes" },
   "pane/prompt/answer": { pc: "api", wait: "short", local: true, watcher: "passes" },

@@ -16,20 +16,12 @@ import { pullForRefusedSignIn } from "./refused-signin.ts";
 import { accountSignInRefusal } from "../account/account-signin.ts";
 import type { ServerContext } from "../routes/dispatch.ts";
 import type { EventStreamBudget } from "../routes/machine-api.ts";
-import { forkRelayVoice } from "../fork/routes/services.ts";
-import type { PiVoiceSocketData } from "../fork/services/pi-voice.ts";
-import type { SocketData } from "../core/index.ts";
 import { VirtualSocket } from "./virtual-socket.ts";
 import { typingLeases } from "../terminal/typing-lease.ts";
 import { logAccess } from "../platform/connection-diagnostics.ts";
 import { RELAY_ORIGIN, relayClock } from "./clock.ts";
 import type { RelaySessionOptions, RelayWebSocketRequest } from "./session-options.ts";
 import { LEAVING_MS, linkRequired, linkStep, LISTING_WAIT_MS, REKEY_EVERY, relayHeaders, SESSION_LIMIT, SOURCE_LIMIT } from "./session-policy.ts";
-
-function closePendingRelay(exchange: RelayWebSocketRequest): void {
-  const data = exchange.upgrade?.data;
-  if (data && "relay" in data) data.relay?.close();
-}
 
 /**
  * One immutable principal over at most one carrier at a time, no replay. The first carrier wires its plaintext
@@ -66,7 +58,7 @@ export class RelaySession implements ResumeHost {
   private readonly clock: MuxClock;
   private readonly baseClock: MuxClock;
   private readonly activity = new Map<number, () => void>();
-  private readonly sockets = new Map<WsStream, Pick<VirtualSocket<SocketData | PiVoiceSocketData>, "close" | "closed" | "drain" | "data"> | undefined>();
+  private readonly sockets = new Map<WsStream, VirtualSocket | undefined>();
   private readonly requests = new Set<HttpStream>();
   /** The row went before it linked (leave): set while the answers on their way go out, to what calls off their deadline; then the session ends. */
   private leaving: (() => void) | undefined;
@@ -176,7 +168,7 @@ export class RelaySession implements ResumeHost {
         stream.onDispose = () => {
           timer?.();
           abort.abort();
-          closePendingRelay(exchange);
+          exchange.upgrade?.data.relay?.close();
           this.sockets.delete(stream);
         };
         if (options.onWs) options.onWs(stream, exchange);
@@ -220,7 +212,7 @@ export class RelaySession implements ResumeHost {
   suspend(): void {
     this.adapter.suspend();
     for (const socket of this.sockets.values()) {
-      if (!socket || "piVoice" in socket.data) continue;
+      if (!socket) continue;
       socket.data.away = true;
       // a typing lease needs a holder that can hear its revoke: it ends with the carrier (others still kept out until the
       // device's own word or the grant's bound), and a resume asks again
@@ -239,7 +231,7 @@ export class RelaySession implements ResumeHost {
     // session again) is never installed: the suspension that loss started stands
     if (!channel.isOpen() || !this.adapter.resume(channel, peerReceived)) return;
     this.carrier = channel;
-    for (const socket of this.sockets.values()) if (socket && !("piVoice" in socket.data)) socket.data.away = false;
+    for (const socket of this.sockets.values()) if (socket) socket.data.away = false;
   }
 
   end(): void {
@@ -598,18 +590,15 @@ export class RelaySession implements ResumeHost {
     try {
       const response = await (this.options.dispatch ?? this.options.services.dispatch)(exchange.request, exchange.context);
       if (!stream.live || this.state !== "ready") {
-        closePendingRelay(exchange);
+        exchange.upgrade?.data.relay?.close();
         await response?.body?.cancel();
         return;
       }
       const handlers = this.options.websocket;
-      const data = exchange.upgrade?.data;
-      if (data && handlers) {
-        const id = "piVoice" in data ? data.piVoice.deviceId : data.deviceId;
+      if (exchange.upgrade && handlers) {
+        const id = exchange.upgrade.data.deviceId;
         const listed = id !== undefined && this.options.services.accountRows?.row(id) != null;
-        const socket = "piVoice" in data
-          ? new VirtualSocket(data, stream, forkRelayVoice(this.options.services.piVoice), listed)
-          : new VirtualSocket(data, stream, handlers, listed);
+        const socket = new VirtualSocket(exchange.upgrade.data, stream, handlers, listed);
         this.sockets.set(stream, socket);
         socket.open();
         return;
@@ -617,7 +606,7 @@ export class RelaySession implements ResumeHost {
       if (!response) { stream.reset("internal_error"); return; }
       await this.refuseSocket(stream, response);
     } catch (error) {
-      closePendingRelay(exchange);
+      exchange.upgrade?.data.relay?.close();
       if (stream.live) stream.reset(error instanceof MuxStreamError ? error.code : "internal_error");
     }
   }
