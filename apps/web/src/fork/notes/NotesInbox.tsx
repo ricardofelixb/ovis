@@ -179,13 +179,17 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
   const saved = useRef<string | null>(file?.text ?? null);
   const pending = useRef<(() => string) | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** the last save sent */
+  const saving = useRef(Promise.resolve());
   const titleField = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
     const asked = forgotten;
+    const sent = saving.current;
     readNote(path).then((read) => {
-      if (cancelled || pending.current !== null) return;
+      // typed or saved since: what was read may be older
+      if (cancelled || pending.current !== null || saving.current !== sent) return;
       if (asked !== forgotten) { setUnread(true); return; }
       files.set(read.path, read); saved.current = read.text; setFile(read);
     }, (reason: unknown) => {
@@ -197,8 +201,6 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
     return () => { cancelled = true; };
   }, [path, t, tries]);
 
-  /** the last save, until the PC has it */
-  const saving = useRef(Promise.resolve());
   const flush = useCallback((keepalive = false): Promise<void> => {
     clearTimeout(timer.current);
     const read = pending.current;
@@ -208,14 +210,15 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
     if (text === saved.current) return saving.current;
     saved.current = text;
     const at = where.current;
-    return saving.current = saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => {
+    const save: Promise<void> = saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => {
       // a newer save went out after this one: only that one's answer counts
-      if (saved.current !== text) return;
+      if (saving.current !== save) return;
       saved.current = null;
       // kept for the next save, unless more was typed since
       pending.current ??= () => text;
       setFailed(t("Not saved: check the connection"));
     });
+    return saving.current = save;
   }, [keep, t]);
   useEffect(() => {
     // keepalive only where the page may go: a browser refuses one over 64 KiB

@@ -126,26 +126,53 @@ test("a sign-out waits for a note's last save, and its text is not kept", async 
   await act(async () => { closeNote(); setPlace("workspaces"); });
 });
 
-test("an older save that fails after a newer one is saved does not come back over it", async () => {
+const at = (text: string) => ({ path: "Todo.md", updated_at: "2026-01-05T00:00:00Z", text });
+/** Notes whose saves, and reads once held, wait for the test's answer; `open` opens the one note and types into it. */
+async function slowNotes() {
   window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
-  const saves: { text: string; answer(reply: Response): void }[] = [];
-  const at = (text: string) => ({ path: "Todo.md", updated_at: "2026-01-05T00:00:00Z", text });
+  const saves: { text: string; answer(this: void, reply: Response): void }[] = [];
+  const reads: { hold: boolean; answer(this: void, reply: Response): void } = { hold: false, answer: () => {} };
   page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: async (url: string, init?: RequestInit) => {
     if (url === "/api/fork/notes") return Response.json({ notes: [note("", "Todo", 4)] });
     if (init?.method === "PUT") return new Promise<Response>((answer) => { saves.push({ text: (JSON.parse(init.body as string) as { text: string }).text, answer }); });
-    return Response.json(at(""));
+    return reads.hold ? new Promise<Response>((answer) => { reads.answer = answer; }) : Response.json(at(""));
   } });
   setPlace("notes");
   await page.render(<SettingsProvider><NotesInbox wide watching={false} /><NotesPane wide watching={false} /></SettingsProvider>);
-  await act(async () => page.one<HTMLButtonElement>(".fork-github-summary").click());
-  await actUntil(() => page.container.querySelector(".ProseMirror") !== null);
-  const editor = (page.one(".ProseMirror") as HTMLElement & { editor: { commands: { insertContent(text: string): void } } }).editor;
-  await act(async () => editor.commands.insertContent("old"));
+  const open = async () => {
+    await act(async () => page.one<HTMLButtonElement>(".fork-github-summary").click());
+    await actUntil(() => page.container.querySelector(".ProseMirror") !== null);
+    const { editor } = page.one(".ProseMirror") as HTMLElement & { editor: { commands: { insertContent(text: string): void } } };
+    return (text: string) => act(async () => { editor.commands.insertContent(text); });
+  };
+  return { saves, reads, open };
+}
+
+test("an older save that fails after a newer one is saved does not come back over it", async () => {
+  const { saves, open } = await slowNotes();
+  const type = await open();
+  await type("old");
   await actUntil(() => saves.length === 1);
-  await act(async () => editor.commands.insertContent(" plus new"));
+  await type(" plus new");
   await actUntil(() => saves.length === 2);
   await act(async () => saves[1]!.answer(Response.json(at(saves[1]!.text))));
   await act(async () => saves[0]!.answer(Response.json({}, { status: 503 })));
   await act(async () => forgetPlaceLists());
   expect(saves.map(({ text }) => text.trim())).toEqual(["old", "old plus new"]);
+});
+
+test("a refresh that ends while a save is on its way does not hide that the save failed", async () => {
+  const { saves, reads, open } = await slowNotes();
+  await open();
+  await act(async () => closeNote());
+  reads.hold = true;
+  const type = await open();
+  await type("an edit");
+  await actUntil(() => saves.length === 1);
+  await act(async () => reads.answer(Response.json(at(""))));
+  await act(async () => saves[0]!.answer(Response.json({}, { status: 503 })));
+  expect(page.one(".fork-note").textContent).toContain("Not saved");
+  await act(async () => { void forgetPlaceLists(); });
+  expect(saves.map(({ text }) => text.trim())).toEqual(["an edit", "an edit"]);
+  await act(async () => saves[1]!.answer(Response.json(at("an edit"))));
 });
