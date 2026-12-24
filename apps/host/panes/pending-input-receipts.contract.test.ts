@@ -63,7 +63,7 @@ afterEach(() => {
 describe("resumable follow-up receipts (#2421)", () => {
   it.each(["sent", "discarded"] as const)("recovers a relayed Codex %s receipt without typing again or sharing it with another device", async (outcome) => {
     const f = await setup("remote-codex-resume", "codex", "› Message\n", { token: "fixture-bridge-token", bridgeOnly: true, machines: false });
-    const endpoint = MachineManager.prototype.endpoint;
+    const endpoint = Object.getOwnPropertyDescriptor(MachineManager.prototype, "endpoint")!.value as MachineManager["endpoint"];
     const remoteId = "receipt-test-remote";
     const remote = spyOn(MachineManager.prototype, "endpoint").mockImplementation(function (this: MachineManager, id: string) {
       return id === remoteId ? { url: `http://127.0.0.1:${f.port}`, token: "fixture-bridge-token" } : endpoint.call(this, id);
@@ -121,7 +121,7 @@ describe("resumable follow-up receipts (#2421)", () => {
 
   it("retains a relayed Codex sent receipt for a closed owner after an explicit resend", async () => {
     const f = await setup("remote-codex-closed-owner", "codex", "› Message\n", { token: "fixture-bridge-token", bridgeOnly: true, machines: false });
-    const endpoint = MachineManager.prototype.endpoint;
+    const endpoint = Object.getOwnPropertyDescriptor(MachineManager.prototype, "endpoint")!.value as MachineManager["endpoint"];
     const remoteId = "receipt-test-remote";
     const remote = spyOn(MachineManager.prototype, "endpoint").mockImplementation(function (this: MachineManager, id: string) {
       return id === remoteId ? { url: `http://127.0.0.1:${f.port}`, token: "fixture-bridge-token" } : endpoint.call(this, id);
