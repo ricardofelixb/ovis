@@ -36,35 +36,35 @@ async function fixture() {
 
 const lab: HcMachine = { id: "a32c7763ba582b75", name: "lab", target: "user@lab.example.ts.net", host: "lab", connected: true, why: null };
 
-describe("a core machine that is also an SSH PC is shown once", () => {
-  /** an SSH PC as the roster holds it, without the connection a real add makes */
-  function addSsh(manager: MachineManager, id: string, name: string, destination: string) {
+describe("a core machine that is also an address PC is shown once", () => {
+  /** an address PC as the roster holds it, without the connection a real add makes */
+  function addAddress(manager: MachineManager, id: string, name: string, address: string) {
     const internal = manager as unknown as { machines: Map<string, unknown>; runtime(machine: unknown): unknown };
-    internal.machines.set(id, internal.runtime({ id, name, kind: "ssh", target: { destination }, enabled: false, state: "disconnected", error: null, snapshot: null }));
+    internal.machines.set(id, internal.runtime({ id, name, kind: "address", address, enabled: false, state: "disconnected", error: null, snapshot: null }));
   }
   const shown = (manager: MachineManager) => manager.list().slice(1).map((machine) => machine.id);
 
-  it("keeps the SSH PC, starts no server for its twin, and shows the twin again once the SSH PC is gone", async () => {
+  it("keeps the address PC, starts no server for its twin, and shows the twin again once the address PC is gone", async () => {
     const { manager, events } = await fixture();
-    addSsh(manager, "ssh-1", "Lab Omarchy", "user@lab");
+    addAddress(manager, "address-1", "Lab Omarchy", "https://lab");
     manager.syncHcMachines([lab, { ...lab, id: "other", name: "other", target: "user@elsewhere", host: "elsewhere" }]);
     await connected(manager, "other");
-    expect(shown(manager)).toEqual(["ssh-1", "hc-other"]);
+    expect(shown(manager)).toEqual(["address-1", "hc-other"]);
     expect(events).toEqual(["start other"]);
-    manager.remove("ssh-1");
+    manager.remove("address-1");
     await connected(manager, "lab");
     expect(shown(manager).sort()).toEqual(["hc-a32c7763ba582b75", "hc-other"]);
     expect(events).toContain("start lab");
   });
 
-  it("drops a twin already shown when the SSH PC is added afterwards, at once", async () => {
+  it("drops a twin already shown when the address PC is added afterwards, at once", async () => {
     const { manager, events } = await fixture();
     manager.syncHcMachines([lab]);
     await connected(manager, "lab");
     expect(shown(manager)).toEqual(["hc-a32c7763ba582b75"]);
-    addSsh(manager, "ssh-1", "omarchy", "user@lab.example.ts.net");
+    addAddress(manager, "address-1", "omarchy", "https://lab.example.ts.net:7317");
     (manager as unknown as { emit(): void }).emit();
-    expect(shown(manager)).toEqual(["ssh-1"]);
+    expect(shown(manager)).toEqual(["address-1"]);
     expect(events).toEqual(["start lab", "stop lab"]);
   });
 });
