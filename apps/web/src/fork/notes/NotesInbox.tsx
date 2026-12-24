@@ -208,14 +208,21 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
     if (text === saved.current) return saving.current;
     saved.current = text;
     const at = where.current;
-    return saving.current = saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => { saved.current = null; setFailed(t("Not saved: check the connection")); });
+    return saving.current = saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => {
+      saved.current = null;
+      // kept for the next save, unless more was typed since
+      pending.current ??= () => text;
+      setFailed(t("Not saved: check the connection"));
+    });
   }, [keep, t]);
   useEffect(() => {
+    // keepalive only where the page may go: a browser refuses one over 64 KiB
     const hidden = () => { if (document.visibilityState === "hidden") void flush(true); };
     document.addEventListener("visibilitychange", hidden);
-    const save = () => flush(true);
+    // a sign-out waits for it: what is unsaved, and once more what failed on its way
+    const save = () => flush().then(() => flush());
     saveOpen = save;
-    return () => { if (saveOpen === save) saveOpen = null; document.removeEventListener("visibilitychange", hidden); void flush(true); };
+    return () => { if (saveOpen === save) saveOpen = null; document.removeEventListener("visibilitychange", hidden); void flush(); };
   }, [flush]);
   // A new note asks for its name on the first loaded render, not on later edits.
   const titleOffered = useRef(false);
@@ -264,6 +271,8 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
         pending.current = null; clearTimeout(timer.current);
         const was = where.current;
         await deleteNote(was);
+        // nor a save that failed meanwhile
+        pending.current = null;
         files.delete(was);
         if (notes !== null) setNotes(notes.filter((note) => note.path !== was));
         setDeleting(false);

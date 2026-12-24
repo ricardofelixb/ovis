@@ -90,10 +90,12 @@ test("a sign-out waits for a note's last save, and its text is not kept", async 
   window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
   const saved: string[] = [];
   let accept: () => void = () => {};
+  let fails = true;
+  let keepalive: boolean | undefined;
   let read: Promise<Response> | null = null;
   page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: async (url: string, init?: RequestInit) => {
     if (url === "/api/fork/notes") return Response.json({ notes: [note("", "Todo", 4)] });
-    if (init?.method === "PUT") { saved.push(url); await new Promise<void>((resolve) => { accept = resolve; }); return Response.json({ path: "Todo.md", updated_at: "2026-01-05T00:00:00Z", text: "a private line" }); }
+    if (init?.method === "PUT") { saved.push(url); keepalive = init.keepalive; if (fails) return Response.json({}, { status: 503 }); await new Promise<void>((resolve) => { accept = resolve; }); return Response.json({ path: "Todo.md", updated_at: "2026-01-05T00:00:00Z", text: "a private line" }); }
     return read ?? Response.json({ path: "Todo.md", updated_at: "2026-01-04T00:00:00Z", text: "" });
   } });
   setPlace("notes");
@@ -103,12 +105,17 @@ test("a sign-out waits for a note's last save, and its text is not kept", async 
   await actUntil(() => page.container.querySelector(".ProseMirror") !== null);
   const editor = (page.one(".ProseMirror") as HTMLElement & { editor: { commands: { insertContent(text: string): void } } }).editor;
   await act(async () => editor.commands.insertContent("a private line"));
+  // its autosave fails, and nothing more is typed
+  await actUntil(() => page.one(".fork-note").textContent.includes("Not saved"));
+  saved.length = 0;
+  fails = false;
   let ready = false;
   let left: Promise<void> = Promise.resolve();
   await act(async () => { left = forgetPlaceLists().then(() => { ready = true; }); });
   await actUntil(() => saved.length === 1);
   // the sign-in ends only once the PC has the note
   expect(ready).toBe(false);
+  expect(keepalive ?? false).toBe(false);
   await act(async () => { accept(); await left; });
   expect(saved).toHaveLength(1);
   read = new Promise<Response>(() => {});
