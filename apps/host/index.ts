@@ -374,7 +374,7 @@ export function createServer(
   // the machine profile has no open install: from its first answer only the caller on its owner's socket and a device through the relay with its proof get in
   if (options.profile === "machine") { devices.startOver(); devices.closeGate(); }
   const preferences = new PreferenceStore(stateDir);
-  const forkServices = createForkServices(stateDir, devices);
+  const forkServices = createForkServices(stateDir);
   readOmpHeldFilesSetting(() => preferences.get().settings.ompHeldFiles === true);
   // hc's settings file is the person's own too: it takes only the choice they made here, and the one amount it names
   // where they named none, the history hc keeps for each terminal (as much as a browser keeps). A choice made once is
@@ -597,7 +597,7 @@ export function createServer(
     services,
     server: bunServer,
   });
-  const forkWebsocket = withForkSockets(core.websocket, forkServices);
+  const forkWebsocket = withForkSockets(core.websocket);
   const listeners: Bun.Server<SocketData | ForkSocketData>[] = [];
   async function stopHost(stopBridges?: () => void): Promise<void> {
     accountMove?.stop();
@@ -757,7 +757,7 @@ export function createServer(
             // the port is the main listener's: /api/access routes plain http to it, never to this TLS one
             ? handleRequest(request, { ...socketContext(bunServer), get port() { return server.port; }, lanHttps: true })
             : new Response("forbidden", { status: 403 }),
-          websocket: withForkSockets(core.websocket, forkServices),
+          websocket: withForkSockets(core.websocket),
         });
         lanListeners.push(listener);
         port = listener.port ?? port;

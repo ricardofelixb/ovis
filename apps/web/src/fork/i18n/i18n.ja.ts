@@ -16,7 +16,4 @@ export const FORK_JA: Record<string, string> = {
   "Follow Omarchy": "Omarchy に追従",
   "This device has not sent its Omarchy theme. Its theme-set hook (scripts/omarchy-theme-hook.sh) sends it whenever the theme changes.": "このデバイスはまだ Omarchy のテーマを送っていません。theme-set フック (scripts/omarchy-theme-hook.sh) がテーマを変えるたびに送ります。",
   "Draws this device in its Omarchy theme, {name}, and changes with it. Only on this device: the themes above stay for the others.": "このデバイスを Omarchy のテーマ {name} で表示し、テーマの変更に追従します。このデバイスだけ: ほかのデバイスは上のテーマのままです。",
-  "Voice": "声",
-  "Same as Pi": "Piと同じ",
-  "The voice of a live call with a Pi pane, from the next call on. Same as Pi uses the voice set in Pi's /openai-settings.": "Piペインとのライブ通話の声です。次の通話から使われます。「Piと同じ」はPiの/openai-settingsで設定した声を使います。",
 };

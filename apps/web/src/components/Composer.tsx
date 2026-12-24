@@ -32,7 +32,6 @@ import { ComposerStatusRow, useComposerUsage } from "./ComposerStatus.tsx";
 import { useComposerFit } from "./useComposerFit.ts";
 import { useComposerAttachments } from "./useComposerAttachments.ts";
 import { draftOffset, fieldOffset, undone } from "../lib/composerField.ts";
-import { piVoiceLabel, startPiVoice, usePiVoiceAvailable } from "../lib/piVoiceSession.ts";
 import { useAcceptSwipe, useCommitWait, useComposerPaste, usePasteAndSend, useUploadWait } from "./composerTaps.ts";
 import { skillSyntax } from "../../../../packages/protocol/skill-syntax.ts";
 import { labelledAgent } from "../../../../packages/protocol/supported-agents.ts";
@@ -57,7 +56,7 @@ import {
   commandGroup,
   commandListed,
   commandsForTrigger,
-  composerPrimaryAction,
+  composerSendShown,
   composerStatusCompact,
   composerStatusHint,
   type DraftRefusal,
@@ -95,7 +94,6 @@ export interface ComposerProps {
   connected: boolean;
   connectedBefore?: boolean;
   paneId: string;
-  cwd?: string | null;
   /** false: appearing must not take the keyboard (App switched to this pane on its own) */
   autoFocus?: boolean;
   active?: boolean;
@@ -149,7 +147,6 @@ export function Composer({
   connected,
   connectedBefore = false,
   paneId,
-  cwd = null,
   autoFocus = true,
   active = true,
   agent,
@@ -976,10 +973,9 @@ export function Composer({
   const isWorking = agentStatus === "working";
   const shownStatus = paneStatus({ agent_status: agentStatus, background_wait: backgroundWait || undefined, turn_failed: turnFailed || undefined });
   const statusCompact = composerStatusCompact(cardWidth);
-  const voiceAvailable = usePiVoiceAvailable(paneId, agent);
-  const primaryAction = composerPrimaryAction({ sending: sending || carried.length > 0, working: isWorking, text, hasAttachments: attachments.length > 0, canStartVoice: voiceAvailable && !viewOnly && connected });
+  const sendShown = sending || carried.length > 0 || composerSendShown({ working: isWorking, text });
   useShownCount("composer", true, machineId);
-  useShownCount("composer_stop", primaryAction === "stop", machineId);
+  useShownCount("composer_stop", !sendShown, machineId);
   useShownCount("composer_paste_send", settings.composerPasteSend && !viewOnly, machineId);
   useShownCount("composer_quick_reply", quickOpen && quickReplies.length > 0, machineId);
   useShownCount("composer_suggestion", settings.suggestionChip && offered !== null && text === "", machineId);
@@ -1137,7 +1133,7 @@ export function Composer({
         <ComposerStatusRow statusRef={statusRef} hintRef={hintRef} active={active} connected={connected} shownStatus={shownStatus}
           hint={hint} hintText={hintText} agent={agent} agentLabel={agentLabel} paneModel={paneModel}
           metadata={metadata} mobile={mobile} usage={usageMeter} backgroundTasks={backgroundTasks} />
-        <ComposerSendStop action={primaryAction} onVoice={() => startPiVoice({ machineId, paneId, label: piVoiceLabel(cwd), ...(settings.liveVoice !== "pi" ? { voice: settings.liveVoice } : {}) })} sending={sending} stopDisabled={viewOnly || !connected}
+        <ComposerSendStop sendShown={sendShown} sending={sending} stopDisabled={viewOnly || !connected}
           sendDisabled={viewOnly || !connected || roomless !== undefined || sending || waitsForUpload || (uploading ? loneCommand : text.trim().length === 0 && carried.length === 0)}
           onStop={() => { tally(() => usageCounters.paneUse("composer_stop", machineId)); onAbort(); }} onSend={sendTapped} />
       </div>

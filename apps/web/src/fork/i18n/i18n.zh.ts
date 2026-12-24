@@ -16,7 +16,4 @@ export const FORK_ZH: Record<string, string> = {
   "Follow Omarchy": "跟随 Omarchy",
   "This device has not sent its Omarchy theme. Its theme-set hook (scripts/omarchy-theme-hook.sh) sends it whenever the theme changes.": "这台设备还没有发送它的 Omarchy 主题。它的 theme-set 钩子 (scripts/omarchy-theme-hook.sh) 会在每次换主题时发送。",
   "Draws this device in its Omarchy theme, {name}, and changes with it. Only on this device: the themes above stay for the others.": "用这台设备的 Omarchy 主题 {name} 绘制界面，并随它变化。只在这台设备上：其他设备保留上面的主题。",
-  "Voice": "声音",
-  "Same as Pi": "与 Pi 相同",
-  "The voice of a live call with a Pi pane, from the next call on. Same as Pi uses the voice set in Pi's /openai-settings.": "与 Pi 窗格实时通话时使用的声音，从下一次通话开始生效。“与 Pi 相同”使用 Pi 的 /openai-settings 中设置的声音。",
 };

@@ -387,7 +387,6 @@ public class MainActivity extends BridgeActivity implements PcPage {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(HerdrShellPlugin.class);
-        if (Build.VERSION.SDK_INT >= 33) registerPlugin(AssistantPlugin.class);
         registerPlugin(OvisAuthPlugin.class);
         registerPlugin(OvisClipboardPlugin.class);
         registerPlugin(SaveImagePlugin.class);
@@ -628,8 +627,10 @@ public class MainActivity extends BridgeActivity implements PcPage {
 
                     private WebResourceResponse pageRequest(WebView view, WebResourceRequest request) {
                         Uri url = request.getUrl();
-                        WebResourceResponse blocked = SshWebRequests.blocked(request);
-                        if (blocked != null) return blocked;
+                        // an SSH PC's host at another port would get that PC's gate cookie (SshPcs.otherLoopbackPort)
+                        if (SshPcs.otherLoopbackPort(url.toString())) {
+                            return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", null, new ByteArrayInputStream(new byte[0]));
+                        }
                         if (
                             signingIn &&
                             request.isForMainFrame() &&
@@ -683,8 +684,6 @@ public class MainActivity extends BridgeActivity implements PcPage {
                         // the bundled shell's boot page is the app's own step before the page asked for
                         if (served != null && BundledShell.isBoot(url, BuildConfig.APP_ORIGIN)) return;
                         pageFailed = false;
-                        // a page loading anew has no call going
-                        LiveCallService.stop(MainActivity.this);
                         // WebView reports a main-frame page as started once its response has come: the
                         // PC answered, and the page is on its way however slowly
                         if (watch != null && url != null && PCStore.belongs(url, pc)) watch.answered(SystemClock.elapsedRealtime());
@@ -1120,8 +1119,6 @@ public class MainActivity extends BridgeActivity implements PcPage {
     public void onDestroy() {
         answerTimer.removeCallbacksAndMessages(null);
         if (pageInsets != null) pageInsets.destroy();
-        // the page, and any call it had going, goes with the activity
-        LiveCallService.stop(this);
         super.onDestroy();
     }
 

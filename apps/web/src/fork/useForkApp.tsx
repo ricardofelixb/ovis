@@ -5,12 +5,11 @@ import { pageTitle } from "../lib/headerSessions.ts";
 import { useNotificationState } from "../lib/useNotifications.ts";
 import { useForkNotificationState } from "./notifications.ts";
 import { forgetComputerLogins, useComputerView } from "./computer/computerSettings.ts";
-import { PiVoiceView } from "./voice/PiVoiceView.tsx";
 import { useInboxWidget } from "./inboxWidget.ts";
 
 const ComputerView = lazy(() => import("./computer/ComputerView.tsx").then(({ ComputerView }) => ({ default: ComputerView })));
 
-/** The fork's desktop, phone voice and alert hooks. */
+/** The fork's desktop and alert hooks. */
 export function useForkApp({ machines }: { machines: Machine[] }) {
   const notificationState = useNotificationState();
   useForkNotificationState(notificationState.notifications, notificationState.setNotifications);
@@ -28,7 +27,6 @@ export function useForkApp({ machines }: { machines: Machine[] }) {
   return {
     ...notificationState,
     screenMachineId, setScreenMachineId, machineName, forgetComputerLogins, computerView,
-    phoneVoice: <PiVoiceView />,
   };
 }
 

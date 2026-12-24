@@ -5,7 +5,6 @@ import type { ObservedIngress } from "../../../packages/protocol/protocol.ts";
 import type { DeviceMatch } from "../services/access/devices.ts";
 import type { JoinViewer } from "../services/access/join-notices.ts";
 import { errorResponse } from "../herdr/worded-errors.ts";
-import { PI_VOICE_PATH } from "../../../packages/protocol/pi-voice.ts";
 import { SESSION_PASSIVE_PATH } from "./local-routes.ts";
 import type { RouteRequest } from "./route-request.ts";
 import type { ServerContext } from "./dispatch.ts";
@@ -63,7 +62,7 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
   }
   const requestShape = { loopback, forwarded, funnel, tailscaleLogin, forwardedFor, serveOnly };
   const calls = pathname.startsWith("/api/") || isNextApi(pathname);
-  const apiPath = pathname === PI_VOICE_PATH || pathname === "/ws" || calls;
+  const apiPath = pathname === "/ws" || calls;
   const identity = relayPeer === undefined
     ? await identityOf(token === "" && pairedDevice === null && isServeOwnerRequest(requestShape) && apiPath, requestHost,
       // only the shape decideAccess could let in by login: from loopback, one tailnet address, not Funnel
@@ -120,9 +119,9 @@ export async function admitRequest(request: Request, headers: Headers, ctx: Serv
   if (requiresAuth(pathname) && !authenticated) {
     setRequestRoute("auth-refusal");
     // a script's Bearer guess is told to wait; a browser's cookie gets the usual 401 and its sign-in form
-    if (presented === "held" && pathname !== "/ws" && pathname !== PI_VOICE_PATH && request.headers.has("authorization")) return presentedTokenHeld(client);
+    if (presented === "held" && pathname !== "/ws" && request.headers.has("authorization")) return presentedTokenHeld(client);
     // this PC's own window is told what it cannot read (the file, the folder), where any other caller hears the general words
-    return pathname === "/ws" || pathname === PI_VOICE_PATH ? new Response("unauthorized", { status: 401 })
+    return pathname === "/ws" ? new Response("unauthorized", { status: 401 })
       : unauthorizedJson(access.level === "none" ? access.reason : "token_required", ownWindow ? devices.accountError : null);
   }
 

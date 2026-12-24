@@ -1,4 +1,4 @@
-import { afterEach, expect, expectTypeOf, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,8 +8,7 @@ import { PI_ASK_BRIDGE_DIRECTORY, PI_ASK_EVENTS } from "../../../../packages/pro
 import { createPiAskBridge } from "../../integrations/pi-ask.ts";
 import { transcriptPage } from "../../panes/transcript-pages.ts";
 import { capturePiDeliveryAnchorAttempt, matchPiDeliveries } from "./pi-delivery.ts";
-import type { agentGet } from "../../herdr/client.ts";
-import { piTranscriptPath, piVoiceSocketCandidates, type PiTranscriptOptions } from "./pi.ts";
+import { piTranscriptPath } from "./pi.ts";
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
@@ -50,13 +49,6 @@ function fixture() {
     sessionManager: { getSessionFile: () => file, getBranch: () => branch } });
   return { path, start, resolve, socketPath, bus, bridge };
 }
-
-it("requires the full terminal record for transcript checks but only the Pi label for voice", () => {
-  type Agent = Awaited<ReturnType<typeof agentGet>>;
-  type Voice = NonNullable<Parameters<typeof piVoiceSocketCandidates>[1]>;
-  expectTypeOf<PiTranscriptOptions["agent"]>().toEqualTypeOf<Agent | null | undefined>();
-  expectTypeOf<Voice["agent"]>().toEqualTypeOf<Pick<Agent, "agent"> | null | undefined>();
-});
 
 unix("an empty live branch cannot select the abandoned file tail", async () => {
   const f = fixture();

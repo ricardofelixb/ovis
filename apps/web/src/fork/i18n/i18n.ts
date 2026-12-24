@@ -7,7 +7,6 @@ export const FORK_I18N = {
     "What this fork adds to Ovis. Each choice is this device's own unless it says otherwise.": "このフォークが Ovis に加える機能です。特に記載がない限り、各設定はこのデバイスだけに適用されます。",
     "Your pull requests and the ones waiting for your review, from every GitHub account gh is signed in to on this PC.": "この PC の gh でサインインしているすべての GitHub アカウントの、自分のプルリクエストとレビュー待ちのもの。",
     "Markdown notes in ~/Notes on this PC, for you and your agents.": "この PC の ~/Notes にある Markdown ノート。あなたとエージェントのためのものです。",
-    "A call button in a Pi pane, to talk with it live.": "Pi ペインでライブで話すための通話ボタン。",
     "Sub-agents send no alerts; the agent that started them still does. On every device.": "サブエージェントは通知を送りません。起動したエージェントは引き続き通知します。すべてのデバイスに適用されます。",
     "Buttons, cards and panels with square corners.": "ボタン、カード、パネルの角を直角にします。",
     "Chat and terminal switch from the More menu, not from a button in the header.": "チャットとターミナルの切り替えを、ヘッダーのボタンではなくその他メニューから行います。",
@@ -32,7 +31,6 @@ export const FORK_I18N = {
     "Hide logo": "ロゴを隠す",
     "Sub-agent tabs fold under the agent that started them.": "サブエージェントのタブは、起動したエージェントのタブの下にまとめられます。",
     "Hide the Ovis logo in the sidebar.": "サイドバーの Ovis ロゴを隠します。",
-    "Pi live voice": "Pi ライブ音声",
     "Computer view": "コンピューター表示",
   },
   ko: {
@@ -42,7 +40,6 @@ export const FORK_I18N = {
     "What this fork adds to Ovis. Each choice is this device's own unless it says otherwise.": "이 포크가 Ovis에 더하는 기능입니다. 따로 적혀 있지 않으면 각 설정은 이 기기에만 적용됩니다.",
     "Your pull requests and the ones waiting for your review, from every GitHub account gh is signed in to on this PC.": "이 PC의 gh로 로그인한 모든 GitHub 계정의 내 풀 리퀘스트와 리뷰를 기다리는 풀 리퀘스트.",
     "Markdown notes in ~/Notes on this PC, for you and your agents.": "이 PC의 ~/Notes에 있는 Markdown 노트. 나와 에이전트를 위한 것입니다.",
-    "A call button in a Pi pane, to talk with it live.": "Pi 창에서 실시간으로 대화하는 통화 버튼.",
     "Sub-agents send no alerts; the agent that started them still does. On every device.": "서브 에이전트는 알림을 보내지 않고, 이를 시작한 에이전트는 계속 보냅니다. 모든 기기에 적용됩니다.",
     "Buttons, cards and panels with square corners.": "버튼, 카드, 패널의 모서리를 각지게 합니다.",
     "Chat and terminal switch from the More menu, not from a button in the header.": "채팅과 터미널을 헤더의 버튼이 아니라 더보기 메뉴에서 전환합니다.",
@@ -67,7 +64,6 @@ export const FORK_I18N = {
     "Hide logo": "로고 숨기기",
     "Sub-agent tabs fold under the agent that started them.": "서브 에이전트 탭은 자신을 시작한 에이전트 아래로 접힙니다.",
     "Hide the Ovis logo in the sidebar.": "사이드바에서 Ovis 로고를 숨깁니다.",
-    "Pi live voice": "Pi 실시간 음성",
     "Computer view": "컴퓨터 보기",
   },
   zh: {
@@ -77,7 +73,6 @@ export const FORK_I18N = {
     "What this fork adds to Ovis. Each choice is this device's own unless it says otherwise.": "此分支为 Ovis 添加的功能。除非另有说明，每项设置仅适用于此设备。",
     "Your pull requests and the ones waiting for your review, from every GitHub account gh is signed in to on this PC.": "此电脑上 gh 已登录的所有 GitHub 账号中，你的拉取请求以及等待你审查的拉取请求。",
     "Markdown notes in ~/Notes on this PC, for you and your agents.": "此电脑 ~/Notes 中的 Markdown 笔记，供你和你的智能体使用。",
-    "A call button in a Pi pane, to talk with it live.": "Pi 窗格中的通话按钮，用于实时对话。",
     "Sub-agents send no alerts; the agent that started them still does. On every device.": "子智能体不发送提醒；启动它们的智能体仍会发送。适用于所有设备。",
     "Buttons, cards and panels with square corners.": "按钮、卡片和面板使用直角。",
     "Chat and terminal switch from the More menu, not from a button in the header.": "通过“更多”菜单而不是标题栏按钮切换聊天和终端。",
@@ -102,7 +97,6 @@ export const FORK_I18N = {
     "Hide logo": "隐藏标志",
     "Sub-agent tabs fold under the agent that started them.": "子智能体的标签页会折叠到启动它们的智能体下。",
     "Hide the Ovis logo in the sidebar.": "隐藏侧边栏中的 Ovis 标志。",
-    "Pi live voice": "Pi 实时语音",
     "Computer view": "电脑视图",
   },
 };

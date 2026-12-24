@@ -39,10 +39,8 @@ import { isReportableWindowError } from "./lib/uncaughtErrors.ts";
 import "./lib/viewport.ts";
 import { watchSheetExits } from "./lib/sheets.ts";
 import { startFoldRail } from "./lib/foldRail.ts";
-import { bootAssistantCall } from "./fork/assistant/callPage.ts";
 // Import fork override sheets separately after all components; vite.config.ts leaves them unlayered so they override Tailwind utilities.
 import "./fork/chat/chat.css";
-import "./fork/chat/composer.css";
 import "./fork/component-overrides.css";
 import "./fork/styles.css";
 
@@ -90,7 +88,6 @@ window.addEventListener("unhandledrejection", (event) => console.error("Ovis: un
 // SettingsProvider, which may be what threw.
 function renderApp(): Root {
   const root = createRoot(mount);
-  if (bootAssistantCall()) return root;
   root.render(
     <StrictMode>
       <RenderBoundary resetKey={null} fallback={(_retry, error) => <AppCrash error={error} />}>

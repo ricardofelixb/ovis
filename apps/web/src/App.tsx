@@ -280,7 +280,7 @@ export function App() {
   const { settingsOpen, setSettingsOpen, settingsLinkPage, setSettingsLinkPage, settingsLinkSection, setSettingsLinkSection, settingsPage, settingsSection, setSettingsSection, closeSettings, closeSettingsForLanding, onSettingsPage } = useSettingsDialog(initialLink);
   const { newSessionOpen, setNewSessionOpen, newPrefill, setNewPrefill, newFields, setNewFields, pendingCreate, newSessionPending, newTab, setNewTab, sessionHistory, setSessionHistory, worktreeFor, setWorktreeFor } = useNewSessionState({ initialLink, watching: auth?.role === "watch" });
   const { connected, setConnected, connectedBefore, setConnectedBefore, paneLost, outputStopped, setOutputStopped, reportedBy, setReportedBy } = useConnectionChip();
-  const { notifications, setNotifications, pushOn, setPushOn, pushOnRef, screenMachineId, setScreenMachineId, machineName, forgetComputerLogins, computerView, phoneVoice } = useForkApp({ machines });
+  const { notifications, setNotifications, pushOn, setPushOn, pushOnRef, screenMachineId, setScreenMachineId, machineName, forgetComputerLogins, computerView } = useForkApp({ machines });
   const { receive: receivePreferences, saveError: settingsSaveError, paused: settingsSavePaused, retrying: settingsSaveRetrying, retry: retrySettingsSave, resubscribed: preferencesResubscribed, disconnected: preferencesDisconnected, closed: preferencesClosed, known: sharedSettingsKnown, cut: preferencesCut } = usePreferencesSync(locked === false);
   useSettingsCount(sharedSettingsKnown, preferencesCut);
   useTabLabelLearning(machines, settings.autoTabNames, auth?.role === "watch");
@@ -947,7 +947,7 @@ export function App() {
       </PaneOpenContext.Provider>
       </PanePressContext.Provider>
 
-      <AppDialogs assistantMachines={allMachines}
+      <AppDialogs
         hiddenMachines={hiddenMachines} auth={auth} security={security} readBridgeHealth={readBridgeHealth} machineSessions={machineSessions}
         machines={machines} selectedMachineId={selectedMachineId} selectedMachine={selectedMachine} snapshot={snapshot} machinesRef={machinesRef}
         newSessionMachineId={newSessionMachineId} viewOnly={viewOnly} health={health} shownHealth={shownHealth} readLocalHealth={readLocalHealth} updates={updates}
@@ -970,7 +970,6 @@ export function App() {
         onCloseWorkspacePr={() => setWorkspacePrDialog(null)}
         onOpenGitUrl={openNewGitUrl}
         onOpenNewWorkspace={() => openNewOn(selectedMachineId)} />
-      {phoneVoice}
     </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
     </RosterActivity>
     </PagePcs>

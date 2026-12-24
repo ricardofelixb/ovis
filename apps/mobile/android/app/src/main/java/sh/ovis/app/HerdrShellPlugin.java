@@ -17,7 +17,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.util.function.Consumer;
 
 @CapacitorPlugin(name = "HerdrShell", permissions = {
     @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
@@ -27,13 +26,6 @@ public class HerdrShellPlugin extends Plugin {
     // the channel and icon of push alerts (ovis-push), so both kinds look the same
     private static final String CHANNEL = "agent-alerts";
     private static final String TAP = "sh.ovis.app.ALERT_TAP";
-
-    /** Hang up or Mute on the live call's notification, for this window's call to act on. */
-    private final Consumer<String> callActions = action -> {
-        JSObject event = new JSObject();
-        event.put("action", action);
-        notifyListeners("liveCallAction", event);
-    };
 
     /** Capacitor loads its plugins before the WebView's first page: what that page must have from its start is added here. */
     @Override
@@ -121,31 +113,6 @@ public class HerdrShellPlugin extends Plugin {
         call.resolve();
     }
 
-    /** A live call has the microphone: keep it going out of sight, under a notification of title and body. */
-    @PluginMethod
-    public void liveCallStarted(PluginCall call) {
-        // the window whose page has the call takes the notification's buttons
-        LiveCallService.onAction = callActions;
-        try {
-            LiveCallService.start(getActivity(), call.getString("title", "Ovis"), call.getString("body", ""),
-                call.getString("mute", "Mute"), call.getString("unmute", "Unmute"));
-        } catch (RuntimeException outOfSight) {
-            // the app left view before the microphone was allowed: the call goes on only while it is in view
-        }
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void liveCallEnded(PluginCall call) {
-        LiveCallService.stop(getActivity());
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void liveCallMuted(PluginCall call) {
-        LiveCallService.setMuted(call.getBoolean("muted", false));
-        call.resolve();
-    }
     private final PCStore.Openings openings = new PCStore.Openings();
 
     @PluginMethod
@@ -309,7 +276,6 @@ public class HerdrShellPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         openings.cancel();
-        if (LiveCallService.onAction == callActions) LiveCallService.onAction = null;
         super.handleOnDestroy();
     }
 

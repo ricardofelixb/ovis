@@ -26,7 +26,6 @@ describe("fork settings compatibility", () => {
     expect(loadSettings().keyBarItems).not.toContainEqual({ type: "modifier", modifier: "super" });
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: false, moreViewToggle: false, foldSubAgents: false, hideBrand: false,
-      piLiveVoice: false,
       computerView: false, pullRequests: false, notes: false });
   });
 
@@ -35,7 +34,6 @@ describe("fork settings compatibility", () => {
     records.set("ovis:settings", raw);
     expect(loadSettings()).toMatchObject({ phoneTabs: "row",
       squareCorners: true, moreViewToggle: true, foldSubAgents: true, hideBrand: true,
-      piLiveVoice: true,
       computerView: true, pullRequests: true, notes: true });
     expect(loadSettings().keyBarItems).toContainEqual({ type: "modifier", modifier: "super" });
     expect(records.get("ovis:settings")).toBe(raw);
@@ -57,7 +55,20 @@ describe("fork settings compatibility", () => {
     records.set("ovis:settings", JSON.stringify(retired));
     records.set("ovis:fork-settings", JSON.stringify({ notes: false, ...retired }));
     const settings = loadSettings();
-    expect(settings).toMatchObject({ squareCorners: true, piLiveVoice: true, computerView: true, notes: false });
+    expect(settings).toMatchObject({ squareCorners: true, computerView: true, notes: false });
+    expect(saveSettings(settings)).toBe(true);
+    for (const record of [settings, JSON.parse(records.get("ovis:settings")!), JSON.parse(records.get("ovis:fork-settings")!)]) {
+      for (const key of Object.keys(retired)) expect(record).not.toHaveProperty(key);
+    }
+    expect(loadSettings()).toEqual(settings);
+  });
+
+  it("ignores retired live voice settings, still migrates a record only liveVoice marks, and drops them on save", () => {
+    const retired = { liveVoice: "cedar", piLiveVoice: false };
+    records.set("ovis:settings", JSON.stringify(retired));
+    records.set("ovis:fork-settings", JSON.stringify({ notes: false, ...retired }));
+    const settings = loadSettings();
+    expect(settings).toMatchObject({ squareCorners: true, computerView: true, notes: false });
     expect(saveSettings(settings)).toBe(true);
     for (const record of [settings, JSON.parse(records.get("ovis:settings")!), JSON.parse(records.get("ovis:fork-settings")!)]) {
       for (const key of Object.keys(retired)) expect(record).not.toHaveProperty(key);
@@ -138,6 +149,6 @@ describe("fork settings compatibility", () => {
   it("does not apply the migration to an upstream record or accept malformed switches", () => {
     records.set("ovis:settings", JSON.stringify({ theme: "dark", phoneTabs: "row" }));
     expect(loadSettings()).toMatchObject({ phoneTabs: "row", squareCorners: false });
-    expect(sanitizeSettings({ squareCorners: "true", piLiveVoice: 1 })).toMatchObject({ squareCorners: false, piLiveVoice: false });
+    expect(sanitizeSettings({ squareCorners: "true", computerView: 1 })).toMatchObject({ squareCorners: false, computerView: false });
   });
 });

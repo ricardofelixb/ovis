@@ -1,9 +1,7 @@
 import type { ServerContext } from "../../routes/dispatch.ts";
 import { jsonResponse, setRequestRoute } from "../../platform/http.ts";
 import { sameOrigin } from "../../services/access/machine-security.ts";
-import { PI_VOICE_PATH, PI_VOICE_STATUS_PATH } from "../../../../packages/protocol/pi-voice.ts";
 import { handleScreenOpen, handleScreenRequest, isScreenPath } from "./screen.ts";
-import { handlePiVoiceRequest } from "../services/pi-voice.ts";
 import { handleGithubAction, handleGithubFiles, handleGithubPull, handleGithubPulls } from "./github.ts";
 import { handleGithubClone } from "./github-clone.ts";
 import { handleNotes } from "./notes.ts";
@@ -29,7 +27,7 @@ export function routeForkScreen(request: Request, url: URL, ctx: ServerContext, 
 }
 
 /** Called only after upstream's authentication, origin, drive and observe guards. */
-export function routeForkApi(request: Request, url: URL, ctx: ServerContext, caller: { readOnly: boolean; deviceId: string | undefined; headers: Headers }): Promise<Response | undefined> | null {
+export function routeForkApi(request: Request, url: URL, ctx: ServerContext, caller: { readOnly: boolean; deviceId: string | undefined }): Promise<Response | undefined> | null {
   const { pathname } = url;
   if (pathname === "/api/fork/github/clone") { setRequestRoute(pathname); ctx.timeout(request, 0); return handleGithubClone(request, url, caller.readOnly, () => ctx.services.core.clientSnapshot()); }
   if (pathname === "/api/fork/github/pull/action") { setRequestRoute(pathname); ctx.timeout(request, 45); return handleGithubAction(request, caller.readOnly); }
@@ -39,16 +37,5 @@ export function routeForkApi(request: Request, url: URL, ctx: ServerContext, cal
   if (pathname === "/api/fork/notes" || pathname === "/api/fork/notes/file") { setRequestRoute(pathname); return handleNotes(request, url, caller.readOnly); }
   if (pathname === FORK_PANE_VIEW_PATH) { setRequestRoute(pathname); return handlePaneView(request, caller.readOnly, (id) => ctx.services.core.machines?.endpoint(id)); }
   if (pathname === INBOX_WIDGET_PATH) { setRequestRoute(pathname); return handleInboxWidget(request, ctx.services.core.push, caller.deviceId ?? null); }
-  if (pathname !== PI_VOICE_PATH && pathname !== PI_VOICE_STATUS_PATH) return null;
-  return (async () => {
-    const machines = ctx.services.core.machines;
-    const machineId = pathname === PI_VOICE_PATH ? url.searchParams.get("machine_id") : null;
-    if (machineId && machineId !== "local") {
-      const endpoint = machines?.endpoint(machineId);
-      if (!endpoint) return jsonResponse({ error: { code: "machine_offline", message: "This PC is disconnected" } }, 503);
-      const machine = { endpoint, track: (close: () => void) => machines!.trackTerminal(machineId, close) };
-      return handlePiVoiceRequest(request, url, (request, options) => ctx.upgrade(request, options), ctx.services.piVoice, { ...caller, machine });
-    }
-    return handlePiVoiceRequest(request, url, (request, options) => ctx.upgrade(request, options), ctx.services.piVoice, caller);
-  })();
+  return null;
 }

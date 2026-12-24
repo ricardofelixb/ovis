@@ -9,7 +9,6 @@ import { admitRequest } from "./request-admission.ts";
 import { pcRoutes } from "./machine-routes.ts";
 import type { Server } from "bun";
 import { routeForkApi, routeForkScreen } from "../fork/routes/routes.ts";
-import type { PiVoiceSocketData } from "../fork/services/pi-voice.ts";
 import type { ForkServices, ForkSocketData } from "../fork/routes/services.ts";
 import type { ClientConnectionLog } from "./client-connection-log.ts";
 import type { RequestLog } from "./request-log.ts";
@@ -130,7 +129,7 @@ export interface RequestServices extends ForkServices {
 export interface ServerContext {
   requestIP(request: Request): { address: string } | null;
   timeout(request: Request, seconds: number): void;
-  upgrade(request: Request, options: { headers?: Bun.HeadersInit; data: SocketData | PiVoiceSocketData }): boolean;
+  upgrade(request: Request, options: { headers?: Bun.HeadersInit; data: SocketData }): boolean;
   readonly port: number | undefined;
   /** `serverId`: the relay identity the device signed in to, which a `link` must name (docs/account.md). */
   readonly peer: { kind: "socket" } | { kind: "relay"; device: DeviceMatch; sessionId: string; serverId: string; key: string };
@@ -161,7 +160,6 @@ function forkRoutes(route: RouteRequest): RouteAnswer | Promise<RouteAnswer> {
   return routeForkScreen(route.request, route.url, route.ctx, route.readOnly) ?? routeForkApi(route.request, route.url, route.ctx, {
     readOnly: route.readOnly,
     deviceId: route.access.level === "full" ? route.access.device?.id : undefined,
-    headers: route.headers,
   }) ?? NO_ROUTE;
 }
 

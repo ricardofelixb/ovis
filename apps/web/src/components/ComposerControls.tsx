@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { AudioLines, ArrowUp, ClipboardPaste, LoaderCircle, Plus, Square } from "lucide-react";
+import { ArrowUp, ClipboardPaste, LoaderCircle, Plus, Square } from "lucide-react";
 
 import type { AgentStatus, PlanSummary } from "../../../../packages/protocol/protocol.ts";
 import { isTaskAgent } from "../../../../packages/protocol/task-agents.ts";
@@ -7,7 +7,6 @@ import { useT } from "../lib/i18n.ts";
 import { Artifacts } from "./Artifacts.tsx";
 import { BackgroundTasks } from "./BackgroundTasks.tsx";
 import {
-  COMPOSER_ACTION_BASE_CLS,
   COMPOSER_CONTROLS_LEFT_CLS,
   COMPOSER_CONTROLS_RIGHT_CLS,
   COMPOSER_ICON_BTN_CLS,
@@ -136,8 +135,7 @@ export function ComposerLeftControls({
 
 export interface ComposerSendStopProps {
   /** Send, or Stop while the agent works and nothing waits to go */
-  action: "send" | "stop" | "voice";
-  onVoice: () => void;
+  sendShown: boolean;
   sending: boolean;
   stopDisabled: boolean;
   sendDisabled: boolean;
@@ -146,11 +144,11 @@ export interface ComposerSendStopProps {
 }
 
 /** The card's last row, right of the status: Send, or Stop in the same place. */
-export function ComposerSendStop({ action, onVoice, sending, stopDisabled, sendDisabled, onStop, onSend }: ComposerSendStopProps) {
+export function ComposerSendStop({ sendShown, sending, stopDisabled, sendDisabled, onStop, onSend }: ComposerSendStopProps) {
   const t = useT();
   return (
     <div className={COMPOSER_CONTROLS_RIGHT_CLS}>
-      {action === "stop" ? (
+      {!sendShown ? (
         <button
           type="button"
           className={COMPOSER_STOP_CLS}
@@ -163,11 +161,6 @@ export function ComposerSendStop({ action, onVoice, sending, stopDisabled, sendD
           onClick={onStop}
         >
           <Square aria-hidden="true" />
-        </button>
-      ) : action === "voice" ? (
-        <button type="button" className={`${COMPOSER_ACTION_BASE_CLS} composer-voice text-primary-text`} aria-label={t("Start live voice")} title={t("Start live voice")}
-          onPointerDown={(event) => event.preventDefault()} onClick={onVoice}>
-          <AudioLines aria-hidden="true" />
         </button>
       ) : (
         <button

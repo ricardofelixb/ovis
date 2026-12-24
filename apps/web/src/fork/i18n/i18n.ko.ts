@@ -16,7 +16,4 @@ export const FORK_KO: Record<string, string> = {
   "Follow Omarchy": "Omarchy 따라가기",
   "This device has not sent its Omarchy theme. Its theme-set hook (scripts/omarchy-theme-hook.sh) sends it whenever the theme changes.": "이 기기는 아직 Omarchy 테마를 보내지 않았습니다. theme-set 훅(scripts/omarchy-theme-hook.sh)이 테마가 바뀔 때마다 보냅니다.",
   "Draws this device in its Omarchy theme, {name}, and changes with it. Only on this device: the themes above stay for the others.": "이 기기를 Omarchy 테마 {name}(으)로 그리고 테마가 바뀌면 따라 바꿉니다. 이 기기에서만: 다른 기기는 위의 테마를 유지합니다.",
-  "Voice": "음성",
-  "Same as Pi": "Pi와 같음",
-  "The voice of a live call with a Pi pane, from the next call on. Same as Pi uses the voice set in Pi's /openai-settings.": "Pi 창과의 실시간 통화에서 쓰는 음성으로, 다음 통화부터 적용됩니다. \"Pi와 같음\"은 Pi의 /openai-settings에서 정한 음성을 씁니다.",
 };
