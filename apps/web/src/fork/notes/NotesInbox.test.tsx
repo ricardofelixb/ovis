@@ -86,13 +86,14 @@ test("a note on its way when the list is refused stays off the screen", async ()
   await act(async () => { closeNote(); setPlace("workspaces"); });
 });
 
-test("a note left unsaved by a sign-out is saved, and its text is not kept", async () => {
+test("a sign-out waits for a note's last save, and its text is not kept", async () => {
   window.localStorage.setItem("ovis:settings", JSON.stringify({ notes: true }));
   const saved: string[] = [];
+  let accept: () => void = () => {};
   let read: Promise<Response> | null = null;
   page.setGlobals({ ResizeObserver: page.window.ResizeObserver, fetch: async (url: string, init?: RequestInit) => {
     if (url === "/api/fork/notes") return Response.json({ notes: [note("", "Todo", 4)] });
-    if (init?.method === "PUT") { saved.push(url); return Response.json({ path: "Todo.md", updated_at: "2026-01-05T00:00:00Z", text: "a private line" }); }
+    if (init?.method === "PUT") { saved.push(url); await new Promise<void>((resolve) => { accept = resolve; }); return Response.json({ path: "Todo.md", updated_at: "2026-01-05T00:00:00Z", text: "a private line" }); }
     return read ?? Response.json({ path: "Todo.md", updated_at: "2026-01-04T00:00:00Z", text: "" });
   } });
   setPlace("notes");
@@ -102,8 +103,14 @@ test("a note left unsaved by a sign-out is saved, and its text is not kept", asy
   await actUntil(() => page.container.querySelector(".ProseMirror") !== null);
   const editor = (page.one(".ProseMirror") as HTMLElement & { editor: { commands: { insertContent(text: string): void } } }).editor;
   await act(async () => editor.commands.insertContent("a private line"));
-  await act(async () => forgetPlaceLists());
+  let ready = false;
+  let left: Promise<void> = Promise.resolve();
+  await act(async () => { left = forgetPlaceLists().then(() => { ready = true; }); });
   await actUntil(() => saved.length === 1);
+  // the sign-in ends only once the PC has the note
+  expect(ready).toBe(false);
+  await act(async () => { accept(); await left; });
+  expect(saved).toHaveLength(1);
   read = new Promise<Response>(() => {});
   await act(async () => setPlace("notes"));
   await act(async () => openNote("Todo.md"));

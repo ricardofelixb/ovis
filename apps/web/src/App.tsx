@@ -380,7 +380,8 @@ export function App() {
     setPushOn(false);
     resetPushHealth();
     forgetComputerLogins();
-    forgetPlaceLists();
+    // before signOut: a note's last save needs the cookie too
+    await forgetPlaceLists();
     let reload = false;
     try {
       ({ reload } = await endSignIn(auth?.via));

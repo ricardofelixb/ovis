@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 afterEach(() => page.close());
 
-test("the hosted app keeps each PC's list apart, and a sign-out forgets them all", () => {
+test("the hosted app keeps each PC's list apart, and a sign-out forgets them all", async () => {
   list.set(["on A"]);
   page.window.happyDOM.setURL(pc(B));
   expect(list.read()).toBeNull();
@@ -21,7 +21,7 @@ test("the hosted app keeps each PC's list apart, and a sign-out forgets them all
   page.window.happyDOM.setURL(pc(A));
   expect(list.read()).toEqual(["on A"]);
   window.localStorage.setItem("ovis:other", "stays");
-  forgetPlaceLists();
+  await forgetPlaceLists();
   expect(list.read()).toBeNull();
   expect(Object.keys(window.localStorage)).toEqual(["ovis:other"]);
 });

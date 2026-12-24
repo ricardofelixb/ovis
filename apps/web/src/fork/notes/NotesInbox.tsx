@@ -35,7 +35,9 @@ const useOpen = () => useSyncExternalStore(subscribe, () => open, () => null);
 function setNotes(next: Note[]): void { notes = next; keepNotes(next); }
 /** A device that may no longer read the notes keeps none of them. */
 export function forgetNotes(): void { notes = null; listRead = false; forgotten++; files.clear(); keepNotes(null); emit(); }
-onPlaceListsForgotten(() => { open = null; forgetNotes(); });
+/** Saves what the open note has unsaved. */
+let saveOpen: (() => Promise<void>) | null = null;
+onPlaceListsForgotten(() => { const saved = saveOpen?.(); open = null; forgetNotes(); return saved; });
 
 /** A note as the server now has it: kept, and moved to the top of the list. */
 function kept(file: NoteFile, was = file.path): void {
@@ -195,21 +197,25 @@ function NotePage({ path, wide, watching, onClose }: { path: string; wide: boole
     return () => { cancelled = true; };
   }, [path, t, tries]);
 
+  /** the last save, until the PC has it */
+  const saving = useRef(Promise.resolve());
   const flush = useCallback((keepalive = false): Promise<void> => {
     clearTimeout(timer.current);
     const read = pending.current;
-    if (read === null) return Promise.resolve();
+    if (read === null) return saving.current;
     pending.current = null;
     const text = read();
-    if (text === saved.current) return Promise.resolve();
+    if (text === saved.current) return saving.current;
     saved.current = text;
     const at = where.current;
-    return saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => { saved.current = null; setFailed(t("Not saved: check the connection")); });
+    return saving.current = saveNote(at, text, keepalive).then((next) => { keep(next, at); setFailed(null); }, () => { saved.current = null; setFailed(t("Not saved: check the connection")); });
   }, [keep, t]);
   useEffect(() => {
     const hidden = () => { if (document.visibilityState === "hidden") void flush(true); };
     document.addEventListener("visibilitychange", hidden);
-    return () => { document.removeEventListener("visibilitychange", hidden); void flush(true); };
+    const save = () => flush(true);
+    saveOpen = save;
+    return () => { if (saveOpen === save) saveOpen = null; document.removeEventListener("visibilitychange", hidden); void flush(true); };
   }, [flush]);
   // A new note asks for its name on the first loaded render, not on later edits.
   const titleOffered = useRef(false);
