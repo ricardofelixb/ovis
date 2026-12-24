@@ -1,32 +1,69 @@
-import { afterAll, beforeAll, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import type { ConversationPart } from "../../../../../packages/protocol/protocol.ts";
 import { Turn } from "../../components/ChatTurn.tsx";
-import { Markdown } from "../../components/Markdown.tsx";
-import { openPage } from "../../lib/page.fixture.ts";
+import { InlineImagesContext, InlineMarkdown, Markdown } from "../../components/Markdown.tsx";
+import { CollieNamesContext, WorktreeWords } from "../../lib/collieWords.ts";
+import { OpenFileContext } from "../../lib/filePaths.ts";
+import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { SettingsProvider } from "../../lib/settings.ts";
-import { MarkdownTextContext, turnWords, WordFade } from "./wordFade.ts";
+import { FadePart, MarkdownTextContext, WordFade } from "./wordFade.ts";
 
 // bun's navigator has no languages; the i18n under the code block's copy button reads them
 const saved = Object.getOwnPropertyDescriptor(navigator, "languages");
 beforeAll(() => Object.defineProperty(navigator, "languages", { configurable: true, value: ["en"] }));
 afterAll(() => { if (saved) Object.defineProperty(navigator, "languages", saved); else Reflect.deleteProperty(navigator, "languages"); });
 
-/** The delays in the order the page shows them, each with the element it sits on. */
-function fades(text: string): { tag: string; delay: number }[] {
-  const fade = new WordFade();
-  const words = turnWords({ role: "assistant", parts: [{ kind: "text", text }] } as never);
-  fade.update(0, words, true, false, 0);
-  const draw = { text: (run: string, place: string) => fade.text(run, place), piece: (place: string) => fade.piece(place) };
-  const html = renderToStaticMarkup(<SettingsProvider><MarkdownTextContext.Provider value={draw}><Markdown>{text}</Markdown></MarkdownTextContext.Provider></SettingsProvider>);
-  return [...html.matchAll(/<(\w+)[^>]*data-fork-fade=""[^>]*animation-delay:(\d+)ms/g)].map((match) => ({ tag: match[1]!, delay: Number(match[2]) }));
+const say = (text: string): ConversationPart => ({ kind: "text", text });
+
+function reply(parts: ConversationPart[], props: Partial<ComponentProps<typeof Turn>> = {}): ReactNode {
+  return <SettingsProvider><OpenFileContext.Provider value={() => {}}>
+    <Turn paneId="test" turn={{ role: "assistant", ts: null, parts }} rowKey="answer"
+      live={false} waiting={false} showThinking={false} arrived animateReplyWords {...props} />
+  </OpenFileContext.Provider></SettingsProvider>;
 }
+
+/** The fades of a reply that arrives whole, in the order the page shows them, each with the element it sits on. */
+function fades(text: string, props?: Partial<ComponentProps<typeof Turn>>): { tag: string; container: boolean; delay: number }[] {
+  const html = renderToStaticMarkup(reply([say(text)], props));
+  return [...html.matchAll(/<(\w+)[^>]*data-fork-fade="(\w*)"[^>]*animation-delay:(-?\d+)ms/g)]
+    .map((match) => ({ tag: match[1]!, container: match[2] === "container", delay: Number(match[3]) }));
+}
+
+const LEAF = "[data-fork-fade]:not([data-fork-fade='container'])";
+
+/**
+ * When each character of the reply starts to fade, on the test's clock: an animation runs from the moment its element
+ * is mounted, so one mounted again counts from then. null: drawn as it is, with no fade.
+ */
+function reader(page: Page, clock: () => number) {
+  const born = new Map<Element, number>();
+  return (): { char: string; start: number | null }[] => {
+    for (const element of page.container.querySelectorAll("[data-fork-fade]")) if (!born.has(element)) born.set(element, clock());
+    return [...page.container.querySelectorAll(".chat-turn-agent > .markdown")].flatMap((root) => {
+      const chars: { char: string; start: number | null }[] = [];
+      const walk = (node: Node): void => {
+        if (node.nodeType !== 3) { node.childNodes.forEach(walk); return; }
+        const piece = node.parentElement!.closest(LEAF);
+        const delay = /(-?\d+)ms/.exec(piece?.getAttribute("style") ?? "")?.[1];
+        for (const char of node.textContent!.replace(/\s/g, "")) chars.push({ char, start: piece === null ? null : born.get(piece)! + Number(delay) });
+      };
+      walk(root as unknown as Node);
+      return chars;
+    });
+  };
+}
+
+const rising = (values: readonly number[]): void => expect(values).toEqual([...values].sort((a, b) => a - b));
 
 it("a bullet, inline code and a code block fade in their turn after the words before them", () => {
   const shown = fades("Some words first.\n\n- item with `code`\n\n```ts\nconst x = 1;\n```\n\nAfter.");
   const delays = shown.map((piece) => piece.delay);
   expect(delays).toEqual([...delays].sort((a, b) => a - b));
   expect(shown.map((piece) => piece.tag)).toEqual(["span", "span", "span", "li", "span", "span", "span", "div", "span"]);
+  expect(shown.map((piece) => piece.container)).toEqual([false, false, false, true, false, false, false, false, false]);
 });
 
 it.each([
@@ -93,4 +130,173 @@ it("staggers a reply that arrives whole, without fading the user's message", asy
     expect(words.map((word) => word.getAttribute("style")?.match(/\d+ms/)?.[0])).toEqual(["0ms", "60ms", "120ms", "180ms"]);
     expect(page.one(".chat-turn-user").querySelector("[data-fork-fade]")).toBeNull();
   } finally { await page.close(); }
+});
+
+it.each([
+  ["a list", "Before.\n\n- First item\n  - Nested item\n- Last item", 3],
+  ["a quote holding a list", "Before.\n\n> Quoted words.\n>\n> - Item words", 2],
+  ["an alert", "Before.\n\n> [!NOTE]\n> Alert words.", 1],
+  ["a table", "Before.\n\n| First | Second |\n| --- | --- |\n| Third | Last |", 1],
+])("reveals %s with its first word, and fades no word twice", async (_label, text, containers) => {
+  const page = openPage();
+  try {
+    await page.render(reply([say(text)]));
+    const boxes = [...page.container.querySelectorAll("[data-fork-fade='container']")];
+    expect(boxes).toHaveLength(containers);
+    // a frame takes no turn of its own: it shows as its first word starts, after every word ahead of it
+    for (const box of boxes) expect(box.getAttribute("style")).toBe(box.querySelector(LEAF)!.getAttribute("style"));
+    const words = [...page.container.querySelectorAll(LEAF)];
+    expect(words.filter((word) => word.parentElement!.closest(LEAF) !== null)).toEqual([]);
+    expect(words.map((word) => word.getAttribute("style")?.match(/\d+ms/)?.[0])).toEqual(words.map((_, index) => `${index * 60}ms`));
+  } finally { await page.close(); }
+});
+
+describe("chips and other pieces fade in their turn", () => {
+  const skills = (text: string) => text.split(/(\/tidy)/).filter((piece) => piece !== "").map((piece) => piece === "/tidy" ? { raw: piece, name: "tidy" } : piece);
+  it.each([
+    ["a file path", "Open src/lib/a.ts now.", ".markdown-file"],
+    ["a skill", "Run /tidy now.", ".markdown-skill"],
+    ["a bare link", "See https://github.com/acme/app/pull/12 now.", ".is-chip"],
+    ["a display formula", "Before.\n\n$$\nx^2\n$$\n\nAfter.", ".markdown-math-source, .markdown-math-display"],
+    ["a formula in a fence", "Before.\n\n```math\nx^2\n```\n\nAfter.", ".markdown-code, .markdown-math-display"],
+    ["a visualization", `Before.\n\n\uE200visualize\uE202${JSON.stringify({ path: "/tmp/plot.html" })}\uE201\n\nAfter.`, ".markdown-visualization"],
+  ])("%s", async (_label, text, selector) => {
+    const page = openPage();
+    try {
+      await page.render(reply([say(text)], { skills }));
+      const pieces = [...page.container.querySelectorAll(LEAF)];
+      expect(pieces.map((piece) => piece.getAttribute("style")?.match(/\d+ms/)?.[0])).toEqual(pieces.map((_, index) => `${index * 60}ms`));
+      expect(page.one(selector).closest(LEAF)).toBe(pieces[pieces.length - 2]!);
+      expect(pieces.filter((piece) => piece.parentElement!.closest(LEAF) !== null)).toEqual([]);
+    } finally { await page.close(); }
+  });
+
+  it("a worktree's name in text, code and bold", async () => {
+    const page = openPage();
+    try {
+      const names = { words: new WorktreeWords(new Map([["fix-login", "w1"]])), beside: false, shown: null, open: () => {} };
+      await page.render(<CollieNamesContext.Provider value={names}>{reply([say("In fix-login and `fix-login` and **fix-login** too.")])}</CollieNamesContext.Provider>);
+      const pieces = [...page.container.querySelectorAll(LEAF)];
+      expect(pieces.map((piece) => piece.textContent?.trim())).toEqual(["In", "fix-login", "and", "fix-login", "and", "fix-login", "too."]);
+      expect(pieces.map((piece) => piece.getAttribute("style")?.match(/\d+ms/)?.[0])).toEqual(pieces.map((_, index) => `${index * 60}ms`));
+      expect(page.container.querySelectorAll(`:is(${LEAF}) .worktree-name`)).toHaveLength(3);
+    } finally { await page.close(); }
+  });
+
+  it("an image's chip", () => {
+    const mention = { start: 4, end: 10, path: "/a.png", n: 1 };
+    const images = { text: "See @a.png now.", source: "See @@ now.", open: () => {}, token: () => "@@", restore: (text: string) => text,
+      split: (text: string) => text.split(/(@@)/).map((piece) => piece === "@@" ? mention : piece) };
+    const fade = new WordFade();
+    fade.update(0, 3, true, false, 0);
+    const html = renderToStaticMarkup(<SettingsProvider><InlineImagesContext.Provider value={images}><MarkdownTextContext.Provider value={fade}>
+      <FadePart part={0}><Markdown>{images.text}</Markdown></FadePart>
+    </MarkdownTextContext.Provider></InlineImagesContext.Provider></SettingsProvider>);
+    expect([...html.matchAll(/animation-delay:(\d+)ms/g)].map((match) => Number(match[1]))).toEqual([0, 60, 120]);
+    expect(html).toMatch(/animation-delay:60ms[^>]*><button[^>]*markdown-image-chip/);
+  });
+
+  it("an image drawn as its text fades word by word, not twice", () => {
+    expect(fades("See ![the plot](plot.png) now.").map((piece) => piece.delay)).toEqual([0, 0, 60, 120, 180]);
+  });
+
+  it("a link's icon and first word share one turn", async () => {
+    const page = openPage();
+    try {
+      await page.render(reply([say("See [linked words](https://example.com) now.")]));
+      const read = reader(page, () => 0)();
+      expect([...new Set(read.map((one) => one.start))]).toEqual([0, 60, 120, 180]);
+      expect(read.slice(3, 9).map((one) => one.start)).toEqual([60, 60, 60, 60, 60, 60]);
+      expect(page.one(".markdown-link-icon").closest(LEAF)!.getAttribute("style")).toContain("60ms");
+    } finally { await page.close(); }
+  });
+
+  it("text drawn outside a reply's own parts stays as it was", () => {
+    const plain = renderToStaticMarkup(<SettingsProvider><InlineMarkdown>{"some **bold** `code`"}</InlineMarkdown></SettingsProvider>);
+    const fade = new WordFade();
+    fade.update(0, 3, true, false, 0);
+    const inTurn = renderToStaticMarkup(<SettingsProvider><MarkdownTextContext.Provider value={fade}><InlineMarkdown>{"some **bold** `code`"}</InlineMarkdown></MarkdownTextContext.Provider></SettingsProvider>);
+    expect(inTurn).toBe(plain);
+    expect(plain).not.toContain("data-fork-fade");
+  });
+});
+
+describe("a reply drawn again as it streams", () => {
+  const streaming = { live: true };
+  const steps: [string, string, string, Partial<ComponentProps<typeof Turn>>, Partial<ComponentProps<typeof Turn>>][] = [
+    ["a link closes", "see [the docs](https://ex", "see [the docs](https://example.com) now ok", streaming, streaming],
+    ["a file path completes", "open src/a", "open src/a/b.ts now please", streaming, streaming],
+    ["a reference definition ends the split", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on\n\n[d]: https://example.com", streaming, streaming],
+    ["an answer ends a wait", "# Title\nIntro words\n- item one\n\nSecond block", "# Title\nIntro words\n- item one\n\nSecond block goes on", { live: true, waiting: true }, streaming],
+    ["a paragraph becomes a table", "Before\n\n| One | Two |", "Before\n\n| One | Two |\n| --- | --- |\n| three | four |", streaming, streaming],
+    ["the reply ends", "First words\n\nSecond", "First words\n\nSecond block ends.", streaming, {}],
+  ];
+  for (const [when, wait] of [["while its words still fade", 30], ["after they faded", 5_000]] as const) {
+    it.each(steps)(`%s, ${when}`, async (label, before, after, first, then) => {
+      const page = openPage();
+      let now = 10_000;
+      const clock = spyOn(performance, "now").mockImplementation(() => now);
+      try {
+        const read = reader(page, () => now);
+        await page.render(reply([say(before)], first));
+        const old = read().filter((one) => one.char !== "|");
+        await page.render(reply([say(before)], first));
+        now += wait;
+        await page.render(reply([say(after)], then));
+        const shown = read();
+        const text = (chars: typeof shown) => chars.map((one) => one.char).join("");
+        expect(text(shown).startsWith(text(old))).toBe(true);
+        // what was on the page keeps its fade, or is drawn as it is once that has played
+        shown.slice(0, old.length).forEach((one, index) => {
+          if (wait > 1_000 && one.start === null) return;
+          expect({ label, ...one }).toEqual({ label, ...old[index]! });
+        });
+        const added = shown.slice(old.length).map((one) => one.start);
+        expect(added.length).toBeGreaterThan(0);
+        expect(added).not.toContain(null);
+        rising([...old.map((one) => one.start!), ...added as number[]]);
+        expect(Math.min(...added as number[])).toBeGreaterThanOrEqual(now);
+      } finally { clock.mockRestore(); await page.close(); }
+    });
+  }
+
+  it("StrictMode's second render gives each word the same fade", async () => {
+    const text = "First **bold** words.\n\n- item with `code`\n- [the docs](https://example.com)";
+    const run = async (strict: boolean) => {
+      const page = openPage();
+      const clock = spyOn(performance, "now").mockReturnValue(10_000);
+      try {
+        const read = reader(page, () => 10_000);
+        const render = (words: string) => page.render(strict ? <StrictMode>{reply([say(words)], streaming)}</StrictMode> : reply([say(words)], streaming));
+        await render(text);
+        await render(`${text}\n- and more`);
+        return read();
+      } finally { clock.mockRestore(); await page.close(); }
+    };
+    const strict = await run(true);
+    expect(strict).toEqual(await run(false));
+    rising(strict.map((one) => one.start!));
+  });
+});
+
+describe("what a reply does not draw takes no turn", () => {
+  const thought = "word ".repeat(40);
+  const update: ConversationPart = { kind: "text", text: thought, phase: "commentary" };
+  it.each([
+    ["hidden thinking", { kind: "thinking", text: thought } as ConversationPart, {}],
+    ["shown thinking", { kind: "thinking", text: thought } as ConversationPart, { showThinking: true, expandThinking: true }],
+    ["folded updates", update, { foldWork: true, foldUpdates: true }],
+  ])("%s", async (_label, part, props) => {
+    const page = openPage();
+    let now = 10_000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const read = reader(page, () => now);
+      await page.render(reply([part], { live: true, ...props }));
+      now += 30;
+      await page.render(reply([part, say("Three visible words")], { live: true, ...props }));
+      expect([...new Set(read().map((one) => one.start))]).toEqual([now, now + 60, now + 120]);
+      expect(page.container.querySelector(".work-block [data-fork-fade]")).toBeNull();
+    } finally { clock.mockRestore(); await page.close(); }
+  });
 });
