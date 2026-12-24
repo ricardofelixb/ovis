@@ -322,8 +322,8 @@ export type MachineEvent = { type: "machines"; machines: Machine[] } | { type: "
   | DevicePairedSeenEvent
   | DeviceRemovedEvent;
 /**
- * POST /api/machines/open: `hosts` are names for the PC, any of which may match: its SSH destination
- * or hostname (as the window title gives it), or an address of this server's own PC
+ * POST /api/machines/open: `hosts` can match a linked PC's HTTPS hostname in the window title,
+ * or a name or network address of this server's own PC.
  */
 export interface OpenRequest { hosts: string[]; pane_id: string }
 /** GET /api/machines/read sends a list of these: a finished agent some browser has read */
