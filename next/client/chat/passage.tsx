@@ -1,6 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { MessageSquarePlus, MessageSquareQuote, Quote, X } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { handy, useBack } from "../back.ts";
 import type { Drafts } from "../drafts.ts";
 import { useKey, written } from "../keys.ts";
 import { type Comment, addComment, behind, dropComments, isCommand, keyOf, MOST, quoted } from "./comments.ts";
@@ -155,6 +156,10 @@ function Form({ chat, placed: { quote, left, top }, layer, close }: { chat: stri
   const draft = draftOf(chat, quote), [text, setText] = useState(draft.read), [failed, setFailed] = useState(false), field = useRef<HTMLTextAreaElement>(null);
   const { clientWidth: width, clientHeight: height } = layer, foot = width < NARROW;
   useLayoutEffect(() => field.current!.focus({ preventScroll: true }), []);
+  // what is written there waits, as with Escape
+  useBack(() => close(false), handy());
+  // the chat stands still under it (scroll.ts), and is told when it goes
+  useEffect(() => () => { document.dispatchEvent(new Event("selectionchange")); }, []);
   const save = (): void => {
     if (!text.trim()) return;
     if (!addComment(chat, { quote, comment: text })) return setFailed(true);
@@ -169,10 +174,10 @@ function Form({ chat, placed: { quote, left, top }, layer, close }: { chat: stri
   };
   const button = "min-h-8.5 rounded-md px-4 text-sm font-medium touch:min-h-11";
   return (
-    <form aria-label={more.commentOn} onSubmit={(event) => { event.preventDefault(); save(); }} onKeyDown={onKeyDown}
+    <form data-holds aria-label={more.commentOn} onSubmit={(event) => { event.preventDefault(); save(); }} onKeyDown={onKeyDown}
       className="pointer-events-auto absolute grid gap-2 overflow-y-auto overscroll-contain rounded-xl border border-hair-strong bg-pop p-3 shadow-menu" style={foot ? { left: EDGE, right: EDGE, bottom: EDGE + over(layer), maxHeight: `calc(100% - ${2 * EDGE + over(layer)}px)` } : { left: within(left, width - FORM_W - EDGE), top: within(top, height - FORM_H), width: FORM_W, maxHeight: `calc(100% - ${2 * EDGE}px)` }}>
       <Cited>{quote}</Cited>
-      <textarea ref={field} rows={2} className="max-h-[30vh] min-h-17 resize-none rounded-md border border-line-strong bg-input px-3 py-2 text-base text-text outline-offset-0 [field-sizing:content] touch:text-lg" value={text} placeholder={more.addComment} aria-label={more.comment} onChange={({ target }) => { setText(target.value); draft.write(target.value); }} />
+      <textarea ref={field} rows={2} className="max-h-[30vh] min-h-17 resize-none rounded-md border border-line-strong bg-input px-3 py-2 text-base text-text outline-offset-0 [field-sizing:content] touch:text-field" value={text} placeholder={more.addComment} aria-label={more.comment} onChange={({ target }) => { setText(target.value); draft.write(target.value); }} />
       {failed && <p className="text-xs text-blocked" role="alert">{more.notKept}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className={`${button} border border-line-strong text-text hover:bg-hover`} onClick={() => close(false)}>{more.cancel}</button>
@@ -182,13 +187,15 @@ function Form({ chat, placed: { quote, left, top }, layer, close }: { chat: stri
   );
 }
 
-const Cited = ({ children }: { children: string }) => <blockquote className="line-clamp-3 border-l-2 border-line-strong pl-2 text-sm break-words whitespace-pre-wrap text-dim touch:text-lg">{children}</blockquote>;
+const Cited = ({ children }: { children: string }) => <blockquote className="line-clamp-3 border-l-2 border-line-strong pl-2 text-sm break-words whitespace-pre-wrap text-dim touch:text-field">{children}</blockquote>;
 
 /** The comments that go out with the next message. `wait`: the one being written goes without them. */
 export function Comments({ chat, comments, wait }: { chat: string; comments: readonly Comment[]; wait: boolean }) {
+  const [open, setOpen] = useState(false);
+  useBack(() => setOpen(false), open && handy());
   const chip = useRef<HTMLDivElement>(null), n = comments.length, small = "grid flex-none place-items-center text-dim hover:text-strong size-8.5 touch:size-11";
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <div ref={chip} className={`flex w-fit max-w-full items-center rounded-full border text-sm ${wait ? "border-line bg-raised text-dim" : "border-transparent bg-accent-soft text-strong"}`}>
         <Popover.Trigger className="flex min-h-8.5 min-w-0 items-center gap-1.5 pl-3 touch:min-h-11" title={wait ? more.goLater : more.goFirst}><MessageSquareQuote size={14} className="flex-none text-accent" /><span className="truncate">{wait ? more.commentsWait(n) : comments.some(({ source }) => source) ? more.comments(n) : more.commentsOnReply(n)}</span></Popover.Trigger>
         <button type="button" className={small} aria-label={more.removeComments} title={more.removeComments} onClick={() => dropComments(chat, comments)}><X size={14} /></button>
@@ -198,7 +205,7 @@ export function Comments({ chat, comments, wait }: { chat: string; comments: rea
           <Popover.Popup aria-label={more.comments(n)} className="max-h-[min(50dvh,var(--available-height))] w-90 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-hair-strong bg-pop shadow-menu outline-none">
             <ol className="divide-y divide-hair">{comments.map((one) => (
               <li key={one.id} className="flex items-start gap-2 p-3">
-                <div className="grid min-w-0 flex-1 gap-1"><Cited>{one.quote}</Cited><p className="text-sm break-words whitespace-pre-wrap text-text touch:text-lg">{one.comment}</p></div>
+                <div className="grid min-w-0 flex-1 gap-1"><Cited>{one.quote}</Cited><p className="text-sm break-words whitespace-pre-wrap text-text touch:text-field">{one.comment}</p></div>
                 <button type="button" className={small} aria-label={`${more.removeComment}: ${one.comment}`} title={more.removeComment} onClick={() => dropComments(chat, [one])}><X size={14} /></button>
               </li>
             ))}</ol>

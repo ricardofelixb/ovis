@@ -3,7 +3,7 @@ import { useState } from "react";
 import { panesIn } from "../../protocol/shape.ts";
 import type { Pane, Tab, Workspace } from "../../protocol/v1.ts";
 import { AskedMenu, type Subject, useAsked } from "../asked.tsx";
-import { copy } from "../copy.ts";
+import { copyTold } from "../copy.ts";
 import { go } from "../go.ts";
 import type { Choice } from "../more.tsx";
 import type { PcView } from "../pc.ts";
@@ -29,7 +29,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
       const several = (label: string, icon: Choice["icon"], those: Tab[]): Choice[] => those.length === 0 ? [] : [{ icon, label, ends: true, act: () => end({ tabs: those.map(({ id }) => id), stays: tab }) }];
       // where somebody else says which tab a terminal is in, there is no order to change here
       const moved = tabs.filter(({ fixed }) => !fixed), from = moved.indexOf(tab);
-      const place = (icon: Choice["icon"], label: string, to: number): Choice[] => from < 0 || !moved[to] ? [] : [{ icon, label, act: () => void layout.change({ do: "place_tab", tab: id, before: moved[to > from ? to + 1 : to]?.id ?? null }) }];
+      const place = (icon: Choice["icon"], label: string, to: number): Choice[] => from < 0 || !moved[to] ? [] : [{ icon, label, act: () => layout.place(id, moved[to > from ? to + 1 : to]?.id ?? null) }];
       return { title: nameOfTab(pc, tab, at), choices: [
         ...place(ArrowLeft, words.moveLeft, from - 1), ...place(ArrowRight, words.moveRight, from + 1),
         ...toWorkspace(pc, layout, workspace, tab, nameOfTab(pc, tab, at)),
@@ -42,7 +42,7 @@ export function PaneMenu({ pc, workspace, shown, layout, offered }: { pc: PcView
     // the title over a pane is one only for the pane itself
     const link = asked?.on.closest<HTMLAnchorElement>("a[href]:not(header *)"), whole = tab.alone !== null;
     return pane ? { title: pane.title, choices: [
-      ...link ? [{ icon: ExternalLink, label: words.openLink, act: () => link.click() }, { icon: Copy, label: words.copyLink, act: () => void copy(link.href) }] : [],
+      ...link ? [{ icon: ExternalLink, label: words.openLink, act: () => link.click() }, { icon: Copy, label: words.copyLink, act: () => void copyTold(link.href, "link") }] : [],
       ...pane.id === shown.id ? offered : [],
       { icon: Pencil, label: t.renamePane, act: () => rename(pane) },
       ...pane.named ? [{ icon: Eraser, label: words.clearName, act: () => void layout.change({ do: "name", pane: pane.id, name: "" }) }] : [],

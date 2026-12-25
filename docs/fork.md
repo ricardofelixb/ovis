@@ -1,6 +1,17 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `f2cb5e16718ab57b2878b93bfea1448a7d26ba7b`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `5d19fcc66cfcd4c53c03446207996cc06600d6be`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 5d19fcc66
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/server-core.ts` | Keep the `alertsMuted` hook and expose upstream's pane starters and runtime-loss timestamp. Clear starter state when the runtime changes. |
+| `apps/host/core/status.ts` | Return both the fork's alert policy and upstream's runtime-loss timestamp. |
+| `apps/host/index.ts` | Keep upstream's runtime identity and per-pane mute writer. Read effective mute through the fork's policy so Mute sub-agents still applies to Next and push. |
+| `apps/host/services/machines/machines.ts` | Keep the fork's `hcTwin` hook alongside upstream's fast reconnect attempts. |
+
+Upstream's per-pane mute menu writes the same pane preferences the fork policy already reads. It does not replace Mute sub-agents, which covers every helper of a pane without changing its saved mute. No fork feature was replaced. Upstream did not change the lockfile.
 
 ## Upstream sync to f2cb5e167
 

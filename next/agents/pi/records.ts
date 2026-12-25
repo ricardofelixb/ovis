@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { Records } from "../agent.ts";
 import type { Runs } from "../../protocol/v1.ts";
-import { type Json, jsonlRecords, type NoteKind, patched, picturesOf, type Told } from "../jsonl.ts";
+import { type Json, jsonlRecords, endedOf, type NoteKind, patched, picturesOf, planOf, type Told } from "../jsonl.ts";
 import { modelOf } from "./models.ts";
 
 /** A file's folder is named after the one pi ran in, `/` as `-`: whole in pi's own, from the home folder on in omp's. */
@@ -43,6 +43,22 @@ function asked(text: string): string {
   return `/skill:${name ?? other} ${rest}`;
 }
 
+/** What omp's and OmO's tools say of their plan and of what goes on: what they started, stopped, or found ended. */
+function behind(details: Json | undefined, at: number | null): Told[] {
+  const { phases, task_id, status, kind, items, async: job, progress, jobs }: Json = details ?? {};
+  const began = (tasks: Json[], id: string, ...titles: string[]): Told => ({ type: "began", at, tasks: tasks.map((task) => ({ id: String(task[id]), title: String(titles.map((title) => task[title]).find(Boolean) ?? task[id]).split("\n")[0]! })) });
+  return [
+    ...Array.isArray(phases) ? planOf(at, phases.flatMap(({ tasks }: Json) => tasks ?? []), "content") : [],
+    ...task_id && (status === "running" || kind === "revived") ? [began(items ?? [details], "task_id", "task_summary", "name")] : task_id && ENDS.test(status) ? [ended(task_id, status, at)] : [],
+    ...job?.state === "running" && Array.isArray(progress) ? [began(progress, "id", "task")] : [],
+    ...(Array.isArray(jobs) ? jobs as Json[] : []).flatMap(({ id, status }) => ENDS.test(status) ? [ended(id, status, at)] : []),
+  ];
+}
+const ENDS = /^(?:completed|failed|error|cancelled|aborted|lost)$/;
+export const ended = (id: unknown, status: unknown, at: number | null): Told => ({ type: "ended", background: String(id), at, how: status === "lost" ? "lost" : endedOf(status).ended });
+
+export const untagged = (line: Json): string => textOf(line["content"]).replace(/^<system-(?:notice|reminder)>\s*([^]*?)\s*<\/system-(?:notice|reminder)>$/, "$1");
+
 /** What a line of pi, and of the programs made from it, says to a person. */
 export function tell(line: Json): Told[] {
   const at = timeOf(line), message: Json = line["message"] ?? {};
@@ -52,7 +68,7 @@ export function tell(line: Json): Told[] {
     // what an extension says, or wakes the agent with
     case "custom_message": return line["display"] === false ? []
       : line["customType"] === "skill-prompt" ? user(line, `/skill:${line["details"]?.name} ${line["details"]?.args ?? ""}`)
-      : note(line, textOf(line["content"]).replace(/^<system-(?:notice|reminder)>\s*([^]*?)\s*<\/system-(?:notice|reminder)>$/, "$1"));
+      : note(line, untagged(line));
     case "model_change": return ran(modelOf(line["provider"], line["modelId"]));
     case "thinking_level_change": return typeof line["thinkingLevel"] === "string" ? [{ type: "runs", runs: { effort: line["thinkingLevel"] } }] : [];
     case "message": break;
@@ -75,11 +91,11 @@ export function tell(line: Json): Told[] {
         const text = block["type"] === "text" ? block["text"] : block["type"] === "thinking" ? block["thinking"] : "";
         return text?.trim() ? [{ type: block["type"], at, text }] : [];
       }),
-      ...note(line, message["errorMessage"]).map((told) => ({ ...told, failed: true as const })),
+      ...note(line, message["errorMessage"], { failed: true, ...limitOf(message["errorMessage"], at) }),
       ...ran(modelOf(message["provider"], message["model"])),
       ...message["stopReason"] === "toolUse" ? [] : [{ type: "over" as const }],
     ];
-    case "toolResult": return [{ type: "answer", call: message["toolCallId"], ok: message["isError"] !== true, text: textOf(message["content"]), ...picturesOf(message["content"]), ...EDITS.test(message["toolName"]) && { edits: editedBy(message["details"] ?? {}) } }];
+    case "toolResult": return [{ type: "answer", call: message["toolCallId"], ok: message["isError"] !== true, text: textOf(message["content"]), ...picturesOf(message["content"]), ...message["details"]?.async?.state === "running" && !message["details"].progress && { background: String(message["details"].async.jobId) }, ...EDITS.test(message["toolName"]) && { edits: editedBy(message["details"] ?? {}) } }, ...behind(message["details"], at)];
     // a command somebody ran with `!`
     case "bashExecution": return [
       ...user(line, `! ${message["command"]}`),
@@ -88,6 +104,12 @@ export function tell(line: Json): Told[] {
     default: return [];
   }
 }
+
+/** An account of ChatGPT's tells in how many minutes: "You have hit your ChatGPT usage limit (plus plan). Try again in ~90 min." */
+const limitOf = (words: unknown, at: number | null): NoteKind => {
+  const [found, minutes] = /\busage limit\b[^]*?(?:Try again in ~(\d+) min|$)/i.exec(String(words)) ?? [];
+  return found === undefined ? {} : { limit: { opens: minutes && at !== null ? at + Number(minutes) * 60_000 : null } };
+};
 
 const ran = (model: Runs["model"]): Told[] => model ? [{ type: "runs", runs: { model } }] : [];
 

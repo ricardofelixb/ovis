@@ -7,6 +7,7 @@ import { AGENTS, agentOf } from "../agents/index.ts";
 import { type Agents, type Change, Conversation, type Conversations, type Start } from "../protocol/v1.ts";
 import { Refusal } from "./ask.ts";
 import type { Chats } from "./chats.ts";
+import { besideFiles } from "./names.ts";
 import { writePrivate } from "./private.ts";
 import type { Runtime } from "./runtime.ts";
 import type { Turns } from "./turns.ts";
@@ -27,6 +28,7 @@ function shellOf(argv: readonly string[]): string | undefined {
 export async function change(runtime: Runtime, wanted: Change, turns: Turns, access: AbortSignal, asks: Asking = () => []): Promise<string | null> {
   const start = "start" in wanted ? wanted.start : undefined;
   if (start && runtime.elsewhere) throw new Error(`Nobody here knows the agents of ${runtime.elsewhere}`);
+  if (runtime.elsewhere && wanted.do.endsWith("_worktree")) throw new Error("Worktrees are made only on the PC that runs Ovis");
   const argv = start && argvOf(start, asks);
   // the runtime would choose one by itself, and then nobody knew whether the shell is still in it
   if (wanted.do === "new_tab" && start && !wanted.folder) {
@@ -41,14 +43,17 @@ export async function change(runtime: Runtime, wanted: Change, turns: Turns, acc
   const [program, ...rest] = argv ?? [], path = program && (await places()).get(program);
   if (program && !path) throw new Error(`There is no ${program} on this PC`);
   const pane = await runtime.change(wanted, access);
+  // a worktree's folder is known only by now
+  const folder = async (): Promise<string | undefined> => "folder" in wanted ? wanted.folder : (await runtime.read()).workspaces.find(({ panes }) => panes.includes(pane!))?.folder;
   // what somebody else types there already comes after it, and not into the same line
-  if (pane && path) await turns.take(pane, () => begin(runtime, pane, (shell) => typed(shell, path, rest), "folder" in wanted ? wanted.folder : undefined, access));
+  if (pane && path) await turns.take(pane, () => begin(runtime, pane, (shell) => typed(shell, path, rest), folder, access));
   return pane;
 }
 
-async function begin(runtime: Runtime, pane: string, command: (shell: string) => string, wanted: string | undefined, access: AbortSignal): Promise<void> {
+async function begin(runtime: Runtime, pane: string, command: (shell: string) => string, goes: () => Promise<string | undefined>, access: AbortSignal): Promise<void> {
   let typing = false;
   try {
+    const wanted = await goes();
     let before = "", since = 0, shell: string | undefined;
     // it shows its prompt, and nothing it was told to do first is in front of it
     for (const end = Date.now() + SHELL_MS; Date.now() < end; await Bun.sleep(200)) {
@@ -187,7 +192,7 @@ export async function conversations(runtime: Runtime, chats: Chats, folder: stri
       // one that cannot be read is not offered
       const about = await (async () => { const said = await records.about(record); return said && (await Promise.all([said.folder, ...said.others ?? []].map(real))).includes(here) ? said : null; })().catch(() => null);
       if (!about) return [];
-      const { data } = Conversation.safeParse({ ...about, agent: { id, name }, pane: null });
+      const { data } = Conversation.safeParse({ ...about, title: besideFiles(about.title, about.folder) || about.title, agent: { id, name }, pane: null });
       return data ? [{ ...data, record }] : [];
     }));
   })()] : []))).flat(2).sort((a, b) => b.at - a.at).slice(0, MOST);
@@ -196,7 +201,8 @@ export async function conversations(runtime: Runtime, chats: Chats, folder: stri
     // a shell names a folder by the link it came through
     if (!agent || (!agentOf(agent.id)?.records?.anywhere && !join(await real(folder), sep).startsWith(join(here, sep)))) return;
     const { chat } = await chats.find(id).catch(() => ({ chat: null }));
-    if (chat) open.set(chat.record, id);
+    if (chat) open.set(await real(chat.record), id);
   }));
-  return { conversations: found.map(({ record, ...conversation }) => ({ ...conversation, pane: open.get(record) ?? null })) };
+  // two homes may share their conversations by a link
+  return { conversations: await Promise.all(found.map(async ({ record, ...conversation }) => ({ ...conversation, pane: open.get(await real(record)) ?? null }))) };
 }

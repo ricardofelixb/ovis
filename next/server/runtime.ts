@@ -1,4 +1,5 @@
-import type { Change, Find, Found as Place, Pane, Pc, Status, Tab, Workspace } from "../protocol/v1.ts";
+import type { Find, Found as Place, Lined, Lines } from "../protocol/old-lines.ts";
+import type { Change, Pane, Pc, Status, Tab, Workspace, Worktree } from "../protocol/v1.ts";
 import type { Grid, Terminal } from "./terminal.ts";
 
 /**
@@ -16,6 +17,9 @@ export interface Reading {
   panes: Found[];
   /** By pane with an agent, the mark of its `State`. */
   marks: Map<string, string>;
+  /** As in `Pc`, where the runtime knows of it. */
+  logout?: Pc["logout"];
+  lost?: Pc["lost"];
 }
 
 /** What a runtime says now of the agent in one pane. */
@@ -29,6 +33,8 @@ export interface State {
   mark: string;
   /** Since when it has this status, where the runtime says so. */
   since: number | null;
+  /** What a blocked one is while its line for messages is there, where the runtime knows it better than that it works: one that is to be signed in has finished. */
+  otherwise?: Status;
 }
 
 /** What is typed: text as one paste, or one key by its name (`enter`, `down`, `esc`, `s`), or a command for a shell, with Enter. */
@@ -46,7 +52,7 @@ export interface Running {
 /** The program that owns the terminals: herdr 1 (herdr.ts) or herdr-core (core.ts). Nothing else in next/ knows which. */
 export interface Runtime {
   readonly kind: Pc["runtime"];
-  /** It hands on what a program says of its work in the background. Where it does not, the screen of one at rest tells that. */
+  /** It hands on what a program says of its work in the background. For one that says nothing its record tells that, and where this does not its screen too. */
   readonly tellsBackground?: true;
   /** The name of the other machine its programs run on: no folder, no record and no process it names is one of this PC. */
   readonly elsewhere?: string;
@@ -64,12 +70,18 @@ export interface Runtime {
   open(pane: string, wanted: Grid | null, take: boolean): Promise<Terminal>;
   /** Changes the tabs, and answers the pane it made. When it fails, the error says why, for a person. `access` ends when whoever wants it may not any more. */
   change(change: Change, access?: AbortSignal): Promise<string | null>;
+  /** The checkouts of the repository a workspace is in. */
+  worktrees?(workspace: string): Promise<Worktree[]>;
   /** The id it has for a pane itself, where that is not the one it tells. */
   own?(pane: string): string;
+  /** The id by which the one is told that the runtime itself has as `own`; none where that is told of another one. */
+  told?(own: string): string | undefined;
   /** Whether somebody looks at it who is not here, as far as the runtime tells. */
   watched(pane: string): Promise<boolean>;
   /** Finds a text in all lines of a pane and brings it into view, where a viewer does not have them itself. */
   find?(pane: string, asked: Find, access?: AbortSignal): Promise<Place>;
+  /** What a mark in those lines needs that is longer than the screen. */
+  lines?(pane: string, asked: Lines, access?: AbortSignal): Promise<Lined>;
   /** Tells everybody on the runtime that the work which ended at `since` was read; false where it keeps no word of that. */
   seen(pane: string, since: number | null): Promise<boolean>;
 }

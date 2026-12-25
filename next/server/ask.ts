@@ -1,4 +1,4 @@
-/** `kind`: herdr-core's own word for why, as `conflict`, and `unsure` where it was asked and nobody knows whether it was done. */
+/** `kind`: the runtime's own word for why, as `conflict`; `unsure` where it was asked and nobody knows whether it was done; `not_running` where there is nobody to ask. */
 export class Refusal extends Error { constructor(message: string, readonly kind?: string) { super(message); } }
 
 /**
@@ -23,15 +23,15 @@ export function ask(socket: string, method: string, params: object = {}, ms = 10
       parts.push(end < 0 ? part : part.subarray(0, end));
       if (end < 0) return;
       try {
-        const answer = JSON.parse(Buffer.concat(parts).toString()) as { result?: unknown; error?: { message: string; data?: { kind?: string } } };
-        if (answer.error) fail(answer.error.message, answer.error.data?.kind);
+        const answer = JSON.parse(Buffer.concat(parts).toString()) as { result?: unknown; error?: { message: string; code?: unknown; data?: { kind?: string } } };
+        if (answer.error) fail(answer.error.message, answer.error.data?.kind ?? (typeof answer.error.code === "string" ? answer.error.code : undefined));
         else resolve(answer.result);
       } catch { fail("the answer is no JSON", "unsure"); }
     },
     error: (_, error) => fail(error.message, "unsure"),
     close: () => fail("closed without an answer", "unsure"),
   } }));
-  connecting.catch((error: Error) => fail(error.message));
+  connecting.catch((error: Error & { code?: string }) => fail(error.message, error.code === "ENOENT" || error.code === "ECONNREFUSED" ? "not_running" : undefined));
   return promise.finally(() => {
     clearTimeout(timer);
     // one that opens only now must not ask any more: who asked was told that it failed

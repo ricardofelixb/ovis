@@ -9,14 +9,15 @@ export interface Ends {
   before?: ReactNode; after?: ReactNode;
   /** Told while somebody writes in it, so that nothing else takes its place. */
   editing?: (on: boolean) => void;
-  /** Shows another thing in this very box. */
-  show: (at: string) => void;
+  /** Shows another thing in this very box. `meant`: what its name stands for. */
+  show: (at: string, meant?: boolean) => void;
 }
 
 /** On a phone the page is the box, and its tools are those of a header. */
 export const TOOL = `${SMALL} max-wide:size-8.5 max-wide:text-text`;
 
-export interface BoxProps { pc: PcView; pane: Pane; ends: Ends }
+/** `covered`: something lies over it, as the open list on a phone. */
+export interface BoxProps { pc: PcView; pane: Pane; ends: Ends; covered?: boolean }
 
 /** A box that hangs on a pane: what it shows, by name and place, and its tools. */
 export const Frame = ({ icon: Icon, name, place, tools, said, before, after, children }: Pick<Ends, "before" | "after"> & { icon: LucideIcon; name: string; place?: ReactNode; tools?: ReactNode; said?: string | null; children: ReactNode }) => (
@@ -36,5 +37,5 @@ export const Frame = ({ icon: Icon, name, place, tools, said, before, after, chi
 export const Note = ({ children }: { children: ReactNode }) => <p className="m-auto max-w-full p-8 text-center text-dim">{children}</p>;
 /** The two or more faces of one box, one tap apart. */
 export const Switch = ({ label, children }: { label: string; children: ReactNode }) => <nav aria-label={label} className="flex flex-none gap-0.5 rounded-md bg-key p-0.5 shadow-[inset_0_0_0_1px_var(--hair)]">{children}</nav>;
-export const PART_OF_SWITCH = "flex h-6 items-center gap-1.5 rounded-sm px-3 text-xs font-semibold tracking-tight text-dim aria-[current]:bg-tab aria-[current]:text-strong aria-pressed:bg-tab aria-pressed:text-strong touch:h-9";
+export const PART_OF_SWITCH = "flex h-6 items-center gap-1.5 rounded-sm px-3 text-xs font-semibold tracking-tight text-dim aria-pressed:bg-tab aria-pressed:text-strong aria-pressed:shadow-[inset_0_0_0_1px_var(--hair-strong)] touch:h-9";
 export const ROW = "flex min-h-7 w-full items-center gap-2 rounded-md pr-2 text-left text-sm hover:bg-row-hover touch:min-h-11 touch:text-base";

@@ -3,6 +3,7 @@ import type { Change, Tab, Workspace } from "../protocol/v1.ts";
 import { Refusal } from "./ask.ts";
 import { checkoutOf, isOwn, OTHER, ownDocument, ownId, splitAt, swapped, withPanes } from "./core-layout.ts";
 import { folderName, type Reading } from "./runtime.ts";
+import { add, open, type Opens, remove } from "./worktrees.ts";
 
 /** herdr-core as it was read last, with what a change of its tabs has to know. */
 export interface Seen extends Omit<Reading, "version"> {
@@ -26,11 +27,14 @@ export async function changeCore(
     for (const one of await Promise.allSettled(panes.map(act))) if (one.status === "rejected") throw one.reason;
   };
   const label = (panes: readonly string[], labels: Record<string, string>) => each(panes, (terminal) => ask("terminal.label", { terminal, labels }));
-  const end = async (panes: readonly string[]): Promise<void> => {
+  const mayEnd = (panes: readonly string[], now = seen): void => {
     // herdr-core ends with a terminal what that started, which stands in other tabs here
-    if (seen.terminals.some(({ address, state, parent, die_with_parent }) => state === "live" && die_with_parent && parent && panes.includes(parent) && !panes.includes(address))) {
+    if (now.terminals.some(({ address, state, parent, die_with_parent }) => state === "live" && die_with_parent && parent && panes.includes(parent) && !panes.includes(address))) {
       throw new Error("The terminals it started would close with it. Close those first");
     }
+  };
+  const end = async (panes: readonly string[]): Promise<void> => { mayEnd(panes); await kill(panes); };
+  const kill = async (panes: readonly string[]): Promise<void> => {
     await each(panes, async (terminal) => {
       // one that was started to leave nothing behind (`--rm`) is gone by the time herdr-core would answer
       const left = await ask("terminal.kill", { terminal }).catch((error: unknown) => { if (error instanceof Refusal && error.kind === "not_found") return null; throw error; });
@@ -75,18 +79,24 @@ export async function changeCore(
     if (at < 0) throw new Error("There is no such tab any more");
     return [...rest.slice(0, at), ...tabs.filter((tab) => tab.id === id), ...rest.slice(at)];
   };
-  /** Writes the document with one tab changed, or standing `before` another one; from the start again where somebody else has written it in between. */
-  const arrange = async (id: string, edit: (tab: Tab, now: Seen) => Partial<Tab>, now: Seen, tries = 2, before?: string | null): Promise<void> => {
-    mayArrange(now, id);
-    const value = ownDocument(now.workspaces.filter((workspace) => workspace.id !== OTHER).map((workspace) => {
-      const tabs = now.tabs.filter((tab) => workspace.tabs.includes(tab.id) && !tab.fixed).map((tab) => tab.id === id ? { ...tab, ...edit(tab, now) } : tab);
-      return { id: workspace.id, tabs: before === undefined || !workspace.tabs.includes(id) ? tabs : placed(tabs, id, before) };
-    }));
+  type Placed = Parameters<typeof ownDocument>[0][number];
+  /** Writes the document as `edit` has it; from the start again where somebody else has written it in between. */
+  const write = async (edit: (workspaces: Placed[], now: Seen) => Placed[], now: Seen, tries = 2): Promise<void> => {
+    mayChange(now);
+    const value = ownDocument(edit(now.workspaces.filter(({ id }) => id !== OTHER).map(({ id, tabs }) => ({ id, tabs: now.tabs.filter((tab) => tabs.includes(tab.id) && !tab.fixed) })), now));
     try { await ask("doc.set", { name: "ovis-layout", value, version: now.document.version }); } catch (error) {
       if (tries === 1 || !(error instanceof Refusal && error.kind === "conflict")) throw error;
-      await arrange(id, edit, await look(), tries - 1, before);
+      await write(edit, await look(), tries - 1);
     }
   };
+  /** With one tab changed, or standing `before` another one. */
+  const arrange = (id: string, edit: (tab: Tab, now: Seen) => Partial<Tab>, now: Seen, before?: string | null): Promise<void> => write((workspaces, now) => {
+    mayArrange(now, id);
+    return workspaces.map((workspace) => {
+      const tabs = workspace.tabs.map((tab) => tab.id === id ? { ...tab, ...edit(tab, now) } : tab);
+      return { ...workspace, tabs: before === undefined || !tabs.some((tab) => tab.id === id) ? tabs : placed(tabs, id, before) };
+    });
+  }, now);
 
   const spaceOf = (id: string): Workspace => {
     const workspace = seen.workspaces.find((one) => one.id === id);
@@ -108,11 +118,14 @@ export async function changeCore(
     return { shape: splitAt(withPanes(before, panes.filter((id) => id !== made)), pane, made, to), alone: null };
   }, await look());
   const why = (error: unknown): string => error instanceof Error ? error.message : String(error);
+  /** Opens a workspace of its own. */
+  const space = (folder: string, name: string, more: Record<string, string> = {}): Promise<string> => run(folder, { "ovis.workspace": name, "herdr.space": `ovis-${crypto.randomUUID()}`, "herdr.tab": `ovis-${crypto.randomUUID()}`, ...more });
+  const shows = ({ folder, name, label }: Opens): Promise<string> => space(folder, name, { "ovis.worktree": label }).catch((error: unknown) => { throw error instanceof Refusal && error.kind === "unsure" ? error : new Error(`The checkout is at ${folder}, but no terminal opened in it: ${why(error)}`, { cause: error }); });
 
   switch (change.do) {
     case "new_workspace":
       mayChange(seen);
-      return await run(change.folder, { "ovis.workspace": change.name ?? folderName(change.folder), "herdr.space": `ovis-${crypto.randomUUID()}`, "herdr.tab": `ovis-${crypto.randomUUID()}` });
+      return await space(change.folder, change.name ?? folderName(change.folder));
     case "close_workspace":
       if (change.workspace === OTHER) throw new Error("These terminals belong to no workspace, and may have nothing to do with each other: close them one by one");
       await end(spaceOf(change.workspace).panes);
@@ -123,6 +136,24 @@ export async function changeCore(
       return await run(folder, {
         ...change.name ? { "ovis.tab": change.name } : {}, ...workspace.id === OTHER ? {} : { ...shared(workspace), "herdr.space": workspace.id, "herdr.tab": `ovis-${crypto.randomUUID()}` },
       });
+    }
+    case "new_worktree":
+      mayChange(seen);
+      return await shows(await add(spaceOf(change.workspace), change));
+    case "open_worktree": {
+      mayChange(seen);
+      const found = await open(spaceOf(change.workspace), change.path, seen.workspaces);
+      return "kind" in found ? found.panes[0]! : await shows(found);
+    }
+    case "delete_worktree": {
+      mayChange(seen);
+      const workspace = spaceOf(change.workspace);
+      mayEnd(workspace.panes);
+      // git may have taken its time since. Windows moves no folder that a terminal is in
+      await remove(workspace, change, async () => { const now = await look(); mayEnd(workspace.panes, now); return now; }, process.platform === "win32" ? () => kill(workspace.panes) : async () => {});
+      // with what was opened there meanwhile
+      await kill((await look()).workspaces.find(({ id }) => id === workspace.id)?.panes ?? []);
+      break;
     }
     case "split": {
       const tab = tabOf(seen, change);
@@ -167,7 +198,12 @@ export async function changeCore(
       if (change.workspace === OTHER) throw new Error("These terminals belong to no workspace");
       await label(spaceOf(change.workspace).panes, { "ovis.workspace": change.name });
       break;
-    case "place_tab": await arrange(change.tab, () => ({}), seen, 2, change.before); break;
+    case "order_workspaces": {
+      const place = ({ id }: Placed): number => { const at = change.workspaces.indexOf(id); return at < 0 ? change.workspaces.length : at; };
+      await write((workspaces) => workspaces.sort((a, b) => place(a) - place(b)), seen);
+      break;
+    }
+    case "place_tab": await arrange(change.tab, () => ({}), seen, change.before); break;
     case "share": await arrange(change.tab, ({ shape }) => ({ shape: shareAt(shape, change.path, change.share) }), seen); break;
     case "alone": await arrange(tabOf(seen, change).id, (tab, now) => {
       if (tabOf(now, change) !== tab) throw new Error("Somebody moved it meanwhile");

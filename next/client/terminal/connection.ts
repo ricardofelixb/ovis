@@ -1,3 +1,4 @@
+import { joined, unpacker } from "../../protocol/unpack.ts";
 import { type TerminalQuery, TerminalWord, type ViewerWord } from "../../protocol/v1.ts";
 import { uuid } from "../outbox.ts";
 import { openSocket } from "../way.ts";
@@ -6,8 +7,8 @@ export interface Grid { columns: number; rows: number }
 
 /** Where what the PC tells is shown. Each says when that is done. */
 export interface Screen {
-  /** A whole screen in place of the one before, in one step. `yours`: the terminal has this size because it is wanted here. */
-  show(grid: Grid, yours: boolean, bytes: Uint8Array): Promise<void>;
+  /** A whole screen in place of the one before, in one step. `whose`: the terminal has this size because it is wanted here, or by another program, which alone can change it. */
+  show(grid: Grid, whose: "yours" | "theirs" | null, bytes: Uint8Array): Promise<void>;
   print(bytes: Uint8Array): Promise<void>;
 }
 
@@ -38,6 +39,10 @@ const ASK_MS = 10_000, SEE_MS = 2_000;
 /** A page put away for so long comes back to a connection that may be dead. */
 const AWAY_MS = 5_000;
 const RETRY_MS = [0, 500, 1_000, 2_000, 4_000];
+/** Somebody looks at this page, and at no other window. A page that is shown again has its focus a moment after that. */
+export const isHere = (): boolean => !document.hidden && document.hasFocus();
+/** Somebody who comes to it. */
+const COMES = ["focus", "pointerdown"] as const;
 /** The PC sends 256 KiB ahead of what it was told is shown. */
 const TELL_BYTES = 64 * 1024, TELL_MS = 100;
 
@@ -77,8 +82,10 @@ export class TerminalConnection {
   /** What says that all that was missed has come: a whole new screen, or the answer to a question asked after it. */
   #missed: "screen" | "answer" = "screen";
   #telling: ReturnType<typeof setTimeout> | undefined;
+  /** Reads what the PC has packed on this connection. */
+  #unpack = (bytes: Uint8Array): Uint8Array => bytes;
   /** A screen that is on its way. */
-  #whole: { grid: Grid; yours: boolean; parts: Uint8Array[] } | null = null;
+  #whole: { grid: Grid; whose: "yours" | "theirs" | null; parts: Uint8Array[] } | null = null;
 
   /** Bytes the PC has said to have typed, and what came after them. */
   #typed = 0;
@@ -95,6 +102,8 @@ export class TerminalConnection {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #take = false;
   #hidden = 0;
+  /** The PC was told that nobody is here. */
+  #behind = false;
   #looks: ViewerWord | undefined;
 
   /** `url`: the pane's socket. `fit`: whether the terminal is to have `grid` also while others look at it. */
@@ -103,6 +112,7 @@ export class TerminalConnection {
     this.#told = { wish: 0, grid };
     window.addEventListener("online", this.#back);
     document.addEventListener("visibilitychange", this.#look);
+    for (const comes of COMES) window.addEventListener(comes, this.#front);
     this.#connect();
   }
 
@@ -192,6 +202,7 @@ export class TerminalConnection {
     clearInterval(this.#asking);
     window.removeEventListener("online", this.#back);
     document.removeEventListener("visibilitychange", this.#look);
+    for (const comes of COMES) window.removeEventListener(comes, this.#front);
     for (const timer of [this.#retry, this.#quiet, this.#telling]) clearTimeout(timer);
     this.#socket?.close(1000);
     return asText(left.flatMap(({ bytes, secret }) => secret ? [] : [bytes]));
@@ -203,8 +214,9 @@ export class TerminalConnection {
     // a new one takes its place: until that is greeted there is none
     if (this.#line.state === "live") this.#show({ state: "lost", since: Date.now() });
     const { columns, rows } = this.grid;
+    this.#behind = !isHere();
     const asked = {
-      viewer: this.#viewer, columns: String(columns), rows: String(rows), history: String(this.history), wish: String(this.#wish), ...this.#fit ? { fit: this.#fit } : {},
+      viewer: this.#viewer, columns: String(columns), rows: String(rows), history: String(this.history), wish: String(this.#wish), packed: "1", ...this.#fit ? { fit: this.#fit } : {}, ...this.#behind ? { behind: "1" as const } : {},
       ...this.#mark === undefined ? {} : { mark: this.#mark }, ...this.#blank ? {} : { seen: String(this.#came) }, ...this.#take ? { take: "1" as const } : {},
     } satisfies TerminalQuery;
     const socket = openSocket(`${this.url}?${new URLSearchParams(asked)}`), before = this.#socket;
@@ -237,6 +249,9 @@ export class TerminalConnection {
     this.#tries = 0;
     this.#connect();
   };
+  #front = (): void => {
+    if (this.#behind && this.#say({ type: "front" })) this.#behind = false;
+  };
   #look = (): void => {
     if (document.hidden) { this.#hidden = Date.now(); return; }
     if (Date.now() - this.#hidden > AWAY_MS || this.#line.state !== "live") this.#back();
@@ -244,7 +259,7 @@ export class TerminalConnection {
 
   #hear(data: string | ArrayBuffer): void {
     this.#spoke = Date.now();
-    if (typeof data !== "string") return this.#print(new Uint8Array(data));
+    if (typeof data !== "string") return this.#print(this.#unpack(new Uint8Array(data)));
     const word = TerminalWord.safeParse(JSON.parse(data)).data;
     if (word?.type === "here") return this.#here(word);
     if (word?.type === "typed") {
@@ -257,14 +272,14 @@ export class TerminalConnection {
       // it takes the place of one that was not whole yet, whose frames need not be shown any more
       if (this.#whole) this.#shown += this.#whole.parts.length + 1;
       this.#came++;
-      this.#whole = { grid: word, yours: word.yours, parts: [] };
+      this.#whole = { grid: word, whose: word.yours ? "yours" : word.theirs ? "theirs" : null, parts: [] };
     }
     if (word?.type === "shown" && this.#whole) {
-      const { grid, yours, parts } = this.#whole;
+      const { grid, whose, parts } = this.#whole;
       this.#whole = null;
       // the word that opened it and this one are shown with it
       this.#came++;
-      this.#account(this.screen.show(grid, yours, joined(parts)), parts.length + 2, 0);
+      this.#account(this.screen.show(grid, whose, joined(parts)), parts.length + 2, 0);
       this.#catch();
     }
     if (word?.type === "end") this.#show({ state: word.why, since: Date.now() });
@@ -310,8 +325,9 @@ export class TerminalConnection {
     this.#say({ type: "seen", frames: this.#shown + (this.#whole ? this.#whole.parts.length + 1 : 0) });
   }
 
-  #here({ mark, typed, goes_on, types }: Extract<TerminalWord, { type: "here" }>): void {
+  #here({ mark, typed, goes_on, types, packed }: Extract<TerminalWord, { type: "here" }>): void {
     this.#heard();
+    this.#unpack = packed ? unpacker() : (bytes) => bytes;
     this.#greeted = true;
     this.#take = this.#blank = false;
     this.#mark = mark;
@@ -338,6 +354,8 @@ export class TerminalConnection {
     this.#show({ state: "live", types, caught: false, held: this.#words(this.#held), unsure: lost.length ? (this.#line.unsure ?? "") + this.#words(lost)! : this.#line.unsure });
     if (goes_on) this.#say({ type: "there" });
     this.#sized();
+    // somebody came while it was opened
+    if (isHere()) this.#front();
     if (this.#looks) this.#say(this.#looks);
     for (const typing of this.#typing) this.#send(typing);
   }
@@ -394,16 +412,11 @@ export class TerminalConnection {
   }
 
   #show(line: Partial<Line>): void {
+    // with every letter that is typed it is said again that none is held: what stands round the screen is not drawn anew for that
+    if (Object.entries(line).every(([name, value]) => this.#line[name as keyof Line] === value)) return;
     this.#line = { ...this.#line, ...line };
     for (const changed of this.#changed) changed();
   }
-}
-
-function joined(parts: readonly Uint8Array[]): Uint8Array {
-  const all = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 0));
-  let at = 0;
-  for (const part of parts) { all.set(part, at); at += part.length; }
-  return all;
 }
 
 /** A report of the mouse, in either of its two ways. */

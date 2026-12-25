@@ -12,7 +12,7 @@ const page = serverIdOfPath(location.pathname)!;
 
 nobodyChanged();
 const shown = new Shown(page), root = document.getElementById("root")!;
-new MutationObserver((_, shows) => { if (root.childElementCount) { shows.disconnect(); nextShows(); } }).observe(root, { childList: true });
+new MutationObserver((_, shows) => { if (root.querySelector(":scope > :not([data-broke])")) { shows.disconnect(); nextShows(); } }).observe(root, { childList: true });
 // WebKit shows a page that somebody comes back to as it was left: another may be signed in by now, and in the app nothing that it waits for comes any more
 window.addEventListener("pageshow", ({ persisted }) => { if (persisted) location.reload(); });
 
@@ -34,20 +34,23 @@ let latest: Parameters<NonNullable<Way["shows"]>>[0] = [], settled = false;
 const tidy = async (): Promise<void> => { if (settled) await (await import("./alerts.ts")).tidyAlerts(page, () => latest); };
 /** Today's page has settings only of a PC that is on. */
 const isOn = (id: string): boolean => latest.some(({ address, connection }) => address === `/pc/${id}` && connection === "live");
-const settings = (back: string): string => {
+const settings = (back: string, at: string): string => {
   const on = isOn(page) ? page : shown.list().map(({ address }) => address.slice("/pc/".length)).find(isOn) ?? page;
-  return `/s/${on}/#${new URLSearchParams({ settings: "menu", today: nextHome(page) + back }).toString()}`;
+  return `/s/${on}/#${new URLSearchParams({ settings: at, today: nextHome(page) + back }).toString()}`;
 };
-Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
+// before they were looked after at this start, the PC may not know this device yet
+const troubled = async () => { const pc = tried ? await (await (await pcs).find(page))?.connected() : undefined; return pc && (await import("./alerts.ts")).troubled(pc); };
+Object.assign(globalThis, { ovisWay: { ...nextWay(shown, pcs), settings, troubled, shows: (now) => { latest = now; tidy().catch(warn); } } } satisfies { ovisWay: Way });
 stillReady(page);
 
 // an alert was tapped: the worker, and in the Android app the app itself, tells the page that is open
 notificationTargets(navigator.serviceWorker, window)(({ machine_id, pane_id, view }) => { show(nextPane(page, machine_id, pane_id, view)); });
 // and Back in the Android app: a screen that nothing here led to, as after a start from an alert, leads to the list and not out.
+// Beside the list of a wide window it leads out.
 // What lies over it has a step of its own in the history, which Back takes (next/client/terminal/back.ts, chat/picture.tsx)
 window.addEventListener(APP_BACK_EVENT, (event) => {
   const { from, over, picture } = history.state as { from?: string; over?: number; picture?: number } | null ?? {};
-  if (location.hash.length <= "#/".length || from !== undefined || over || picture !== undefined) return;
+  if (location.hash.length <= "#/".length || !matchMedia("(max-width: 768px)").matches || from !== undefined || over || picture !== undefined) return;
   event.preventDefault();
   show("/", true);
 });
@@ -61,12 +64,13 @@ function show(place: string, replace = false): void {
 }
 
 /** What today's page does for the alerts at each of its starts, and a phone that opens here would never do again: once the PC is there, and whenever somebody comes back and finds them otherwise. */
-let stayed = false;
+let stayed = false, tried = false;
 const stay = async (): Promise<void> => {
   const transport = await (await (await pcs).find(page))?.connected();
   if (!transport) return;
   countBack(page, true);
-  await (await import("./alerts.ts")).stayRegistered(page, transport);
+  // where that fails, the line that says so has to look
+  await (await import("./alerts.ts")).stayRegistered(page, transport).finally(() => { tried = true; });
   stayed = true;
 };
 const lookAfter = async (): Promise<void> => { if (settled && !document.hidden && (!stayed || await (await import("./alerts.ts")).isAmiss())) await stay(); };

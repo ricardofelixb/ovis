@@ -1,10 +1,9 @@
 /** `localhost` as this PC's own servers are named, on whatever port. */
 const LOOPBACK = /^(?:localhost|.+\.localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1?\])$/i;
-/** What stands for a page in an address while somebody is about to name one. */
-export const NO_PAGE = "-";
 type App = Pick<Location, "protocol" | "hostname" | "origin">;
 
-const read = (text: string): URL | null => { try { return new URL(text); } catch { return null; } };
+// every word of code in a chat is asked about, and what a browser throws takes long
+const read = (text: string): URL | null => { try { return text.includes(":") ? new URL(text) : null; } catch { return null; } };
 
 /** Whether `href` is a page that a program on the PC of the text serves, and so nothing to be opened on this device as it stands. */
 export function isLocalPage(href: string): boolean {

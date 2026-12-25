@@ -23,7 +23,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || origin !== location.origin) return;
   // a file that is opened alone or drawn in a frame is a page of its own, and so is the way back from a sign-in
   if (request.mode === "navigate") { if (OURS.test(pathname)) event.respondWith(page(event)); }
-  else if (pathname.startsWith("/next/assets/")) event.respondWith(file(request));
+  else if (pathname.startsWith("/next/assets/")) event.respondWith(file(event));
 });
 
 async function page(event) {
@@ -38,18 +38,21 @@ async function page(event) {
   ]);
 }
 
-/** A file's name changes with what is in it, so a kept one is always right. */
-async function file(request) {
-  const all = await cache, kept = await all.match(request);
+/** A file's name changes with what is in it, so a kept one is always right. A new one goes to the page as it comes, and is kept beside that. */
+async function file(event) {
+  const { request } = event, all = await cache, kept = await all.match(request);
   if (kept) return kept;
   const answer = await fetch(request);
-  // a full disk takes nothing, and the page needs its file all the same
-  if (answer.ok) await all.put(request, answer.clone()).catch(() => {});
+  // a full disk takes nothing, and the page needs its file all the same. An Ovis from before has a page for whatever it does not know
+  if (answer.ok && !answer.headers.get("content-type")?.includes("text/html")) event.waitUntil(all.put(request, answer.clone()).catch(() => {}));
   return answer;
 }
 
-/** What draws diagrams, formulas and pictures is larger than all else together: it is kept once there was one to draw. */
-const LARGE = /\/(?:diagram|maths|katex|picture)-/;
+/**
+ * What draws diagrams, formulas and pictures is larger than all else together: it is kept once there was one to draw. And
+ * what reaches a PC that is not this page's (apps/web/src/next/far.ts) once there was such a PC.
+ */
+const LARGE = /\/(?:diagram|maths|katex|picture|far|transport)-/;
 
 /** One page after the other: each lets go of the files that are not its own. */
 let keeping = Promise.resolve();
@@ -65,9 +68,9 @@ async function keepPage(answer) {
   await all.addAll(files);
   // its pictures and the parts it fetches later came before this was there to keep them; only its code names them
   const code = await Promise.all(files.map(async (path) => (await all.match(path)).text()));
-  const named = new Set([...code.join().matchAll(/(?:assets|[`"']\.)\/([\w.-]+\.(?:png|js|css))/g)].map(([, name]) => `/next/assets/${name}`));
+  const named = new Set([...code.join().matchAll(/(?:assets|[`"']\.)\/([\w.-]+\.(?:png|svg|js|css))/g)].map(([, name]) => `/next/assets/${name}`));
   // one that is not to be had takes no other with it: it is asked for again when it is needed
-  await Promise.all([...named].filter((path) => !LARGE.test(path)).map((path) => all.add(path).catch(() => {})));
+  await Promise.all([...named].filter((path) => !files.includes(path) && !LARGE.test(path)).map((path) => all.add(path).catch(() => {})));
   await all.put(PAGE, answer);
   // letters stay: they are many files, and the same in the next page
   for (const { url } of await all.keys()) if (!url.endsWith(".woff2") && ![PAGE, DEVICE, ...files, ...named].includes(new URL(url).pathname)) await all.delete(url);
@@ -79,6 +82,8 @@ const ALERT_WORDS = {
   en: { elsewhere: "Answered elsewhere.", gone: "The question changed or was answered already. Tap to see it.", unsure: "The answer may not have arrived. Tap to see the question." },
   ko: { elsewhere: "다른 곳에서 답했어요.", gone: "질문이 바뀌었거나 이미 답했어요. 눌러서 확인하세요.", unsure: "답이 전달되지 않았을 수 있어요. 눌러서 질문을 확인하세요." },
 };
+/** In the words of the page, which may be newer than this worker and speak more. */
+const wordsOf = ({ language }) => ALERT_WORDS[language] ?? ALERT_WORDS.en;
 /** So long the words that stand in for a call that is over stay. */
 const OVER_MS = 8_000;
 const LOOKS = { icon: "/icons/icon-192.png?v=sheep2", badge: "/icons/badge-96.png?v=sheep2" };
@@ -151,7 +156,7 @@ async function takeBack(alert) {
   const shown = await self.registration.getNotifications(), mine = shown.filter(({ data }) => data?.tag === alert.tag && data.mark === alert.mark);
   // a browser shows words of its own when a push leaves nothing to see
   if (await watched() || shown.length > mine.length) return mine.forEach((old) => old.close());
-  await quiet({ ...alert, ...mine[0]?.data }, ALERT_WORDS[alert.language].elsewhere);
+  await quiet({ ...alert, ...mine[0]?.data }, wordsOf(alert).elsewhere);
   // the push is over before: the browser looks then whether something is there, and holds the next push until then
   setTimeout(() => { void self.registration.getNotifications({ tag: alert.tag }).then((all) => { for (const old of all) if (old.data?.mark === alert.mark) old.close(); }); }, OVER_MS);
 }
@@ -163,7 +168,7 @@ const behind = ({ pc }) => pc === undefined ? "" : `/pc/${encodeURIComponent(pc)
 async function answer(alert, option) {
   // the PC knows a request that it had before
   const answered = await reach(`${behind(alert)}/v1/panes/${encodeURIComponent(alert.pane)}/answer`, "POST", { request: newId(), question: alert.question, options: [option], text: null });
-  const result = answered?.said?.result, words = ALERT_WORDS[alert.language];
+  const result = answered?.said?.result, words = wordsOf(alert);
   if (result !== "delivered") await unanswered(alert, result === "gone" ? words.gone : words.unsure);
 }
 async function unanswered(alert, body) {

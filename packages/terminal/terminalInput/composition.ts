@@ -119,7 +119,10 @@ export class CompositionHelper {
    * holds that text, so it is neither drawn nor sent again.
    */
   private _recomposed = '';
-  /** Text put in the textarea for a native copy (a right-click's selection): never sent, so nothing a composition takes over. */
+  /**
+   * Text put in the textarea for a native copy (a right-click's selection, a mark on Linux): never sent, so nothing a
+   * composition takes over and nothing to delete. It is selected there: what is typed next takes its place.
+   */
   private _staged: string | undefined;
   /** Counts compositions: a deferred commit reads up to where the next one began. */
   private _compositions = 0;
@@ -260,6 +263,17 @@ export class CompositionHelper {
     // Not finishReplacement(): this event precedes the edit a pending 229 diff waits for.
     this._finishReplacementComposition();
     this._commitInsert = commitInsert;
+    // Of a second space soon after the first a Mac makes a full stop and a space. Safari tells of that as a change of the
+    // first one, which stands there as U+00A0, before the key itself (229), which puts nothing in. A terminal gets the
+    // space that was pressed.
+    const { value, selectionStart, selectionEnd } = this._textarea;
+    if (this.platform.isMac && !this.platform.isTouch && ev.inputType === 'insertReplacementText' && ev.data === '. ' && /^\s$/.test(value.slice(selectionStart, selectionEnd))) {
+      ev.preventDefault();
+      // the first space stays selected for it, and the next letter would take its place
+      this._textarea.selectionStart = selectionEnd;
+      this.send(' ');
+      return;
+    }
     // Only a Hangul preedit or a dictation hypothesis starts this path. Paste, emoji and browsers
     // emitting real composition events retain their existing input handling. iPadOS puts two
     // syllables back at once when a final consonant moves on (\ub9dd + \u314f: \ub9c8\uc544).
@@ -502,8 +516,11 @@ export class CompositionHelper {
     this._preedit = '';
     const value = this._textarea.value;
     const caret = this._textarea.selectionEnd ?? value.length;
-    this._tail = this._textarea.selectionStart === caret && value !== this._staged ? value.substring(caret) : '';
-    this._compositionPosition = { start: value.length - this._tail.length, end: value.length - this._tail.length };
+    const from = this._textarea.selectionStart ?? caret;
+    const staged = value === this._staged;
+    this._tail = from === caret && !staged ? value.substring(caret) : '';
+    const start = staged ? from : value.length - this._tail.length;
+    this._compositionPosition = { start, end: start };
     this._sentUpTo = Math.min(this._sentUpTo, this._compositionPosition.start);
     this._compositionView.textContent = '';
     this._dataAlreadySent = '';
@@ -758,6 +775,8 @@ export class CompositionHelper {
   private _handleAnyTextareaChanges(): void {
     const oldValue = this._textarea.value;
     const caret = this._textarea.selectionEnd ?? oldValue.length;
+    // what stands selected for a copy goes with this edit, and the pty has none of it
+    const sent = oldValue === this._staged ? oldValue.substring(0, this._textarea.selectionStart ?? caret) : oldValue;
     const change = (keepIfUnchanged = false, lineBreak = false): boolean => {
       if (this._pendingTextareaChange !== change) return false;
       // Ignore if a composition has started since the timeout
@@ -787,7 +806,7 @@ export class CompositionHelper {
         // longer a substring: replace(oldValue, '') would resend the whole line.
         // Keep the shared prefix and replace only the edited suffix. Compare code
         // points so an emoji is never split into two surrogate halves.
-        const before = Array.from(oldValue);
+        const before = Array.from(sent);
         const after = Array.from(newValue);
         let prefix = 0;
         while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix++;
