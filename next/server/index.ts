@@ -11,6 +11,7 @@ import { Refusal } from "./ask.ts";
 import { Chats } from "./chats.ts";
 import { type Begins, BY_CHANGE, type Counts, delivered, isPressed } from "./counts.ts";
 import { Far } from "./far.ts";
+import { muteFields, type PaneMute } from "./fork/pane-mute.ts";
 import { Files, MOST_EDITED, Refused, revoked } from "./files.ts";
 import { Later } from "./later.ts";
 import { Limits } from "./limits.ts";
@@ -60,7 +61,7 @@ export interface Host {
   /** What the owner of a device may do now. */
   access(owner: string | null): Access;
   /** Nobody wants to hear of this pane, on this PC or on another one. */
-  muted(pane: string, pc?: string): boolean;
+  muted(pane: string, pc?: string): PaneMute;
   /** Keeps whether that is so, by the id today's Ovis has for the pane. When it cannot, the error says why. */
   mute(pane: string, on: boolean, pc?: string): void;
   /** What today's list has pinned, and a change to that, with which those go that are `gone`. When it cannot be made, the error says why. */
@@ -126,7 +127,7 @@ const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|stop|later|files|pieces|
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
  * `folder` is where it keeps what must outlive it; without one nothing does. Alerts need it and the `host`.
  */
-export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane), parent: host.starter?.(pane), page: host.page?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), pins: host.pins?.all() }) : undefined)): Next {
+export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...muteFields(host.muted(pane)), finish: host.finish(pane), parent: host.starter?.(pane), page: host.page?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), pins: host.pins?.all() }) : undefined)): Next {
   const counts = host?.counts, files = new Files([...folder ? [folder] : [], ...host?.kept ?? []]);
   const writing = new Writing(runtime, chats, list);
   const pieces = new Pieces(join(folder ?? join(tmpdir(), "ovis"), "next-pieces"));

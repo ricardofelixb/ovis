@@ -55,7 +55,8 @@ export function ListMenu({ pcs, chosen, isOpen, fold }: { pcs: readonly PcView[]
     const panes = tab ? panesIn(tab.shape).length : 0;
     if (!pane) return null;
     // a PC calls for those behind it too, and knows each pane as today's Ovis does
-    const itself = isReached(pc.address), own = pane.agent ? [...pinned("pane", todays(pane), words.pinAgent, words.unpinAgent), { icon: pane.quiet ? Bell : BellOff, label: pane.quiet ? words.unmute : words.mute, act: () => void tell(`${itself ? pc.address : ""}/v1/mute`, "POST", { pane: todays(pane), on: !pane.quiet, ...!itself && { pc: pc.id! } } satisfies Mute) }] : [];
+    const muted = pane.paneMuted ?? pane.quiet;
+    const itself = isReached(pc.address), own = pane.agent ? [...pinned("pane", todays(pane), words.pinAgent, words.unpinAgent), { icon: muted ? Bell : BellOff, label: muted ? words.unmute : words.mute, act: () => void tell(`${itself ? pc.address : ""}/v1/mute`, "POST", { pane: todays(pane), on: !muted, ...!itself && { pc: pc.id! } } satisfies Mute) }] : [];
     const [next, ...rest] = [...tab ? toWorkspace(pc, layout, workspace, tab, pane.title) : [], begin, ...tab ? [
       { icon: Pencil, label: t.renameTab, act: () => rename(tab) },
       { icon: X, label: panes > 1 ? words.closePanes(panes) : t.closeTab, ends: true as const, act: () => layout.close(tab) },

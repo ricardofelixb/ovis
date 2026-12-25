@@ -63,6 +63,7 @@ import { HC_RELEASE, hcInstallTarget, installHc } from "./herdr-core/install.ts"
 import { userHome } from "../../packages/protocol/user-home.ts";
 import { LOCAL_MACHINE, paneStorageId, type RuntimeFallback } from "../../packages/protocol/machines.ts";
 import { sharedPreferencesBody } from "../../packages/protocol/preferences.ts";
+import { paneAlertsMuted } from "../../packages/protocol/notify-policy.ts";
 import { defaultStateDir } from "./services/notify/push.ts";
 import { mergeSiblingState, recordedLegacyCredential, siblingStateDir } from "./services/state-merge.ts";
 import { mergeTailnetNodes, TailnetNodes } from "./services/access/tailnet-nodes.ts";
@@ -731,8 +732,8 @@ export function createServer(
       access: alertAccess(devices),
       // asked for once the runtime has answered, so the socket that is there now is that of the one which did
       run() { const identity = core.sessions.lifetime.observe(); return identity === null ? undefined : herdrLifetime(identity); },
-      // fork: keep on upstream sync — with Mute sub-agents, as the push alerts
-      muted: (pane, pc = LOCAL_MACHINE) => core.alertsMuted(pc, pane),
+      // fork: distinguish Mute sub-agents from the pane's saved mute
+      muted: (pane, pc = LOCAL_MACHINE) => paneAlertsMuted(preferences.get().muted_panes, pc, pane) || (core.alertsMuted(pc, pane) ? "inherited" : false),
       mute(pane, on, pc = LOCAL_MACHINE) {
         const key = paneStorageId(pc, pane), others = (preferences.get().muted_panes ?? []).filter((one) => one !== key);
         const wanted = sharedPreferencesBody({ settings: {}, muted_panes: on ? [...others, key] : others });

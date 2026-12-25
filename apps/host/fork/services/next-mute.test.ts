@@ -31,24 +31,50 @@ it("keeps helper alerts quiet without changing what the pane mute menu toggles",
     panes: [{ kind: "pane", id: "sub", agent: { id: "pi", name: "Pi" }, status: "working", given: null, titled: "Helper", terminal: "sub", folder: stateDir }],
     marks: new Map([["sub", "1"]]),
   };
-  const newer = createNext({ kind: "core", read: async () => reading } as Runtime, null, { ...host, kept: [], run: () => undefined });
-  const pane = async () => {
+  const none = (): never => { throw new Error("The test runtime only reads panes"); };
+  const runtime: Runtime = { kind: "herdr-core", read: async () => reading, state: none, screen: none, history: none, type: none, running: none, open: none, change: none, watched: none, seen: none };
+  const local = { ...host, kept: [], run: () => undefined, others: () => [] };
+  const remote = createNext(runtime, null, { ...local, muted: () => false });
+  const newer = createNext(runtime, null, { ...local, others: () => [{ id: "far", name: "Other PC" }],
+    ask: async (_, path, signal) => (await remote.fetch(new Request(`http://other${path}`), (end) => { signal.addEventListener("abort", end); return () => {}; }))!,
+  });
+  const change = async (pc?: string) => {
     const leave = new AbortController();
-    try {
-      const response = await newer.fetch(new Request("http://pc/v1/events"), (end) => { leave.signal.addEventListener("abort", end); return () => {}; });
-      const { value } = await response!.body!.getReader().read();
-      const line = new TextDecoder().decode(value).split("\n").find((one) => one.startsWith("data: "))!;
-      const event = JSON.parse(line.slice(6));
-      return event.entities.find((entity: { kind: string }) => entity.kind === "pane");
-    } finally { leave.abort(); }
+    cleanup.push(() => leave.abort());
+    const response = await newer.fetch(new Request(`http://pc/v1/events${pc ? "?others" : ""}`), (end) => { leave.signal.addEventListener("abort", end); return () => {}; });
+    const reader = response!.body!.getReader();
+    return async () => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("The pane stream ended");
+        for (const line of new TextDecoder().decode(value).split("\n")) {
+          if (!line.startsWith("data: ")) continue;
+          const event = JSON.parse(line.slice(6));
+          if (event.pc !== pc) continue;
+          const pane = (event.entities ?? event.put)?.find((entity: { kind: string }) => entity.kind === "pane");
+          if (pane) return pane;
+        }
+      }
+    };
   };
+  const pane = await change(), far = await change("far");
   expect([host.muted("lead"), host.muted("lead", "far")]).toEqual([false, false]);
   expect(await pane()).toMatchObject({ quiet: true, paneMuted: false });
-  host.mute("sub", true);
-  expect(await pane()).toMatchObject({ quiet: true });
-  expect((await pane()).paneMuted).toBeUndefined();
-  host.mute("sub", false);
+  expect(await far()).toMatchObject({ quiet: true, paneMuted: false });
+  const mute = async (on: boolean, pc?: string) => {
+    const response = await newer.fetch(new Request("http://pc/v1/mute", { method: "POST", body: JSON.stringify({ pane: "sub", on, pc }) }));
+    expect(response?.status).toBe(204);
+  };
+  await mute(true);
+  await mute(true, "far");
+  for (const row of [await pane(), await far()]) {
+    expect(row.quiet).toBeTrue();
+    expect(row.paneMuted).toBeUndefined();
+  }
+  await mute(false);
+  await mute(false, "far");
   expect(await pane()).toMatchObject({ quiet: true, paneMuted: false });
+  expect(await far()).toMatchObject({ quiet: true, paneMuted: false });
   preferences.set({ settings: { muteSubAgents: false } });
   expect((await pane()).quiet).toBeUndefined();
 });

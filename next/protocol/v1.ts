@@ -141,6 +141,8 @@ export const Pane = z.object({
   suggestion: z.optional(z.string()),
   /** The person wants no alerts of it, on any device. */
   quiet: z.optional(z.boolean()),
+  // The saved pane mute when it differs from effective quiet.
+  paneMuted: z.optional(z.boolean()),
   /**
    * Whose its finish is, where another agent has part in it. `held`: that one gave it the work and has its report, and is
    * to finish later. `told`: it has finished too, so nobody need hear of this one. `long`: this one finishes for those it

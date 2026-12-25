@@ -11,7 +11,7 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 | `apps/host/index.ts` | Keep upstream's runtime identity and per-pane mute writer. Read effective mute through the fork's policy so Mute sub-agents still applies to Next and push. |
 | `apps/host/services/machines/machines.ts` | Keep the fork's `hcTwin` hook alongside upstream's fast reconnect attempts. |
 
-Upstream's per-pane mute menu writes the same pane preferences the fork policy already reads. It does not replace Mute sub-agents, which covers every helper of a pane without changing its saved mute. No fork feature was replaced. Upstream did not change the lockfile.
+Upstream's per-pane mute menu writes the same pane preferences the fork policy already reads. It does not replace Mute sub-agents, which covers every helper of a pane without changing its saved mute. The Next menu reads the optional `paneMuted` value only when the saved mute differs from effective `quiet`. `next/server/fork/pane-mute.ts` supplies these fields for local and bridged panes. `apps/host/fork/services/next-mute.test.ts` covers both paths. No fork feature was replaced. Upstream did not change the lockfile.
 
 ## Upstream sync to f2cb5e167
 
