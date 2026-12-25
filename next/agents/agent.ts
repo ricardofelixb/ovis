@@ -1,5 +1,6 @@
-import type { Answer, Commands, Detail, Entry, Limit, Question, Runs } from "../protocol/v1.ts";
+import type { Answer, Commands, Detail, Entry, Limit, Page, Question, Runs } from "../protocol/v1.ts";
 import type { ModelChoice } from "./models.ts";
+import type { Work } from "./work.ts";
 
 /** What one option of a command takes, each with its words. */
 export const option = (name: string, ...values: string[]): Readonly<Record<string, readonly string[]>> => Object.fromEntries(values.map((value) => [value, [name, value]]));
@@ -49,13 +50,29 @@ export interface Agent {
    * nobody knows, and a message is typed without a look.
    */
   input?(screen: Screen): "empty" | "draft" | null;
+  /** The key that keeps it from going on by itself once a limit is over; null where its screen does not say that it will. */
+  staysPut?(screen: Screen): string | null;
+  /**
+   * All that stands in that line, without the sign before it; null where it is not on the screen, or takes an answer.
+   * Ctrl+U takes out what stands before its cursor and Ctrl+K what stands behind it, a row for one or two of either.
+   */
+  written?(screen: Screen): string | null;
+  /**
+   * What its terminal shows, by the last lines of that without colours, since it has started or begun a new conversation,
+   * where nobody seems to have said anything there yet; null where somebody has, or that is not certain.
+   */
+  unsaid?(terminal: string): string | null;
+  /** Whether somebody looks further up in it, where it scrolls by itself: its last lines without colours are not there then. */
+  isUp?(terminal: string): boolean;
+  /** Whether what fills it is a talk beside the conversation, which may be written down nowhere. */
+  isBeside?(terminal: string): boolean;
   /**
    * What tells that its turn has ended while something it started in it goes on, and wakes it when it ends: `told`, its
-   * words to the runtime beside its status; or, where the runtime does not hand those on, `shown`, its screen at rest,
-   * null while something covers that. The screen counts what an earlier turn started too, which nobody waits for: a
-   * record's `background` leaves that out.
+   * words to the runtime beside its status; or, where the runtime does not hand those on, the `work` of its record, and
+   * with it `shown`, its screen at rest, null while something covers that. The screen counts what an earlier turn started
+   * too, which nobody waits for: the record leaves that out.
    */
-  background?: { told(words: string): boolean; shown(screen: Screen): boolean | null };
+  background?: { told?(words: string): boolean; shown?(screen: Screen): boolean | null };
   /**
    * What it calls the conversation, by the title it gives its terminal: null while that has no name, undefined where the
    * title only tells what it does now. Without this function all of the title is the name.
@@ -77,13 +94,18 @@ export interface Agent {
   suggestion?(screen: Screen): string | null;
   /** The key, or two parted by a space, that keeps a message for after this turn, where Enter does something else with it. */
   queueKey?: string;
-  /** How many messages wait in its own queue, for an agent that shows their number in place of their words. */
+  /** How many messages wait in its own queue, for an agent that shows their number, or a part of each, in place of all their words. */
   queued?(screen: Screen): number;
   /**
    * The same for what stops its work, where that is not `esc`, by what the screen shows now. null where it shows none: the
    * key that stops one agent quits another that has just come to rest.
    */
   stop?(screen: Screen): string | null;
+  /**
+   * For how many seconds it says that it works, null where it does not, and how many times that it was stopped: for an
+   * agent whose lists, records or way of typing take the key that stops it first. By these it shows whether one did.
+   */
+  turn?(screen: Screen): { seconds: number | null; stops: number };
 
   /** The model and the effort it runs, by what its terminal shows and what its record said last; null where the record says nothing new. */
   runs?(screen: Screen, recorded: Runs | null): Runs;
@@ -92,8 +114,8 @@ export interface Agent {
   /** How it is asked something beside its conversation. */
   aside?: Aside;
 
-  /** What it does for a message that starts with `/` and one of these names, in `folder`. */
-  commands?(folder: string): Promise<Command[]>;
+  /** What it does for a message that starts with `/` and one of these names, in `folder`. The pane's `processes`, and its conversation where that is known, tell which of a person's settings they have. */
+  commands?(folder: string, processes: Running["processes"], record?: string): Promise<Command[]>;
 
   /** Its own record of what was said. */
   records?: Records;
@@ -106,13 +128,13 @@ export interface Agent {
   limits?: Limits;
 }
 
-interface Run { argv: readonly string[]; input: string; folder: string; env?: Readonly<Record<string, string>>; /** What it keeps all the same, where that is known before. */ left?: string }
+interface Run { argv: readonly string[]; input: string; folder: string; env?: Readonly<Record<string, string | undefined>>; /** What it keeps all the same, where that is known before. */ left?: string }
 /** A run of its own command without a terminal, that may only read, starts nothing of the person's own that it can do without, answers once and leaves nothing behind: neither in the conversation nor beside it. */
 export interface Aside {
   /** The run has the whole conversation. Without this it is told the end of it in words. */
   copies?: true;
-  /** `record` is the conversation, `folder` where its pane works. What `words` says goes to the standard input as `input`: everybody on this PC can read the arguments of a command. */
-  run(record: string, folder: string, words: string, signal: AbortSignal): Run | Promise<Run>;
+  /** `record` is the conversation, `folder` where its pane works, `processes` what runs there. What `words` says goes to the standard input as `input`: everybody on this PC can read the arguments of a command. */
+  run(record: string, folder: string, words: string, signal: AbortSignal, processes: Running["processes"]): Run | Promise<Run>;
   /** What one line of its output says: the last `text` is the answer, unless it `failed` or the run did not end well. `left` names what the run keeps all the same. */
   read(line: string): { text?: string; failed?: true; left?: string } | undefined;
   /** Takes that away; `signal` when there is no more time for it. */
@@ -126,6 +148,8 @@ export interface Limits {
   read(ask: Ask, account: Pick<Account, "ids" | "name" | "workspace">, /** Throws where it was hidden meanwhile: for one that does without `ask`. */ check?: () => void): Promise<Pick<Limit, "plan" | "windows" | "extra" | "spare"> & { /** Its name, and what it may be hidden by, where only the answer tells it. */ name?: string; ids?: readonly string[] } | null>;
   /** The hub knows this service too. */
   inHub?: true;
+  /** What its maker says with a 403 where the sign-in is over. Any other 403 of it is that nobody is told the numbers, as of a company's account. */
+  revoked?: RegExp;
 }
 
 export interface Account {
@@ -162,8 +186,8 @@ export type Screen = string;
  * a part of `about`, or of an answer that ends with `…`. The whole is the `detail` of the record's call that has no
  * answer yet, and holds that part; where none does, the question is for the terminal.
  */
-export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked"> & { cut?: true };
-export type Choice = Pick<Answer, "options" | "text">;
+export type Asked = Omit<Question, "kind" | "id" | "pane" | "asked" | "screen"> & { cut?: true };
+export type Choice = Pick<Answer, "options" | "text" | "over">;
 
 /**
  * One key by its name (`enter`, `down`, `space`, `s`), or text to paste. `at` is how the dialog stands before it, so that
@@ -181,11 +205,16 @@ export interface Records {
   own?(running: Running, records: readonly string[]): Promise<string | undefined>;
   /**
    * A stretch of a record: the newest entries, those before `before`, or what came after `after`. null when what stood
-   * before `after` is not so any more, as somebody went back to an earlier message: read the newest again. With `turn` the
-   * newest go back to where the last turn began, if that is not too far. With `files` a turn that ends tells what it
-   * changed, for which more of the record is read.
+   * before `after` is not so any more, as somebody went back to an earlier message: read the newest again. With `files` a
+   * turn that ends tells what it changed, for which more of the record is read.
    */
-  read(record: string, from?: ({ before?: string; turn?: boolean } | { after: string }) & { files?: boolean }): Promise<Stretch | null>;
+  read(record: string, from?: ({ before?: string } | { after: string }) & { files?: boolean }): Promise<Stretch | null>;
+  /** What goes on beside its answers, since its last turn began, or with `far` as far back as somebody looks. It may be asked every few seconds: who is asked again reads only what is new. */
+  work?(record: string, far?: boolean): Promise<Pick<Work, "goesOn" | "tasks" | "plan" | "made">>;
+  /** The pages it has put on the web, the last one first. All of a record is read for them, once. */
+  pages?(record: string): Promise<Page[]>;
+  /** The record of the helper that one of these tasks is: `read`, and all that reads a record, takes it too. null for a task that is none, or has none yet. */
+  helper?(record: string, task: string): Promise<string | null>;
   /** All of an entry whose `detail` is true: what a tool was given, and what it answered. */
   detail(record: string, entry: string): Promise<Detail | null>;
   /** The picture `n` of an entry that has `pictures`, which only such records tell. */
@@ -229,10 +258,6 @@ export interface Stretch {
   before: string | null;
   /** Where to go on: at the oldest call that has no answer yet, else at the end. */
   after: string;
-  /** Something that its last turn started in the background goes on; "unknown" where none is seen that does, and these entries do not go back to the turn's beginning. */
-  background?: true | "unknown";
-  /** When it goes on by itself, as its last turn set. */
-  wakes?: number;
   /** What commands printed that were to open a pull request: its address often stands nowhere else. */
   opened?: { at: number | null; text: string }[];
   /** The model and the effort as these lines say them last. */

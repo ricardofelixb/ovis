@@ -1,7 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import type { Token, Tokens } from "marked";
 import { type ReactNode, useEffect, useState } from "react";
-import { language } from "../words.ts";
+import { language, t } from "../words.ts";
 import { copy } from "../copy.ts";
 import { isBreak, plain } from "./markdown.tsx";
 import { more } from "./more-words.ts";
@@ -9,7 +9,7 @@ import { more } from "./more-words.ts";
 /** What stands under an answer, or beside a message of one's own: its time, and copies of it as it was written and as plain words. */
 export function Foot({ text, at, own }: { text: string; at: number | null; own?: boolean }) {
   const [failed, setFailed] = useState(false), done = (ok: boolean): void => setFailed(!ok);
-  const time = at !== null && <time className="tabular-nums" dateTime={new Date(at).toISOString()} title={new Intl.DateTimeFormat(language, { dateStyle: "full", timeStyle: "medium" }).format(at)}>{timeOf(at)}</time>;
+  const time = at !== null && <time className="tabular-nums" dateTime={new Date(at).toISOString()} title={said(at, { dateStyle: "full", timeStyle: "medium" })}>{timeOf(at)}</time>;
   const ONLY_MOUSE = "touch:hidden", ONLY_TOUCH = "hidden touch:inline";
   return <>
     {own ? <>{time}{text && <Take label={more.copyMessage} words={() => text} done={done} />}</> : <>
@@ -20,10 +20,12 @@ export function Foot({ text, at, own }: { text: string; at: number | null; own?:
   </>;
 }
 
+/** A spreadsheet would run such a cell; `-5` is a number, and `--force` a word. */
+const FORMULA = /^(?:[=@]|[+-](?!(?:[\d.,]+%?|-?[a-z][\w-]*)$))/i;
 /** The copies of a table: as it was written, and for a spreadsheet. */
 export function TableCopies({ table: { raw, header, rows } }: { table: Tokens.Table }) {
   const [failed, setFailed] = useState(false), done = (ok: boolean): void => setFailed(!ok);
-  const cell = ({ tokens }: Tokens.TableCell): string => { const words = wordsIn(tokens).split("\n").map((line) => line.trim()).join("\n"); return /[",\n]/.test(words) ? `"${words.replace(/"/g, '""')}"` : words; };
+  const cell = ({ tokens }: Tokens.TableCell): string => { const words = wordsIn(tokens).split("\n").map((line) => line.trim()).join("\n").replace(FORMULA, "'$&"); return /[",\n]/.test(words) ? `"${words.replace(/"/g, '""')}"` : words; };
   return <>{failed && <span className="mr-1 text-notice" role="alert">{more.notCopied}</span>}
     <Take label={more.copyTable} words={() => raw.trim()} done={done}>MD</Take>
     <Take label={more.copyCsv} words={() => [header, ...rows].map((row) => row.map(cell).join(",")).join("\n")} done={done}>CSV</Take></>;
@@ -38,22 +40,37 @@ function Take({ label, words, done, sign = true, children }: { label: string; wo
     const timer = setTimeout(() => setCopied(false), 1_500);
     return () => clearTimeout(timer);
   }, [copied]);
-  return <button type="button" className="flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 hover:bg-hover hover:text-strong touch:min-h-11 touch:min-w-11" aria-label={label} title={label}
+  return <button type="button" className="flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 hover:bg-hover hover:text-strong touch:min-h-11 touch:min-w-11" aria-label={copied ? t.copied : label} title={label}
     onClick={() => { void copy(words()).then((ok) => { setCopied(ok); done(ok); }); }}><Sign size={13} className={`${copied ? "text-done" : ""} ${sign || copied ? "" : "touch:block hidden"}`} />{children}</button>;
+}
+
+/** What says a time takes longer to make than all the rest of a foot, so one of each kind is kept. It is given the hour of here as one of UTC: somebody may travel. */
+const sayers = new Map<string, Intl.DateTimeFormat>();
+function said(at: number, how: Intl.DateTimeFormatOptions): string {
+  const kind = JSON.stringify(how), sayer = sayers.get(kind) ?? new Intl.DateTimeFormat(language, { ...how, timeZone: "UTC" });
+  sayers.set(kind, sayer);
+  return sayer.format(at - new Date(at).getTimezoneOffset() * 60_000);
 }
 
 const DAY = 86_400_000;
 /** `14:05`, `yesterday at 14:05`, `12/3 14:05`. */
-function timeOf(at: number): string {
-  const said = (how: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(language, how).format(at);
-  const time = said({ hour: "2-digit", minute: "2-digit" }), today = new Date(), days = Math.round((today.setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
+export function timeOf(at: number): string {
+  const time = said(at, { hour: "2-digit", minute: "2-digit" }), today = new Date(), days = Math.round((today.setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
   if (days <= 0) return time;
-  return days === 1 ? more.yesterdayAt(time) : `${said({ ...new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }, month: "numeric", day: "numeric" })} ${time}`;
+  return days === 1 ? more.yesterdayAt(time) : `${said(at, { ...new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }, month: "numeric", day: "numeric" })} ${time}`;
 }
 
-/** Markdown without its marks: code stays without its fences, and of a link its words. */
-export const plainly = (markdown: string): string => markdown
-  .replace(/^ {0,3}(```+|~~~+)[^\n]*\n([^]*?)^ {0,3}\1[ \t]*$\n?/gm, "$2")
-  .replace(/!?\[([^\]\n]*)\]\((?:https?:\/\/|mailto:)[^)\s]*\)/gi, "$1")
-  .replace(/(\*\*|__|~~|`)(?=\S)([^\n]*?)\1/g, "$2")
-  .replace(/^(?:#{1,6}[ \t]+|>[ \t]?)/gm, "");
+/** Markdown without its marks: of a link its words, and code as it is, without its fences. */
+export function plainly(markdown: string): string {
+  let fence: string | null = null;
+  return markdown.split("\n").flatMap((line) => {
+    const mark = /^[ \t]*(```+|~~~+)(.*)$/.exec(line);
+    if (fence !== null) {
+      if (!mark || !mark[1]!.startsWith(fence) || mark[2]!.trim()) return [line];
+      fence = null;
+      return [];
+    }
+    if (mark && !mark[2]!.includes("`")) { fence = mark[1]!; return []; }
+    return [line.replace(/!?\[([^[\]]*)\]\((?:https?:\/\/|mailto:)[^)\s]{0,2000}\)/gi, "$1").replace(/(\*\*|__|~~|`)(?=\S)(.*?)\1/g, "$2").replace(/^(?:#{1,6}[ \t]+|>[ \t]?)/, "")];
+  }).join("\n");
+}

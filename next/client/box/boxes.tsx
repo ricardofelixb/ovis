@@ -1,24 +1,37 @@
-import { ChevronLeft, Pin, X } from "lucide-react";
+import { Bot, ChevronLeft, Pin, X } from "lucide-react";
 import { type RefObject, useCallback } from "react";
 import type { Pane } from "../../protocol/v1.ts";
+import { Broken } from "../broken.tsx";
 import { Edge, useSize } from "../edge.tsx";
+import { Held } from "../held.tsx";
+import { later } from "../later.ts";
 import { stands } from "../moves.ts";
+import { CARD } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
 import { paneOf } from "../pcs.ts";
-import { t } from "../words.ts";
+import { t } from "./words.ts";
 import { FileBox } from "./file.tsx";
 import { fixed } from "./files.ts";
 import { ChangesBox } from "./changes.tsx";
-import { type BoxProps, TOOL } from "./frame.tsx";
-import { change, type Open, type Place, withBack } from "./open.ts";
+import { Awaited } from "../awaited.tsx";
+import { type BoxProps, Frame, Note, TOOL } from "./frame.tsx";
+import { change, type Open, type Place, thingAt, withBack, withMeant } from "./open.ts";
 import { WebBox } from "./web.tsx";
 
-/** What stands at a place: a file or a folder, what changed, or a page. */
+const useHelper = later(() => import("../chat/helper.tsx"));
+/** It comes with all that shows a chat, which a file needs nothing of. */
+function HelperBox(given: BoxProps & { at: string }) {
+  const helper = useHelper();
+  return helper ? <helper.HelperBox {...given} /> : <Frame icon={Bot} name={t.helper} {...given.ends}><Note><Awaited part={useHelper} /></Note></Frame>;
+}
+
+/** Each stands for one thing alone: what it holds is not to be taken for that of another. */
+const nameOf = ({ at, pc, pane }: Pick<BoxProps, "pc" | "pane"> & Pick<Place, "at">): string => [pc.address, thingAt(fixed(pane, at)), at === "changes" ? pane.folder : at.startsWith("helper/") && pane.id].join("|");
+/** What stands at a place: a file or a folder, what changed, a page, or what a helper says. */
 export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
-  const [kind, name] = at.split("/"), what = decodeURIComponent(name ?? "");
-  // each stands for one thing alone: what it holds is not to be taken for that of another
-  const key = `${given.pc.address}|${fixed(given.pane, at)}`;
-  return kind === "file" ? <FileBox key={key} {...given} at={what} /> : kind === "web" ? <WebBox key={key} {...given} at={what} /> : <ChangesBox key={`${key}|${given.pane.folder}`} {...given} />;
+  const [kind, name = ""] = at.split("/"), [what = "", named] = name.split(";").map(decodeURIComponent);
+  const key = nameOf({ at, ...given });
+  return kind === "file" ? <FileBox key={key} {...given} at={what} named={named} /> : kind === "web" ? <WebBox key={key} {...given} at={what} /> : kind === "helper" ? <HelperBox key={key} {...given} at={what} /> : <ChangesBox key={key} {...given} />;
 }
 
 /** The boxes beside a pane, one under the other, and the edge between them and it. */
@@ -37,14 +50,15 @@ export function Boxes({ pc, pane: beside, workspace, boxes, busy }: { pc: PcView
 function OneBox({ pc, pane, workspace, box: { id, at, pinned, was }, busy }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>> }) {
   const editing = useCallback((on: boolean): void => { if (on) busy.current.add(id); else busy.current.delete(id); }, [id]);
   const pin = pinned ? t.unpin : t.pin;
+  const after = <>
+    <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={pin} title={pin} aria-pressed={!!pinned} onClick={() => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, pinned: !pinned } : box))}><Pin size={16} className={pinned ? "fill-current" : ""} /></button>
+    <button type="button" className={TOOL} aria-label={t.close} title={t.close} onClick={() => change(workspace, (all) => all.filter((box) => box.id !== id))}><X size={18} /></button>
+  </>;
   return <div ref={stands} data-box={id} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75">
-    <Box pc={pc} pane={pane} at={at} ends={{
-      editing, show: (at) => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, at } : box)),
+    <Held of={nameOf({ at, pc, pane })} instead={(again, error) => <section className={`box h-full ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={{
+      editing, show: (at, meant) => change(workspace, (all) => meant ? withMeant(all, id, at) : all.map((box) => box.id === id ? { ...box, at } : box)),
       before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => withBack(all, id))}><ChevronLeft size={18} /></button>,
-      after: <>
-        <button type="button" className={`${TOOL} aria-pressed:text-accent`} aria-label={pin} title={pin} aria-pressed={!!pinned} onClick={() => change(workspace, (all) => all.map((box) => box.id === id ? { ...box, pinned: !pinned } : box))}><Pin size={16} className={pinned ? "fill-current" : ""} /></button>
-        <button type="button" className={TOOL} aria-label={t.close} title={t.close} onClick={() => change(workspace, (all) => all.filter((box) => box.id !== id))}><X size={18} /></button>
-      </>,
-    }} />
+      after,
+    }} /></Held>
   </div>;
 }

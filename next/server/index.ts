@@ -1,6 +1,8 @@
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { Again, type Agents, AlertDevice, type AlertKey, Answer, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, Find, type Found, type Load, Look, Message, ModelChange, type Models, type NamedFiles, type OtherPc, type Pane, type Receipt, Seen, Stop, type Stopped, Tapped, Told, type Uploaded, type Writing as Written } from "../protocol/v1.ts";
+import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
+import { Again, type Agents, AlertDevice, type AlertKey, Answer, AsideQuestion, type Begun, Change, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Event, type Failure, type Finds, Later as Wish, type Load, Look, Message, ModelChange, type Models, MOST_BYTES, Mute, type NamedFiles, type OtherPc, type Pane, type Pc, type Piece, type Pin, PinChange, type Receipt, Seen, Stop, type Stopped, Tapped, Told, type Uploaded, type Work, type Worktrees, type Writing as Written } from "../protocol/v1.ts";
+import { carried } from "./carried.ts";
 import { changes, patch } from "./changes.ts";
 import { agentOf } from "../agents/index.ts";
 import { Alerts, type Source } from "./alerts.ts";
@@ -9,7 +11,9 @@ import { Refusal } from "./ask.ts";
 import { Chats } from "./chats.ts";
 import { type Begins, BY_CHANGE, type Counts, delivered, isPressed } from "./counts.ts";
 import { Far } from "./far.ts";
+import { muteFields, type PaneMute } from "./fork/pane-mute.ts";
 import { Files, MOST_EDITED, Refused, revoked } from "./files.ts";
+import { Later } from "./later.ts";
 import { Limits } from "./limits.ts";
 import { List } from "./list.ts";
 import { Named } from "./named.ts";
@@ -22,7 +26,7 @@ import type { Runtime } from "./runtime.ts";
 import { Talk } from "./talk.ts";
 import { Terminals, type Wired } from "./terminals.ts";
 import { Turns } from "./turns.ts";
-import { keep } from "./upload.ts";
+import { keep, Pieces } from "./upload.ts";
 import { asking, change as begin, conversations, installed } from "./work.ts";
 import { FarWriting, type Source as Writes, telling, Writing } from "./writing.ts";
 
@@ -32,8 +36,10 @@ export type Until = (end: () => void) => () => void;
 export interface Next {
   /** Answers a request that was already let in, or null when its path is none of these. `owner`: who asks, as the host knows them; null for the person at this PC. `types`: it may type, not only look, which it is told; what it asks for is let in or refused before. */
   fetch(request: Request, until?: Until, owner?: string | null, types?: boolean): Promise<Response | null>;
-  /** Who is to be handed the WebSocket that asks for `url`, or null when there is none there. */
-  socket(url: URL, types: boolean, until?: Until): Wired | null;
+  /** Who is to be handed the WebSocket that asks for `url`, or null when there is none there. `owner`: as for `fetch`. */
+  socket(url: URL, types: boolean, until?: Until, owner?: string | null): Wired | null;
+  /** Has who looks at the terminal of a pane here let go of it, for another program that wants it: `Terminals.giveWay`. */
+  giveWay(own: string): Promise<boolean>;
   /** The devices this one tells of what waits. The host has alerts of its own for the earlier screens (`Host.alerts`), which leave to these what they tell (`Alerts.tells`), and take a device back with `drop`. */
   alerts: { tells(endpoint: string, pc: string | null, pane: string, asks: boolean): boolean; wish(endpoint: string, wishes: AlertDevice["wishes"]): void; drop(endpoint: string): void };
   /** Ends what it started beside the terminals; over once nothing of it is left. */
@@ -44,6 +50,8 @@ export interface Next {
 export interface Host {
   /** Whether the accounts' allowance is to be read and shown; null while nobody said so for all devices: each says it for itself then. */
   usage(): boolean | null;
+  /** What somebody chose for all their devices of what the new screens know. */
+  settings?(): Pc["settings"];
   /** The ids of accounts whose allowance is not to be read, null for all. */
   hidden(): ReadonlySet<string> | null;
   /** The same ids in the order somebody put them in. */
@@ -53,18 +61,30 @@ export interface Host {
   /** What the owner of a device may do now. */
   access(owner: string | null): Access;
   /** Nobody wants to hear of this pane, on this PC or on another one. */
-  muted(pane: string, pc?: string): boolean;
+  muted(pane: string, pc?: string): PaneMute;
+  /** Keeps whether that is so, by the id today's Ovis has for the pane. When it cannot, the error says why. */
+  mute(pane: string, on: boolean, pc?: string): void;
+  /** What today's list has pinned, and a change to that, with which those go that are `gone`. When it cannot be made, the error says why. */
+  pins?: { all(): Pin[]; pin(pin: Pin, on: boolean, gone: (pin: Pin) => boolean): void };
   /** Somebody uses Ovis on a device, `until` then at least: the host's own alerts wait as well. */
   here?(until: number): void;
   /** Whose the finish of a pane of this PC is, and that a person typed into one or read it, which may change that. */
   finish(pane: string): Pane["finish"];
+  /** The pane whose agent had this one opened for a task, which the runtime does not know. */
+  starter?(pane: string): string | undefined;
+  /** The page that the pane's agent opened last, while it is open. */
+  page?(pane: string): Pane["page"];
   typed(pane: string): void;
   seen(pane: string): void;
+  /** What tells one run of the runtime from the next, where it is known now. */
+  run(): string | undefined;
   /** What this PC is by itself, and the other ones it passes requests on to, in the order they are listed. */
   server(): string | undefined;
   others(): OtherPc[];
   /** Asks one of them for `path` of its /v1. `waits`: somebody waits for it, so one that is off is tried again now. */
   ask(pc: string, path: string, signal: AbortSignal, waits: boolean): Promise<Response>;
+  /** Says of each that is reached again that it is. */
+  onBack?(listener: (pc: string) => void): void;
   counts?: Counts;
   /** Whether this agent, which does everything without asking by itself, is to ask. Where nobody says so it is. */
   asks?(agent: string): boolean;
@@ -80,6 +100,7 @@ const failure = (status: number, code: string, message: string): Response =>
 /** So long after a device said that somebody uses Ovis there, nothing calls. It says so again every 30 seconds. */
 const HERE_MS = 45_000;
 
+const MISSING = "There is no such file", isMissing = (error: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 /** Why a file was not given, not written or not compared. */
 function refusal(error: unknown): Response {
   if (error instanceof Refused) {
@@ -88,7 +109,7 @@ function refusal(error: unknown): Response {
     return answer;
   }
   const { code } = error as NodeJS.ErrnoException;
-  if (code === "ENOENT" || code === "ENOTDIR") return failure(404, "not_found", "There is no such file");
+  if (isMissing(error)) return failure(404, "not_found", MISSING);
   if (code === "EACCES" || code === "EPERM" || code === "EROFS") return failure(403, "not_allowed", "This PC does not allow it");
   return failure(500, "failed", "This could not be read or written");
 }
@@ -96,43 +117,54 @@ function refusal(error: unknown): Response {
 /** Another page, also one of another port of this PC, must not even draw what it cannot read. */
 const isForeign = (request: Request): boolean => !["same-origin", "none", null].includes(request.headers.get("sec-fetch-site"));
 
+/** Why git makes or deletes no worktree, by its own words in English, for what a person is told in theirs. */
+const BY_GIT = [["no_commits", /invalid reference: HEAD$/m], ["bad_branch", /is not a valid branch name/], ["dirty", /contains modified or untracked files|^dirty_worktree/]] as const;
 /** What is read or written on this PC's own disk. */
-const DISK = /^\/v1\/(?:files|load|limits|panes\/[^/]+\/(?:files|changes|commands|model))$/;
-const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|stop|files|seen|terminal|find|commands|changes|model|aside|writing)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
+const DISK = /^\/v1\/(?:worktrees|files|load|limits|panes\/[^/]+\/(?:files|pieces|changes|commands|model))$/;
+const PANE = /^\/v1\/panes\/([^/]+)\/(?:(answer|message|stop|later|files|pieces|seen|terminal|find|lines|commands|changes|model|aside|writing|work)|chat(?:\/([^/]+)(?:\/(\d+))?)?)$/;
 
 /**
  * The new Ovis on this PC. The old host serves it at its own port and decides who gets in (apps/host/routes/next-routes.ts).
  * `folder` is where it keeps what must outlive it; without one nothing does. Alerts need it and the `host`.
  */
-export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...host.muted(pane) && { quiet: true }, finish: host.finish(pane) }) : undefined, host ? () => ({ server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers() }) : undefined)): Next {
+export function createNext(runtime: Runtime, folder: string | null = null, host: Host | null = null, chats = new Chats(runtime), questions = new Questions(runtime, chats), list = new List(runtime, runtime.elsewhere ?? hostname(), 1_000, chats, questions, new Rests(runtime, chats, folder && join(folder, "next-seen.json")), folder && host ? new Limits(folder, () => host.usage() ?? list.wantsLimits ? host.hidden() : null, () => host.order()) : null, host ? (pane) => ({ ...muteFields(host.muted(pane)), finish: host.finish(pane), parent: host.starter?.(pane), page: host.page?.(pane) }) : undefined, host ? () => ({ run: host.run(), server: host.server(), others: host.others(), usage: host.usage(), stopped: host.stopped?.offers(), settings: host.settings?.(), pins: host.pins?.all() }) : undefined)): Next {
   const counts = host?.counts, files = new Files([...folder ? [folder] : [], ...host?.kept ?? []]);
   const writing = new Writing(runtime, chats, list);
-  const asides = new Asides(chats), named = new Named();
-  const turns = new Turns(), terminals = new Terminals(runtime, turns, (pane) => host?.typed(pane));
-  const talk = new Talk(runtime, questions, chats, new Receipts(folder && join(folder, "next-requests.jsonl")), turns, (pane) => host?.typed(pane));
+  const pieces = new Pieces(join(folder ?? join(tmpdir(), "ovis"), "next-pieces"));
+  const asides = new Asides(chats), named = new Named(files.closed);
+  const turns = new Turns(), terminals = new Terminals(runtime, turns, (pane) => host?.typed(pane), folder && join(folder, "next-sizes.json"));
+  const receipts = new Receipts(folder && join(folder, "next-requests.jsonl")), talk = new Talk(runtime, questions, chats, receipts, turns, (pane) => host?.typed(pane));
+  const later = new Later(chats, talk, receipts, turns, folder && join(folder, "next-later.json"), (owner) => !host || host.access(owner) === "all");
   /** What types: each checks its body, and answers with a receipt. */
-  const acts: Record<string, (pane: string, body: unknown, access: AbortSignal, request: Request) => Promise<Receipt> | null> = {
-    answer: (pane, body, access) => { const given = Answer.safeParse(body); return given.success ? talk.answer(pane, given.data, access, answered(pane)) : null; },
-    message: (pane, body, access, request) => { const given = Message.safeParse(body); return given.success ? talk.message(pane, given.data, access, delivered(counts, request, ["chat_send"])) : null; },
+  const acts: Record<string, (pane: string, body: unknown, access: AbortSignal, request: Request, owner: string | null) => Promise<Receipt> | null> = {
+    answer: (pane, body, access) => { const given = Answer.safeParse(body); return given.success ? talk.answer(pane, given.data, access, given.data.back ? undefined : answered(pane)) : null; },
+    message: (pane, body, access, request) => { const given = Message.safeParse(body); return given.success ? talk.message(pane, given.data, access, spoken(pane, delivered(counts, request, ["chat_send"]))) : null; },
     model: (pane, body, access, request) => { const given = ModelChange.safeParse(body); return given.success ? talk.model(pane, given.data, access, delivered(counts, request, ["model_change"])) : null; },
-    stop: (pane, body, access, request) => { const given = Stop.safeParse(body); return given.success ? talk.stop(pane, given.data, access, delivered(counts, request, ["composer_stop"])) : null; },
+    stop: (pane, body, access, request) => { const given = Stop.safeParse(body); return given.success ? talk.stop(pane, given.data, access, spoken(pane, delivered(counts, request, ["composer_stop"]))) : null; },
+    later: (pane, body, access, _request, owner) => { const given = Wish.safeParse(body); return given.success ? later.wish(pane, given.data, owner, access) : null; },
   };
+  /** Somebody says something there, or stops it: nothing is to be said there later. */
+  const spoken = (pane: string, counted: Begins): Begins => () => { const ends = counted(); return (result) => { ends(result); if (result.result !== "refused") later.drop(pane); }; };
   const answered = (pane: string): Begins => () => { const ends = counts?.answering(pane); return ({ result }) => ends?.(result === "delivered"); };
 
   /** A picture out of a record, which stays what it is: the browser asks for it once. */
-  async function picture(request: Request, pane: string, entry: string, n: number, conversation: string): Promise<Response> {
+  async function picture(request: Request, pane: string, entry: string, n: number, asked: URLSearchParams): Promise<Response> {
     if (isForeign(request)) return failure(403, "cross_site", "Only Ovis itself reads pictures here");
-    const found = await chats.picture(pane, conversation, entry, n).catch(() => null);
+    const found = await chats.picture(pane, asked.get("conversation") ?? "", entry, n, asked.get("helper") ?? undefined).catch(() => null);
     return !found ? failure(404, "not_found", "This entry has no such picture") : new Response(Buffer.from(found.data, "base64"), {
       headers: { "content-type": found.type, "cache-control": "private, max-age=86400, immutable", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "content-security-policy": "sandbox; default-src 'none'" },
     });
   }
 
+  /** What is said in a pane, or by a helper of its agent. */
   async function chat(pane: string, entry: string | undefined, asked: URLSearchParams): Promise<Response> {
-    const [conversation, before, after] = ["conversation", "before", "after"].map((name) => asked.get(name) ?? undefined);
+    const [conversation, before, after, helper] = ["conversation", "before", "after", "helper"].map((name) => asked.get(name) ?? undefined);
     try {
-      if (!entry) return Response.json(await chats.read(pane, { conversation, before, after }) satisfies Chat);
-      const detail = await chats.detail(pane, conversation ?? "", entry);
+      if (!entry) {
+        const from = { conversation, before, after, once: asked.has("once") }, read = helper === undefined ? await chats.read(pane, from) : await chats.helper(pane, helper, from);
+        return read ? Response.json(read satisfies Chat) : failure(404, "not_found", `The agent of ${pane} has no such helper, or is in another conversation`);
+      }
+      const detail = await chats.detail(pane, conversation ?? "", entry, helper);
       if (detail) return Response.json(detail satisfies Detail);
     } catch { /* no such pane, or a place that is none */ }
     return failure(404, "not_found", entry ? "This entry is not in the pane's conversation" : `There is no chat of ${pane}`);
@@ -143,9 +175,18 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     if (isForeign(request)) return failure(403, "cross_site", "Only Ovis itself reads files here");
     const path = asked.get("path") ?? "", pane = asked.get("pane"), access = new AbortController(), done = until?.(() => access.abort());
     try {
-      const folder = pane === null ? "" : (await runtime.running(pane)).folder;
+      const folder = pane === null ? null : (await runtime.running(pane)).folder;
       if (request.method === "GET") {
-        const answer = await files.read(path, folder, { range: request.headers.get("range"), download: asked.has("download"), until });
+        const read = (path: string): Promise<Response> => files.read(path, folder, { range: request.headers.get("range"), known: request.headers.get("if-none-match"), download: asked.has("download"), anyLetters: asked.has("letters"), until });
+        const answer = await read(path).catch(async (error: unknown) => {
+          if (folder === null || !isMissing(error)) throw error;
+          const meant = await files.meant(path, folder, asked.get("named"), (below, end) => named.ending(below, end)), [one] = meant.files;
+          // it may have been written while the others were looked for
+          return await read(one !== undefined && meant.files.length === 1 && asked.has("meant") ? one : path).catch((error: unknown) => {
+            if (!isMissing(error)) throw error;
+            return Response.json({ error: { code: "not_found", message: MISSING, files: meant.files, ...meant.more && { more: true } } } satisfies Failure, { status: 404 });
+          });
+        });
         if (!access.signal.aborted) return answer;
         await answer.body?.cancel();
         throw revoked();
@@ -164,7 +205,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         if (size > MOST_EDITED) return failure(413, "too_large", "This text is too long to edit here");
         parts.push(part);
       }
-      const etag = await files.write(path, folder, tag, Buffer.concat(parts), access.signal);
+      const etag = await files.write(path, folder ?? "", tag, Buffer.concat(parts), access.signal);
       counts?.used(request, ["file_save"]);
       return new Response(null, { status: 204, headers: { etag } });
     } catch (error) { return refusal(error); } finally { done?.(); }
@@ -179,9 +220,17 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     } catch (error) { return refusal(error); }
   }
 
+  async function search(pane: string, asked: URLSearchParams): Promise<Response> {
+    const words = asked.get("words") ?? "";
+    if (!words.trim() || words.length > 200) return failure(400, "invalid", "Say with `words` what to look for, in 200 letters at most");
+    const finds = await chats.search(pane, words, asked.get("conversation") ?? undefined, asked.get("before") ?? undefined).catch(() => undefined);
+    return finds ? Response.json(finds satisfies Finds) : finds === null ? failure(409, "gone", "The pane is in another conversation, or in none that is written down") : failure(404, "not_found", `There is no chat of ${pane}`);
+  }
+
   let changing: Promise<unknown> = Promise.resolve();
-  /** Changes the tabs one after the other: each change finds what the last one left. None waits for an agent that another one starts. */
+  /** Changes the tabs one after the other: each change finds what the last one left. None waits for an agent that another one starts, nor for git. */
   const inOrder: Runtime = { ...runtime, change(wanted, access) {
+    if (wanted.do === "new_worktree" || wanted.do === "delete_worktree") return runtime.change(wanted, access);
     const done = changing.then(() => { if (access?.aborted) throw revoked(); return runtime.change(wanted, access); });
     changing = done.catch(() => {});
     return done;
@@ -198,11 +247,19 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       return Response.json({ pane } satisfies Changed);
     } catch (error) {
       if (error instanceof Refused) return refusal(error);
-      return error instanceof Refusal && error.kind === "unsure" ? failure(504, "unsure", error.message) : failure(409, "not_done", error instanceof Error ? error.message : String(error));
+      if (error instanceof Refusal && error.kind === "unsure") return failure(504, "unsure", error.message);
+      const why = (error instanceof Error ? error.message : String(error)).replace(/^worktree\.\w+: /, ""), kind = error instanceof Refusal ? error.kind : undefined;
+      return failure(409, BY_GIT.find(([, words]) => words.test(why) || (kind && words.test(kind)))?.[0] ?? "not_done", why);
     } finally {
       over?.();
       void list.refresh();
     }
+  }
+
+  async function worktrees(workspace: string | null): Promise<Response> {
+    if (!workspace || !runtime.worktrees) return failure(400, "invalid", "Say of which workspace");
+    try { return Response.json({ worktrees: await runtime.worktrees(workspace) } satisfies Worktrees, { headers: { "cache-control": "no-store" } }); }
+    catch (error) { return failure(409, "not_done", error instanceof Error ? error.message : String(error)); }
   }
 
   /** Starts agents again that a restart ended, or lets them be. */
@@ -216,18 +273,19 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return Response.json(done satisfies Begun);
   }
 
-  /** Scrolls the pane for everybody, and so ends with the right to that. */
-  async function find(pane: string, request: Request, until: Until | undefined): Promise<Response> {
-    if (!runtime.find) return failure(404, "not_found", "Whoever looks at a terminal of this runtime has its old lines, and finds it there");
+  /** Both scroll the pane for everybody, and so end with the right to that. */
+  async function old(what: "find" | "lines", pane: string, request: Request, until: Until | undefined): Promise<Response> {
+    if (!runtime.find || !runtime.lines) return failure(404, "not_found", "Whoever looks at a terminal of this runtime has its old lines, and finds it there");
     const access = new AbortController(), over = until?.(() => access.abort());
     try {
-      const asked = Find.safeParse(await request.json().catch(() => null));
-      return asked.success ? Response.json(await runtime.find(pane, asked.data, AbortSignal.any([access.signal, request.signal])) satisfies Found) : failure(400, "invalid", "This is nothing to find");
+      const said = await request.json().catch(() => null), signal = AbortSignal.any([access.signal, request.signal]), find = what === "find" ? Find.safeParse(said).data : undefined, lines = what === "lines" ? Lines.safeParse(said).data : undefined;
+      if (find) return Response.json(await runtime.find(pane, find, signal) satisfies Found);
+      return lines ? Response.json(await runtime.lines(pane, lines, signal) satisfies Lined) : failure(400, "invalid", "This is nothing to look for there");
     } catch { return access.signal.aborted ? refusal(revoked()) : failure(409, "not_done", `${pane} could not be searched now`); } finally { over?.(); }
   }
 
   async function commands(pane: string): Promise<Response> {
-    const known = await Promise.all([runtime.state(pane), runtime.running(pane)]).then(([state, { folder }]) => state && agentOf(state.agent)?.commands?.(isAbsolute(folder) ? folder : homedir())).catch(() => null);
+    const known = await chats.find(pane).then(({ agent, folder, processes, chat }) => agent?.commands?.(isAbsolute(folder) ? folder : homedir(), processes, chat?.record)).catch(() => null);
     return known ? Response.json({ commands: known } satisfies Commands) : failure(404, "not_found", `Nobody knows the commands of ${pane}`);
   }
 
@@ -246,6 +304,33 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     lists.set(id + usage, known);
     return known;
   };
+  host?.onBack?.((pc) => { for (const usage of ["", "?usage"]) lists.get(pc + usage)?.wake(); });
+
+  /** Whether somebody wants to hear of a pane, which everybody is told at once. */
+  async function mute(request: Request): Promise<Response> {
+    const given = Mute.safeParse(await request.json().catch(() => null));
+    if (!given.success || !host) return failure(400, "invalid", "This mutes no pane");
+    const { pane, on, pc } = given.data;
+    if (pc !== undefined && !host.others().some(({ id }) => id === pc)) return failure(404, "not_found", "There is no such PC here");
+    // it may be kept, and something that follows from it not
+    try { host.mute(pane, on, pc); } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); } finally {
+      void list.news();
+      for (const one of lists.values()) one.heed();
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  /** Pins a workspace or an agent, or no more, which everybody is told at once. */
+  async function pin(request: Request): Promise<Response> {
+    const given = PinChange.safeParse(await request.json().catch(() => null));
+    if (!given.success || !host?.pins) return failure(400, "invalid", "This pins nothing");
+    await list.refresh();
+    const { entities } = list.all(), here = entities.find((entity) => entity.kind === "pc"), there = new Set(entities.flatMap((entity) => entity.kind === "pane" ? `pane ${entity.own ?? entity.id}` : entity.kind === "workspace" ? `workspace ${entity.id}` : []));
+    // herdr gives an id out again, whose pin would then be another one's. Of the panes of another PC nobody here knows that they are closed
+    const gone = ({ pc, kind, id }: Pin): boolean => pc === undefined && here?.problem === null && !there.has(`${kind} ${id}`);
+    try { host.pins.pin(given.data.pin, given.data.on, gone); } catch (error) { return failure(500, "failed", error instanceof Error ? error.message : String(error)); } finally { void list.news(); }
+    return new Response(null, { status: 204 });
+  }
 
   /** What the agents of the other PCs write. */
   const farWriting = new Map<string, FarWriting>();
@@ -275,7 +360,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
 
   async function alert(request: Request, endpoint: string | null, owner: string | null): Promise<Response> {
     if (!push || !alerts) return failure(404, "not_found", "This PC sends no alerts");
-    if (request.method === "GET") return Response.json({ key: push.key() } satisfies AlertKey);
+    if (request.method === "GET") return Response.json({ key: push.key(), ...endpoint && push.refused(endpoint, owner) ? { refused: true } : {} } satisfies AlertKey);
     if (request.method === "DELETE") { if (push.unsubscribe(endpoint ?? "", owner)) host!.alerts?.unsubscribed(endpoint!); }
     else if (request.method === "PUT") {
       const given = AlertDevice.safeParse(await request.json().catch(() => null));
@@ -304,10 +389,27 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
     return Response.json({ untold: untold && drives, since: drives ? now : null } satisfies Counting);
   }
 
+  /** What is open, as it changes: over a request, or `carried` over a WebSocket. */
+  function news(asked: URLSearchParams, until: Until | undefined, owner: string | null, types: boolean): Response {
+    const wanted = asked.has("usage");
+    const others = (shown: boolean): Far[] => asked.has("others") ? host?.others().map(({ id }) => far(id, shown ? "?usage" : "")) ?? [] : [];
+    return events(list, until, types, { wanted, shown: () => host?.usage() ?? wanted }, others, writes, (look) => {
+      const named = (as: string): string => `${owner} ${asked.get(as)}`, reader = named("reader"), before = named("before");
+      // it lost that one, which may not know it yet
+      readers.get(before)?.([]);
+      readers.delete(before);
+      if (asked.has("reader")) readers.set(reader, look);
+      // the page may have come again by that name before this one was known to be over
+      return () => { if (readers.get(reader) === look) readers.delete(reader); };
+    });
+  }
+
   return {
     alerts: { tells: (...asked) => alerts?.tells(...asked) ?? false, wish(endpoint, wishes) { push?.wish(endpoint, wishes); }, drop(endpoint) { push?.drop(endpoint); alerts?.follow(); } },
-    stop() { alerts?.end(); return asides.stop(); },
-    socket({ pathname, searchParams }, types, until) {
+    stop() { alerts?.end(); terminals.stop(); later.stop(); return asides.stop(); },
+    giveWay: (own) => terminals.giveWay(own),
+    socket({ pathname, searchParams }, types, until, owner = null) {
+      if (pathname === "/v1/events") return carried(() => news(searchParams, until, owner, types));
       const [, pane, what] = PANE.exec(pathname) ?? [];
       return what === "terminal" ? terminals.connect(decodeURIComponent(pane!), searchParams, types, until) : null;
     },
@@ -315,18 +417,9 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       const { pathname, searchParams } = new URL(request.url);
       if (!pathname.startsWith("/v1/")) return null;
       const use = (method: string): Response | null => request.method === method ? null : failure(405, "method_not_allowed", `Use ${method}`);
-      if (pathname === "/v1/events") {
-        const wanted = searchParams.has("usage");
-        const others = (shown: boolean): Far[] => searchParams.has("others") ? host?.others().map(({ id }) => far(id, shown ? "?usage" : "")) ?? [] : [];
-        return use("GET") ?? events(list, until, types, { wanted, shown: () => host?.usage() ?? wanted }, others, writes, (look) => {
-          const named = (as: string): string => `${owner} ${searchParams.get(as)}`, reader = named("reader"), before = named("before");
-          // it lost that one, which may not know it yet
-          readers.get(before)?.([]);
-          readers.delete(before);
-          if (searchParams.has("reader")) readers.set(reader, look);
-          return () => { readers.delete(reader); };
-        });
-      }
+      if (pathname === "/v1/events") return use("GET") ?? news(searchParams, until, owner, types);
+      if (pathname === "/v1/mute") return use("POST") ?? mute(request);
+      if (pathname === "/v1/pin") return use("POST") ?? pin(request);
       if (pathname === "/v1/look") return use("POST") ?? look(request, owner);
       if (runtime.elsewhere && DISK.test(pathname)) return failure(404, "elsewhere", "The files of that machine are not on this PC");
       if (pathname === "/v1/layout") return use("POST") ?? change(request, until);
@@ -338,6 +431,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         const of = searchParams.get("folder");
         return use("GET") ?? (of ? Response.json(await conversations(runtime, chats, of) satisfies Conversations) : failure(400, "invalid", "Say of which folder"));
       }
+      if (pathname === "/v1/worktrees") return use("GET") ?? worktrees(searchParams.get("workspace"));
       if (pathname === "/v1/files") return (request.method === "PUT" ? null : use("GET")) ?? file(request, searchParams, until);
       if (pathname === "/v1/counts") return use("POST") ?? count(request, types);
       if (pathname === "/v1/alerts/opened") {
@@ -356,14 +450,16 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       if (what === "terminal") return failure(426, "upgrade_required", "This is a WebSocket, whose address says who looks and with what room");
       const pane = decodeURIComponent(id!);
       if (what === "changes") return use("GET") ?? changed(pane, searchParams);
-      if (n !== undefined) return use("GET") ?? picture(request, pane, entry!, Number(n), searchParams.get("conversation") ?? "");
+      if (n !== undefined) return use("GET") ?? picture(request, pane, entry!, Number(n), searchParams);
+      if (entry === "search") return use("GET") ?? search(pane, searchParams);
       if (!what) return use("GET") ?? chat(pane, entry, searchParams);
       if (what === "commands") return use("GET") ?? commands(pane);
+      if (what === "work") return use("GET") ?? chats.work(pane, { pages: searchParams.has("pages"), steps: searchParams.has("steps") }).then((work) => Response.json(work satisfies Work), () => failure(500, "failed", `What the agent of ${pane} works on cannot be read now`));
       if (what === "writing") return use("GET") ?? streamed(until, ({ tell, atEnd }) => atEnd(follow(writing, pane, undefined, tell)));
       if (what === "model" && request.method === "GET") return models(pane, searchParams.get("program"));
       if (what === "files" && request.method === "GET") {
         const words = searchParams.get("named") ?? "", below = searchParams.get("below"), how = { most: Math.min(Math.max(Math.trunc(Number(searchParams.get("most"))) || 20, 1), 100), plain: searchParams.has("plain") };
-        const found = await runtime.running(pane).then(async ({ folder }) => below !== null ? named.find(await files.reach(below, folder), words, how) : isAbsolute(folder) ? named.find(folder, words, how) : []).catch(() => null);
+        const found = await runtime.running(pane).then(async ({ folder }) => below !== null ? named.find(await files.reach(below, folder), words, how) : isAbsolute(folder) ? named.find(await files.reach(folder, folder), words, how) : []).catch(() => null);
         return found ? Response.json({ files: found } satisfies NamedFiles) : failure(404, "not_found", `Nobody knows the files of ${pane}`);
       }
       const refused = use("POST");
@@ -373,13 +469,26 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
         return path ? Response.json({ path } satisfies Uploaded)
           : path === null ? failure(413, "too_large", "A file may have 32 MB") : failure(500, "failed", "The file could not be kept");
       }
+      if (what === "pieces") {
+        const [name, of, by, sum] = ["name", "of", "by", "sum"].map((key) => searchParams.get(key) ?? "") as [string, string, string, string], at = Number(searchParams.get("at")), size = Number(searchParams.get("size")), wrong = (): Response => failure(400, "invalid", "This is no piece of a file");
+        if (size > MOST_BYTES) return failure(413, "too_large", "A file may have 32 MB");
+        if (!/^[\w-]{8,100}$/.test(of) || !/^\w{0,20}$/.test(sum) || !Number.isInteger(size) || !Number.isInteger(at) || at < 0) return wrong();
+        const ends = pieces.begins(of, by), waits = typeof ends === "number" ? { waits: ends } : {};
+        try {
+          const piece = typeof ends === "number" || !searchParams.has("at") ? null : new Uint8Array(await request.arrayBuffer());
+          if (at + (piece?.byteLength ?? 0) > size) return wrong();
+          const there = await (piece ? pieces.add(of, sum, size, at, piece, async (whole) => keep((await runtime.running(pane)).folder, name, whole)) : pieces.there(of, sum, size));
+          if (there !== null) return Response.json((typeof there === "number" ? { there, ...waits } : { there: size, path: there }) satisfies Piece);
+        } catch { /* as where it is not kept */ } finally { if (typeof ends === "function") ends(); }
+        return failure(500, "failed", "The file could not be kept");
+      }
       if (what === "seen") {
         const given = Seen.safeParse(await request.json().catch(() => null));
         if (!given.success) return failure(400, "invalid", "This is no seen");
         try { if (await list.seen(pane, given.data.since)) host?.seen(pane); } catch { return failure(500, "failed", "Nobody could be told that it was seen"); }
         return new Response(null, { status: 204 });
       }
-      if (what === "find") return find(pane, request, until);
+      if (what === "find" || what === "lines") return old(what, pane, request, until);
       const access = new AbortController(), done = until?.(() => access.abort());
       if (what === "aside") {
         const given = AsideQuestion.safeParse(await request.json().catch(() => null));
@@ -390,7 +499,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
       // it may answer before the receipt is there
       writing.expect(pane);
       try {
-        const receipt = await acts[what]!(pane, await request.json().catch(() => null), access.signal, request);
+        const receipt = await acts[what]!(pane, await request.json().catch(() => null), access.signal, request, owner);
         if (!receipt) return failure(400, "invalid", `This is no ${what}`);
         if (what === "message" && receipt.result !== "refused") list.expect(pane);
         writing.expect(pane);

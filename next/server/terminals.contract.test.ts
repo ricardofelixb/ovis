@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
+import { unpacker } from "../protocol/unpack.ts";
 import type { TerminalQuery, TerminalWord, ViewerWord } from "../protocol/v1.ts";
 import { ask } from "./ask.ts";
 import { HERDR, type Live, LIVE, LIVE_ON_WINDOWS, until } from "./live.fixture.ts";
@@ -13,8 +14,8 @@ type Say = Extract<TerminalWord, { type: "screen" }>;
 
 /** Somebody who looks at a terminal, and says so long after each part to have seen it, or `together` with those that came meanwhile: what it is told, and what was printed since its last whole screen began. */
 function look(terminals: Terminals, pane: string, query: Partial<Record<keyof TerminalQuery, string>> = {}, types = true, seesAfterMs = 0, together = false) {
-  let waits = false;
-  const words: TerminalWord[] = [], decoder = new TextDecoder();
+  let waits = false, silent = false;
+  const words: TerminalWord[] = [], decoder = new TextDecoder(), unpack = query.packed ? unpacker() : (bytes: Uint8Array) => bytes;
   const seen = { words, text: "", bytes: 0, frames: Number(query.seen ?? 0), closed: undefined as number | undefined };
   let refuse = (): void => {};
   const wired = terminals.connect(pane, new URLSearchParams({ viewer: crypto.randomUUID(), columns: "90", rows: "30", ...query }), types, (end) => { refuse = end; return () => {}; })!;
@@ -26,10 +27,10 @@ function look(terminals: Terminals, pane: string, query: Partial<Record<keyof Te
       if (word?.type === "here" && !word.goes_on) seen.frames = 0;
       if (word?.type === "screen") seen.text = "";
       if (typeof message !== "string") {
-        seen.text += decoder.decode(message, { stream: true });
+        seen.text += decoder.decode(unpack(message), { stream: true });
         seen.bytes += message.length;
       }
-      if (word && word.type !== "screen" && word.type !== "shown") return;
+      if (word && word.type !== "screen" && word.type !== "shown" || silent) return;
       const frames = ++seen.frames;
       if (together && waits) return;
       waits = true;
@@ -47,6 +48,8 @@ function look(terminals: Terminals, pane: string, query: Partial<Record<keyof Te
     type: (text: string) => wired.message(new TextEncoder().encode(text)),
     /** herdr goes over blank cells instead of printing them. */
     shows: (text: string) => until(() => Bun.stripANSI(seen.text).replace(/\s/g, ""), (shown) => shown.includes(text.replace(/\s/g, ""))),
+    /** Nothing arrives there any more, which nobody here knows. */
+    dies: () => { silent = true; },
     leave: () => wired.close(1000), lose: () => wired.close(), refuse: () => refuse(),
   };
 }
@@ -171,6 +174,78 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
     for (const one of [left, right]) one.leave();
   }, 30_000);
 
+  it("hands the size on from who has it only as long as nobody else does to who wants it so too, and from nobody else", async () => {
+    // a page that is loaded again is somebody else, and comes while the connection it had before still counts
+    const pane = await shell(), query = { columns: "50", rows: "20", fit: "alone" } as const, before = look(terminals, pane, query), page = look(terminals, pane, query);
+    const sizes = ({ words }: typeof page): string[] => words.flatMap((word) => word.type === "screen" ? [`${word.columns}x${word.rows}`] : []);
+    expect(await page.size()).toBe("50x20");
+    before.leave();
+    page.type("stty size\r");
+    await page.shows("20 50");
+    expect(sizes(page)).toEqual(["50x20"]);
+    // from then on it is its own
+    page.say({ type: "size", columns: 45, rows: 22 });
+    expect(await until(page.size, (size) => size === "45x22")).toBe("45x22");
+    // who said since then to want none gets none, nor does who is not there
+    const [other, not, lost] = [["70", "25"], ["60", "24"], ["80", "24"]].map(([columns, rows]) => look(terminals, pane, { columns: columns!, rows: rows!, fit: "alone" })) as [typeof page, typeof page, typeof page];
+    expect(await Promise.all([other.size(), not.size(), lost.size()])).toEqual(["45x22", "45x22", "45x22"]);
+    not.say({ type: "own", wish: 1 });
+    lost.lose();
+    page.leave();
+    expect(await until(not.size, (size) => size === "70x25")).toBe("70x25");
+    for (const one of [other, not]) one.leave();
+    // what somebody wanted whoever looks is there for others once that one has gone
+    const shared = await shell(), wide = look(terminals, shared, { columns: "90", rows: "30", fit: "always" }), phone = look(terminals, shared, query);
+    expect(await phone.size()).toBe("90x30");
+    wide.leave();
+    expect(await until(phone.size, (size) => size === "50x20")).toBe("50x20");
+    phone.leave();
+  }, 30_000);
+
+  it("gives a window that nobody is at no size that somebody has, until somebody is there or the others have gone", async () => {
+    const pane = await shell(), query = { fit: "always", behind: "1" } as const, first = look(terminals, pane, query);
+    const has = (one: typeof first, wanted: string) => until(one.size, (size) => size === wanted).then((size) => expect(size).toBe(wanted));
+    // with nobody else there it has its size at once
+    await has(first, "90x30");
+    const other = look(terminals, pane, { columns: "50", rows: "20", fit: "always" });
+    await has(other, "50x20");
+    // it was away for so long that its place is gone, as after its PC slept. Somebody comes to it, or types there
+    first.leave();
+    let back = first;
+    for (const come of [() => back.say({ type: "front" }), () => back.type("\r")]) {
+      back = look(terminals, pane, query);
+      expect(await back.size()).toBe("50x20");
+      come();
+      await has(back, "90x30");
+      back.leave();
+      await has(other, "50x20");
+    }
+    back = look(terminals, pane, query);
+    expect(await back.size()).toBe("50x20");
+    other.leave();
+    await has(back, "90x30");
+
+    // whoever comes has it before such a window, also who takes it from nobody, and keeps it when its page is loaded again
+    const phone = { columns: "45", rows: "20", fit: "alone" } as const, before = look(terminals, pane, phone);
+    await has(before, "45x20");
+    const page = look(terminals, pane, phone), told = back.words.length;
+    expect(await page.size()).toBe("45x20");
+    before.leave();
+    page.say({ type: "size", columns: 46, rows: 21 });
+    await has(page, "46x21");
+    expect(back.words.slice(told)).not.toContainEqual(expect.objectContaining({ type: "screen", columns: 90 }));
+    page.leave();
+    await has(back, "90x30");
+    back.leave();
+
+    // also where the window is back while the terminal is still being opened for the other one
+    const both = await shell(), early = look(terminals, both, phone), late = look(terminals, both, query);
+    await early.size();
+    await until(late.size, (size) => size === "90x30", 1_000).catch(() => {});
+    expect(await late.size()).toBe("45x20");
+    for (const one of [early, late]) one.leave();
+  }, 30_000);
+
   it("goes on where a lost connection was: types what that sent once, tells how much that is, and shows only what is new", async () => {
     const pane = await shell(), viewer = "phone-1";
     const one = look(terminals, pane, { viewer, fit: "always" });
@@ -209,6 +284,46 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
     await until(() => five.words.length, Boolean);
     expect(five.words[0]).toMatchObject({ goes_on: true });
     five.leave();
+  }, 30_000);
+
+  it("packs what is printed for who can read that, and goes on so on the next connection, which may begin with one letter", async () => {
+    const pane = await shell(), plain = look(terminals, pane), viewer = "phone-2", one = look(terminals, pane, { viewer, packed: "1" });
+    await Promise.all([plain.size(), one.size()]);
+    plain.type("seq 1 3000; echo 가''나''다\r");
+    await Promise.all([plain.shows("가나다"), one.shows("가나다")]);
+    expect(one.bytes).toBeLessThan(plain.bytes / 2);
+    one.lose();
+    const two = look(terminals, pane, { viewer, packed: "1", seen: String(one.frames), mark: one.mark });
+    await until(() => two.words.length, Boolean);
+    expect(two.words[0]).toMatchObject({ goes_on: true, packed: true });
+    plain.type("x");
+    await two.shows("x");
+    for (const viewer of [plain, two]) viewer.leave();
+  }, 30_000);
+
+  it("sends no more ahead than a connection takes, also of what cannot be packed, and so all that was missed when it comes back", async () => {
+    const pane = await shell(), viewer = "phone-2", one = look(terminals, pane, { viewer, packed: "1" });
+    await one.size();
+    one.type("seq 1 3000; echo 가''나''다\r");
+    await one.shows("가나다");
+    one.dies();
+    const before = one.bytes, query = { viewer, packed: "1", seen: String(one.frames), mark: one.mark } as const;
+    one.type("head -c 3000000 /dev/urandom | base64; echo 라''마''바\r");
+    // it waits to hear that somebody has seen it
+    await until(async () => { const now = one.bytes; await Bun.sleep(300); return now > before && now === one.bytes; }, Boolean);
+    expect(one.bytes - before).toBeLessThan(700_000);
+    one.lose();
+    // as the host does it, in the middle of what is sent at once
+    let parts = 0;
+    const cut = terminals.connect(pane, new URLSearchParams({ columns: "90", rows: "30", ...query }), true)!;
+    cut.bind({ send: (message) => { if (typeof message !== "string" && ++parts === 2) cut.close(); }, close: () => {} });
+    await until(() => parts, (parts) => parts > 1);
+    // whoever is told all at once has not seen it while that is still sent
+    const two = look(terminals, pane, query, true, 1);
+    await two.shows("라마바");
+    expect(two.words[0]).toMatchObject({ goes_on: true });
+    expect(parts).toBe(2);
+    two.leave();
   }, 30_000);
 
   it("does not know what a viewer had typed before it began, also when the viewer misses the first time it is told", async () => {
@@ -291,27 +406,107 @@ for (const { name, here, start } of [...LIVE, LIVE_ON_WINDOWS]) describe.skipIf(
   }, 30_000);
 });
 
-const core = LIVE[1];
-for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)(`${name}: says when somebody else has the terminal, and takes it when asked to`, async () => {
+for (const { name, here, start } of LIVE) it.skipIf(!here)(`${name}: leaves the size with who had it when this server begins anew, whoever comes back first`, async () => {
   await using live = await start();
-  const pane = await live.open(live.root, ["sh"]);
+  const wide = { viewer: "pc", columns: "90", rows: "30", fit: "always" } as const, narrow = { viewer: "phone", columns: "50", rows: "20" };
+  // the last one has it: over a window that somebody is at, and as long as nobody else is there
+  for (const [i, [other, had]] of ([[{ ...narrow, fit: "always" }, wide], [{ ...wide, behind: "1" }, { ...narrow, fit: "alone" }]] as const).entries()) {
+    const sizes = join(live.root, `sizes-${i}`), file = join(live.root, `kept-${i}`), size = `${had.rows} ${had.columns}`;
+    const pane = await live.open(live.root, ["sh", "-c", `while :; do now=$(stty size); [ "$now" = "$last" ] || echo "$now" >> ${sizes}; last=$now; sleep 0.02; done`]);
+    const all = async (): Promise<string[]> => (await Bun.file(sizes).text()).trim().split("\n");
+    const before = new Terminals(live.runtime, new Turns(), undefined, file), one = look(before, pane, other);
+    await one.size();
+    const two = look(before, pane, had);
+    await until(two.size, (now) => now === `${had.columns}x${had.rows}`);
+    await until(all, (sizes) => sizes.at(-1) === size);
+    // as it is on the disk when a server ends with them there
+    const kept = await until(() => Bun.file(file).text(), (kept) => kept.includes("pc") && kept.includes("phone"));
+    for (const viewer of [one, two]) viewer.leave();
+    await Bun.write(`${file}-again`, kept);
+    const { length } = await all(), after = new Terminals(live.runtime, new Turns(), undefined, `${file}-again`);
+    const first = look(after, pane, { ...other, mark: one.mark });
+    await first.size();
+    const last = look(after, pane, { ...had, mark: two.mark });
+    await last.size();
+    await until(all, (sizes) => sizes.at(-1) === size);
+    expect(last.words.findLast((word) => word.type === "screen")).toMatchObject({ yours: true });
+    expect((await all()).slice(length)).not.toContain(`${other.rows} ${other.columns}`);
+    // as when a connection was lost, the other one has it once this one has gone
+    last.leave();
+    await until(all, (sizes) => sizes.at(-1) === `${other.rows} ${other.columns}`);
+    first.leave();
+  }
+}, 30_000);
+
+const core = LIVE[1];
+for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)(`${name}: looks on and types while another program has the terminal, and takes it when asked to or once that one has left`, async () => {
+  await using live = await start();
+  const pane = await live.open(live.root, ["sh"]), own = live.runtime.own?.(pane) ?? pane;
   // two servers, as the old Ovis and the new one are
-  const [here, there] = [new Terminals(live.runtime, new Turns()), new Terminals(live.runtime, new Turns())];
+  const [here, there, third] = [new Terminals(live.runtime, new Turns()), new Terminals(live.runtime, new Turns()), new Terminals(live.runtime, new Turns())];
+  const last = (viewer: ReturnType<typeof look>): Say | undefined => viewer.words.findLast((word): word is Say => word.type === "screen");
   const one = look(there, pane, { fit: "always" });
   await one.size();
+  const two = look(here, pane, { columns: "50", rows: "20", fit: "always" });
+  // also what is typed at once
+  two.type("echo fr''om two\r");
+  await Promise.all([one.shows("from two"), two.shows("from two")]);
+  // on Windows nobody can tell what size the other one gave it
+  const sized = name === LIVE[0].name;
+  expect(last(two)).toMatchObject({ ...sized && { columns: 90, rows: 30 }, yours: false, theirs: true });
+  expect(last(one)).toEqual({ type: "screen", columns: 90, rows: 30, yours: true });
+  // the lines above are turned to by the wheel, and typing goes back to the end
+  const above = async (): Promise<number | undefined> => (await ask(live.socket, "pane.get", { pane_id: own }) as { pane: { scroll?: { offset_from_bottom: number } } }).pane.scroll?.offset_from_bottom;
+  // of a line that takes the place of another only what differs is told
+  one.type("clear; seq 1 200 | sed 's/^/line /'; echo ov''er\r");
+  await two.shows("over");
+  two.type("\x1b[<64;4;4M");
+  await until(above, (lines) => lines === 3);
+  two.type("cl''ear; echo a''gain\r");
+  await Promise.all([one.shows("again"), two.shows("again")]);
+  expect(await above()).toBe(0);
+  // the other one gives it another size
+  one.say({ type: "size", columns: 70, rows: 25 });
+  if (sized) await until(() => last(two)?.rows, (rows) => rows === 25);
+  one.type("echo fr''om one\r");
+  await two.shows("from one");
+  one.leave();
+  expect(await until(two.size, (size) => size === "50x20")).toBe("50x20");
+  expect(last(two)).toEqual({ type: "screen", columns: 50, rows: 20, yours: true });
+
   // one who may only look takes it from nobody
-  for (const [query, types] of [[{}, true], [{ take: "1" }, false]] as const) {
-    const two = look(here, pane, query, types);
-    // also where they type at once
-    two.type("not here\r");
-    await until(() => two.closed, Boolean);
-    expect(two.words.at(-1)).toEqual({ type: "end", why: "taken" });
+  const guest = look(there, pane, { take: "1" }, false);
+  await guest.shows("from one");
+  expect(last(guest)).toMatchObject({ theirs: true });
+  guest.leave();
+  const three = look(third, pane, { columns: "60", rows: "22", fit: "always", take: "1" });
+  expect(await until(three.size, (size) => size === "60x22")).toBe("60x22");
+  await until(() => last(two)?.theirs);
+  // and lets go of it when it is asked for that: whoever comes next has it at once
+  expect(await here.giveWay(own)).toBe(false);
+  two.leave();
+  expect(await third.giveWay(own)).toBe(true);
+  const four = look(there, pane, { columns: "40", rows: "15", fit: "always" });
+  expect(await four.size()).toBe("40x15");
+  await until(() => last(three)?.theirs);
+  three.type("exit\r");
+  for (const viewer of [three, four]) {
+    await until(() => viewer.closed, Boolean);
+    expect(viewer.words.at(-1)).toEqual({ type: "end", why: "exited" });
   }
-  const three = look(here, pane, { take: "1" });
-  await three.size();
-  await until(() => one.closed, Boolean);
-  expect(one.words.at(-1)).toEqual({ type: "end", why: "taken" });
-  three.leave();
+}, 60_000);
+
+it.skipIf(!LIVE[0].here)("herdr: gives a program its own keys and pastes while another one has the terminal", async () => {
+  await using live = await LIVE[0].start();
+  const pane = await live.open(live.root, ["sh", "-c", "printf '\\033[?1049h'; stty raw -echo; exec cat -vt"]);
+  const one = look(new Terminals(live.runtime, new Turns()), pane);
+  await one.size();
+  const two = look(new Terminals(live.runtime, new Turns()), pane);
+  await two.size();
+  // it has the whole screen, and turns its pages itself. The wheel it may not have asked for, nor the marks of a paste that is only a word
+  for (const typed of ["\x1b[6~", "\x1b[<64;4;4M", "\x1b[200~word\x1b[201~", "\x1b[200~ta\tb\x1b[201~"]) two.type(typed);
+  await two.shows("^[[6~word^[[200~ta^Ib^[[201~");
+  for (const viewer of [one, two]) viewer.leave();
 }, 30_000);
 
 for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)(`${name}: types into a program that stops in the middle of an update of the screen, and as much as anybody types at once`, async () => {
@@ -437,11 +632,14 @@ it.skipIf(!core.here)("herdr-core: gives the size to nobody whose screen loses t
 
 it.skipIf(!core.here)("herdr-core: leaves the size to whoever has it on the PC, where a phone wants it only as long as nobody does", async () => {
   await using live = await core.start();
-  const pane = await live.open(live.root, ["sh"]), phone = look(new Terminals(live.runtime, new Turns()), pane, { columns: "50", rows: "20", fit: "alone" });
+  const pane = await live.open(live.root, ["sh"]), terminals = new Terminals(live.runtime, new Turns()), phone = look(terminals, pane, { columns: "50", rows: "20", fit: "alone" });
   expect(await phone.size()).toBe("50x20");
   for (const [columns, rows] of [[45, 22], [44, 21], [46, 23]] as const) phone.say({ type: "size", columns, rows });
   expect(await until(phone.size, (size) => size === "46x23")).toBe("46x23");
   expect(phone.words.findLast((word) => word.type === "screen")).toMatchObject({ yours: true });
+  // nor does a window get it that nobody is at
+  const behind = look(terminals, pane, { fit: "always", behind: "1" });
+  expect(await behind.size()).toBe("46x23");
   // herdr-core knows no difference between that and a program of its own
   const pc = look(new Terminals(live.runtime, new Turns()), pane, { columns: "120", rows: "40", fit: "always" });
   await until(phone.size, (size) => size === "120x40");
@@ -450,8 +648,7 @@ it.skipIf(!core.here)("herdr-core: leaves the size to whoever has it on the PC, 
   phone.type("stty size\r");
   await pc.shows("40 120");
   expect(await pc.size()).toBe("120x40");
-  phone.leave();
-  pc.leave();
+  for (const one of [phone, behind, pc]) one.leave();
 }, 30_000);
 
 it.skipIf(!core.here)("herdr-core: a phone that is far behind and types does not take the size it has not heard of", async () => {
@@ -521,6 +718,39 @@ it.skipIf(!core.here)("herdr-core: tells a program that asks the colours and the
   two.leave();
 }, 30_000);
 
+for (const [at, { name, here, start }] of [LIVE[0], LIVE_ON_WINDOWS].entries()) it.skipIf(!here)(`${name}: shows what is in reverse in the colours of who looks, also where a window of herdr told its own, and a program's colours as they are`, async () => {
+  await using live = await start();
+  const pane = await live.open(live.root, ["sh"]), one = look(new Terminals(live.runtime, new Turns()), pane, { fit: "always" });
+  await one.size();
+  const blank = "38;2;3;2;1;48;2;6;5;4m";
+  const draws = async (letter: string, own: string): Promise<void> => {
+    one.type(`clear; printf '\\033[7m${letter}\\033[0;1m\\033[7m${letter}\\033[0;${own}${letter}\\033[${blank}   \\033[0m\\n'\r`);
+    await until(() => one.text.includes(`\x1b[0;7m${letter}`) && one.text.includes(`\x1b[0;1;7m${letter}`));
+    // by now it is known what the others are: they are looked up once a second
+    await Bun.sleep(1_300);
+    expect(one.text).toContain(`${own}${letter}`);
+    expect(one.text).toContain(blank);
+  };
+  await draws("a", "38;2;1;2;3;48;2;4;5;6m");
+  const told = [`1e1e/1e1e/2e2${at}`, `cdcd/d6d6/f4f${at}`];
+  const window = Bun.spawn([HERDR!, "--session", "next"], { env: live.env, terminal: { cols: 90, rows: 30, data(terminal, data) {
+    for (const [i, color] of [told[1], told[0]].entries()) if (Buffer.from(data).includes(`\x1b]1${i};?`)) terminal.write(`\x1b]1${i};rgb:${color}\x1b\\`);
+  } } });
+  await until(() => live.runtime.watched(pane));
+  // what stood for reverse before the window came is only a program's own now
+  await draws("b", "38;2;0;0;0;48;2;255;255;255m");
+  window.kill();
+  await window.exited;
+  await draws("c", "38;2;0;0;0;48;2;255;255;255m");
+  // a program that sets the colours of all of its screen has them, and what is in reverse among them
+  one.type("clear; printf '\\033]10;#657b83\\007\\033]11;#fdf6e3\\007\\033[7md\\033[0me\\n'\r");
+  await until(() => one.text.includes("38;2;101;123;131;48;2;253;246;227me"));
+  await Bun.sleep(1_300);
+  expect(one.text).toContain("38;2;253;246;227;48;2;101;123;131md");
+  expect(one.text).not.toContain("\x1b[0;7md");
+  one.leave();
+}, 60_000);
+
 for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)(`${name}: gives a pane back its size when a window of herdr is opened, unless the size is wanted whoever looks`, async () => {
   await using live = await start();
   const terminals = new Terminals(live.runtime, new Turns()), query = { columns: "50", rows: "20", fit: "alone" } as const;
@@ -535,6 +765,9 @@ for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)
   phone.say({ type: "size", columns: 45, rows: 22 });
   expect(await until(phone.size, (size) => size === "45x22")).toBe("45x22");
   wants.say({ type: "size", columns: 50, rows: 20, wish: 1 });
+  // a window that nobody is at does not have it before the one of herdr
+  const behind = look(terminals, first, { fit: "always", behind: "1" });
+  expect(await behind.size()).toBe("45x22");
   const window = Bun.spawn([HERDR!, "--session", "next"], { env: live.env, terminal: { cols: 160, rows: 50 } });
   await until(phone.size, (size) => Number(size?.split("x")[0]) > 100);
   expect(phone.words.findLast((word) => word.type === "screen")).toMatchObject({ yours: false });
@@ -547,7 +780,9 @@ for (const { name, here, start } of [LIVE[0], LIVE_ON_WINDOWS]) it.skipIf(!here)
   // one who takes it away and wants no size gets that of the window, and not what the other made of it
   const taken = look(new Terminals(live.runtime, new Turns()), second, { take: "1" });
   await until(taken.size, (size) => size?.split("x").every((cells) => Number(cells) > 40) ?? false);
-  for (const one of [phone, wants, taken]) one.leave();
+  // the phone has it again once that window is closed
   window.kill();
   await window.exited;
+  expect(await until(phone.size, (size) => size === "45x22")).toBe("45x22");
+  for (const one of [phone, wants, taken, behind]) one.leave();
 }, 30_000);

@@ -71,7 +71,7 @@ export function shop(): Map<string, ScriptedPc> {
   const now = Date.now();
   const desk = new ScriptedPc(), mini = new ScriptedPc(), hatch = new ScriptedPc();
   desk.put(
-    { kind: "pc", name: "쓰래드리퍼", runtime: "herdr", version: "1.0", problem: null, workspaces: ["checkout", "stock", "refund"], others: [{ id: "mini", name: "맥미니", way: "address" }, { id: "hatch", name: "호스트해치", way: "address" }], usage: true },
+    { kind: "pc", name: "쓰래드리퍼", runtime: "herdr", version: "1.0", run: "first", problem: null, workspaces: ["checkout", "stock", "refund"], others: [{ id: "mini", name: "맥미니", way: "address" }, { id: "hatch", name: "호스트해치", way: "address" }], usage: true },
     ...workspace("checkout", "checkout-api", ["pay", "export", "retry"], { folder: "/home/me/shop", repo: { id: "/home/me/shop/.git", linked: false }, branch: "main", pulls: [{ number: 484, url: "https://github.com/me/shop/pull/484", title: "Same key, same answer", state: "pending" }, { number: 479, url: "https://github.com/me/shop/pull/479", title: "A retry waits longer each time", state: "merged" }] }),
     ...workspace("stock", "worktree-brave-valley-7fc6", ["count", "log"], { front: "count", repo: { id: "/home/me/shop/.git", linked: true }, branch: "worktree/brave-valley-7fc6", pulls: [{ number: 471, url: "https://github.com/me/shop/pull/471", title: "Count the stock at night", state: "merged" }] }),
     ...workspace("refund", "환불 화면", ["refund"], { repo: { id: "/home/me/shop/.git", linked: true }, branch: "feat/refund-page", pulls: [{ number: 482, url: "https://github.com/me/shop/pull/482", title: "A page for refunds", state: "failing" }] }),
@@ -90,7 +90,7 @@ export function shop(): Map<string, ScriptedPc> {
     limit("cursor", "sam@example.com", "pro", [["month", .27, 290], ["month", .19, 290, "Cursor models"], ["month", .08, 290, "Other models"]]),
   );
   mini.put(
-    { kind: "pc", name: "맥미니", runtime: "herdr-core", version: "0.9", problem: null, workspaces: ["cli"] },
+    { kind: "pc", name: "맥미니", runtime: "herdr-core", version: "0.9", run: "first", problem: null, workspaces: ["cli"] },
     ...workspace("cli", "cli-tools", ["flag"]),
     pane("flag", pi, "working", "--retry 옵션", { since: now - MINUTE }),
     // the first is an account of the other PC too, which read it later
@@ -98,7 +98,7 @@ export function shop(): Map<string, ScriptedPc> {
     limit("agy", "sam@example.com", null, [["session", .42, -.1], ["week", .67, 54]], { read: Date.now() - 90 * MINUTE, problem: "signed_out" }),
   );
   hatch.put(
-    { kind: "pc", name: "호스트해치", runtime: "herdr", version: "1.0", problem: null, workspaces: ["landing"] },
+    { kind: "pc", name: "호스트해치", runtime: "herdr", version: "1.0", run: "first", problem: null, workspaces: ["landing"] },
     ...workspace("landing", "landing", ["copy"]),
     pane("copy", agy, "idle", "첫 화면 문구", { since: now - 25 * 60 * MINUTE }),
   );
@@ -122,7 +122,7 @@ export function shop(): Map<string, ScriptedPc> {
     { type: "tool", name: "Read", summary: "src/routes/payments.ts" }, { type: "tool", name: "Edit", summary: "src/lib/idempotency.ts" }, { type: "tool", name: "Edit", summary: "src/routes/payments.ts" },
     { type: "tool", name: "Bash", summary: "bun test payments" }, { type: "tool", name: "Bash", summary: "bun test payments", ok: false }, { type: "tool", name: "Bash", summary: "bun test" },
     { type: "text", text: "원인은 재시도였습니다. 휴대폰이 답을 못 받으면 같은 요청을 한 번 더 보내는데, 서버가 그것을 새 결제로 처리했습니다.\n\n이제 같은 키로 다시 온 요청은 처음 답을 그대로 돌려줍니다." },
-    { type: "files", changed: ["src/lib/idempotency.ts", "src/routes/payments.ts"], added: ["src/lib/idempotency.ts"] },
+    { type: "files", changed: ["src/lib/idempotency.ts", "src/routes/payments.ts"], added: ["src/lib/idempotency.ts"], lines: [{ added: 24, removed: 0 }, { added: 3, removed: 1 }] },
     { type: "user", text: "테스트 통과하면 올려 줘" },
     { type: "text", text: "테스트 14개가 모두 통과했습니다. 브랜치를 올리겠습니다." },
     { type: "tool", name: "Bash", summary: "git push origin feat/idempotency", ok: null },

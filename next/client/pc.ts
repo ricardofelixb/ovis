@@ -1,10 +1,11 @@
 import { Entity, Event, keyOf, known, type OtherPc, type Pc } from "../protocol/v1.ts";
 import { Stream } from "../protocol/stream.ts";
-import { fetch, type Reached } from "./way.ts";
+import { overSocket } from "./over-socket.ts";
+import { fetch, openSocket, type Reached } from "./way.ts";
 import { Writings } from "./writing.ts";
 
 /** What the client knows of a PC, and what the list of the PC the page came from says of it. A lost connection leaves `entities` as they were, and `seen` says of when they are. */
-export interface PcView extends Pick<OtherPc, "server" | "way" | "update"> {
+export interface PcView extends Pick<OtherPc, "server" | "way" | "update" | "cut"> {
   /** null for the PC the page belongs to. */
   id: string | null;
   /** Where the PC answers; the empty one is where the page came from. */
@@ -15,6 +16,9 @@ export interface PcView extends Pick<OtherPc, "server" | "way" | "update"> {
   name: string;
   /** `lost`: this device does not reach it. The last three are mostly of another PC: the one the page came from does not reach it, cannot show it as its Ovis is too old, or is not let in there any more. One this device reaches by itself can be too old as well. */
   connection: "connecting" | "live" | "lost" | "signed_out" | "off" | "update" | "refused";
+  /** Of one that this device reaches by itself, as `Reached` has it. */
+  cause?: Reached["cause"];
+  again?: Reached["again"];
   /** Lost only just now, which mostly is over before anybody could read of it: nothing is said yet. */
   brief: boolean;
   entities: ReadonlyMap<string, Entity>;
@@ -28,7 +32,7 @@ export interface PcView extends Pick<OtherPc, "server" | "way" | "update"> {
 export interface PcKept { entities: readonly unknown[]; seen: number; watch?: boolean }
 
 /** Said by the PC the page came from, and so until it says something else, also while it is not reached itself. */
-export const isSaid = ({ connection }: Pick<PcView, "connection">): boolean => connection === "off" || connection === "update" || connection === "refused";
+export const isSaid = ({ connection, brief }: Pick<PcView, "connection" | "brief">): boolean => !brief && (connection === "off" || connection === "update" || connection === "refused");
 
 /** The PC the page came from, whose address is none. */
 const HERE: Reached = { address: "", id: null, name: "" };
@@ -55,11 +59,20 @@ export class PcConnection {
     this.#writings = new Writings(of.address);
     // of the PCs this device reaches by itself only the first is asked for others: the same ones may stand behind each
     const asked = `${of.id === null ? "others&" : ""}${usage ? "usage&" : ""}`;
-    this.#stream = new Stream((signal) => fetch(`${of.address}/v1/events?${asked}${this.#writings.begins()}`, { signal }), {
+    this.#stream = new Stream(async (signal, beside) => {
+      const url = `${of.address}/v1/events?${asked}${this.#writings.begins(beside)}`;
+      // a WebSocket has a connection of its own, where nothing else is in the way
+      return beside && await overSocket(() => openSocket(url), async () => {}, signal)
+        // without `no-store` Firefox lets one that asks for the same wait until the first has ended, which this never does
+        || fetch(url, { signal, cache: "no-store" });
+    }, {
+      turned: () => this.#writings.turned(),
       word: () => { for (const view of this.#known.values()) if (view.connection === "live") view.seen = Date.now(); },
       event: (said) => { this.#writings.opened(); this.#hear(said); },
       end: (answer) => {
         this.#writings.ended();
+        // an Ovis from before this client answers with its page: somebody went back to one
+        if (answer?.ok) return this.#lose(of.address, "update");
         const out = answer?.status === 401 || answer?.status === 403;
         for (const view of [...this.#known.values()]) {
           if (view.address === of.address && answer?.status === 409) this.#lose(view.address, "update");
@@ -97,11 +110,11 @@ export class PcConnection {
   }
 
   #place(): void {
-    const { id, name, server } = this.of, pc = this.#at(this.of.address).entities.get("pc") as Pc | undefined;
-    this.#views = [{ id, name: name || pc?.name || "", server: server ?? pc?.server }, ...id === null && pc?.others || []].map(({ id, name, server, way, update }: Omit<OtherPc, "id"> & { id: string | null }) => {
+    const { id, name, server, cause, again } = this.of, pc = this.#at(this.of.address).entities.get("pc") as Pc | undefined;
+    this.#views = [{ id, name: name || pc?.name || "", server: server ?? pc?.server, cause, again }, ...id === null && pc?.others || []].map(({ id, name, server, way, update, cut, cause, again }: Omit<OtherPc, "id"> & Pick<PcView, "id" | "cause" | "again">) => {
       const address = id === this.of.id ? this.of.address : this.#behind(id!), known = this.#at(address);
-      if (known.id === id && known.name === name && known.server === server && known.way === way && known.update === update) return known;
-      const now = { ...known, id, name, server, way, update };
+      if (known.id === id && known.name === name && known.server === server && known.way === way && known.update === update && known.cut === cut && known.cause === cause && known.again === again) return known;
+      const now = { ...known, id, name, server, way, update, cut, cause, again };
       this.#known.set(address, now);
       return now;
     });

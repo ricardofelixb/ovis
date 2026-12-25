@@ -4,13 +4,14 @@ import { Check, ChevronDown, Layers, RotateCw, Search, Star, TriangleAlert, X } 
 import { type KeyboardEvent, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effortsNow, listedAs } from "../protocol/models.ts";
 import { Models, type Pane } from "../protocol/v1.ts";
-import { Bars, makerOf, type ModelControl, type Part, type Pick } from "./model.tsx";
+import { handy, useBack } from "./back.ts";
+import { makerOf, type ModelControl, type Part, type Pick } from "./model.tsx";
 import { within } from "./outbox.ts";
 import { Mark, useNarrow } from "./parts.tsx";
 import { oldName, recall, remember } from "./remember.ts";
 import { Sheet } from "./sheet.tsx";
 import { fetch, ownAddress, PAGE, pcIn } from "./way.ts";
-import { t } from "./words.ts";
+import { t } from "./chat/words.ts";
 
 /** So many models are shown at first. */
 const SHOWN = 6;
@@ -77,6 +78,7 @@ export function Picker({ control, agent, part, button }: PickerProps) {
     if ("model" in to ? to.model !== runsNow?.id : to.effort !== runs.effort) void change(to);
   };
 
+  useBack(close, !narrow && handy());
   const inside = (
     <div ref={body} data-panel tabIndex={-1} className="flex min-h-0 flex-col outline-none" onFocus={settle} onKeyDown={(event) => step(event, body.current!, narrow)}>
       {trouble && <p className="flex gap-2 px-3 py-2.5 text-blocked" role="alert"><TriangleAlert size={16} className="mt-0.5 flex-none" />{trouble}</p>}
@@ -208,7 +210,7 @@ function Levels({ efforts, usual, current, name, pick }: { efforts: readonly str
         const on = effort === current;
         return <button key={effort} type="button" role="radio" data-stop aria-checked={on} tabIndex={i === home ? 0 : -1} title={effort === usual ? `${effort} · ${t.usual}` : effort} onClick={() => pick(effort)}
           className={`${ROW} wide:flex-none max-wide:min-w-11 max-wide:flex-[1_0_22%] max-wide:justify-center max-wide:border max-wide:border-hair max-wide:bg-input max-wide:text-sm max-wide:aria-checked:border-hair-strong max-wide:aria-checked:font-semibold ${efforts.length === 5 || efforts.length === 6 ? "max-wide:basis-[30%]" : ""}`}>
-          <span className="contents max-wide:hidden"><Bars level={effort} /></span><span className="wide:flex-1">{effort}</span>
+          <span className="wide:flex-1">{effort}</span>
           {effort === usual && !on && <span className="text-xs text-dim max-wide:hidden">{t.usual}</span>}{on && <Check size={14} className="flex-none max-wide:hidden" />}
         </button>;
       })}</div>

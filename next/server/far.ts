@@ -1,5 +1,6 @@
 import { Event, type Entity, keyOf } from "../protocol/v1.ts";
 import { Stream } from "../protocol/stream.ts";
+import { muteFields, type PaneMute } from "./fork/pane-mute.ts";
 
 type Away = Extract<Event, { type: "away" }>;
 
@@ -14,12 +15,12 @@ export class Far {
   #watch: { watch?: true } = {};
 
   /** `quiet`: here nobody wants to hear of this pane, which it is asked by the id today's Ovis has for it. What somebody wants there is for who asks there. */
-  constructor(readonly id: string, private readonly ask: (signal: AbortSignal, waits: boolean) => Promise<Response>, private readonly quiet: (pane: string) => boolean) {}
+  constructor(readonly id: string, private readonly ask: (signal: AbortSignal, waits: boolean) => Promise<Response>, private readonly quiet: (pane: string) => PaneMute) {}
 
   /** Tells `listener` all that is known, then each change, until the function it answers is called. */
   listen(listener: (event: Event) => void, waits = false): () => void {
     this.#listeners.set(listener, waits);
-    this.#stream ??= new Stream((signal) => this.ask(signal, [...this.#listeners.values()].includes(true)), { word: this.#muted, event: this.#hear, end: (answer) => void this.#end(answer) });
+    this.#stream ??= new Stream((signal) => this.ask(signal, [...this.#listeners.values()].includes(true)), { word: this.heed, event: this.#hear, end: (answer) => void this.#end(answer) });
     const now = this.all();
     if (now) listener(now);
     return () => {
@@ -33,16 +34,23 @@ export class Far {
   all = (): Event | null => typeof this.#known === "string" ? { type: "away", pc: this.id, why: this.#known }
     : this.#known ? { type: "all", pc: this.id, entities: [...this.#known.values()], ...this.#watch } : null;
 
+  /** It can be reached again: it is asked at once, and not at its next turn. */
+  wake = (): void => this.#stream?.wake();
+
   #tell(event: Event): void { for (const listener of [...this.#listeners.keys()]) listener(event); }
 
-  /** That one does not say when somebody mutes a pane here. */
-  #muted = (): void => {
+  /** Looks again which panes are muted: that one does not say when somebody does so here. */
+  heed = (): void => {
     if (!(this.#known instanceof Map)) return;
-    const put = [...this.#known.values()].filter((entity) => entity.kind === "pane" && (entity.quiet ?? false) !== this.quiet(entity.own ?? entity.id)).map(this.#ours);
+    const put = [...this.#known.values()].flatMap((entity) => {
+      if (entity.kind !== "pane") return [];
+      const mute = muteFields(this.quiet(entity.own ?? entity.id));
+      return entity.quiet === mute.quiet && entity.paneMuted === mute.paneMuted ? [] : [{ ...entity, ...mute }];
+    });
     if (put.length > 0) this.#take({ type: "change", put, gone: [] });
   };
 
-  #ours = (entity: Entity): Entity => entity.kind === "pane" ? { ...entity, quiet: this.quiet(entity.own ?? entity.id) || undefined } : entity;
+  #ours = (entity: Entity): Entity => entity.kind === "pane" ? { ...entity, ...muteFields(this.quiet(entity.own ?? entity.id)) } : entity;
 
   #hear = (said: unknown): void => {
     const event = Event.safeParse(said).data as Event | undefined;

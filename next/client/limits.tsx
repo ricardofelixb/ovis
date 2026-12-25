@@ -3,12 +3,14 @@ import { Popover } from "@base-ui/react/popover";
 import { Check, ChevronDown, ChevronRight, Clock, Layers, Monitor, RefreshCw, RotateCw } from "lucide-react";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Account, type Choice, foldable, isOver, percentOf, serviceOf, SORTS, sourcesOf, type Tone, toneOf, type Window } from "./allowance.ts";
+import { handy, useBack } from "./back.ts";
 import { within } from "./outbox.ts";
 import { SignIn } from "./signin.tsx";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { fetch } from "./way.ts";
-import { amount, clock, percent, since, t, until } from "./words.ts";
+import { clock, language, percent, since, until } from "./words.ts";
+import { t } from "./limits-words.ts";
 
 /** What a finger presses is larger than what it sees. */
 const SMALL = "relative flex h-6 flex-none items-center rounded-sm text-xs font-medium text-dim hover:bg-hover hover:text-text touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-2.5 touch:after:content-['']";
@@ -19,8 +21,13 @@ interface Shown { chosen: Choice; change: (some: Partial<Choice>) => void; now: 
 /** So long the server leaves an account alone after it was read, also where somebody signed in to it since. */
 const QUIET_MS = 31_000;
 
+/** Money, or credits of a service's own. */
+function amount(sum: number, currency: string | null): string {
+  try { return new Intl.NumberFormat(language, currency ? { style: "currency", currency } : { maximumFractionDigits: 0 }).format(sum); } catch { return `${sum} ${currency}`; }
+}
+
 /** Every account with all its limits and when they come back, over the button that has the short of it. */
-export function Limits({ pcs, services, chosen, change, now, tapped, children }: Shown & { pcs: readonly PcView[]; services: readonly [agent: string, accounts: Account[]][]; tapped: boolean; children: ReactElement }) {
+export function Limits({ pcs, services, chosen, change, now, children }: Shown & { pcs: readonly PcView[]; services: readonly [agent: string, accounts: Account[]][]; children: ReactElement }) {
   const [asking, setAsking] = useState(false), shown = sourcesOf(pcs, chosen.source), read = Math.max(0, ...services.flatMap(([, accounts]) => accounts.map((account) => account.read ?? 0)));
   const askAgain = (): void => {
     setAsking(true);
@@ -31,11 +38,11 @@ export function Limits({ pcs, services, chosen, change, now, tapped, children }:
   useEffect(() => { again.current = askAgain; });
   /** The account that somebody signs in to again. */
   const [renewed, renew] = useState<Account | null>(null);
-  // it takes the place of the button that was pressed while this was loading
   const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (tapped) button.current?.focus({ preventScroll: true }); }, []);
+  const [open, setOpen] = useState(false);
+  useBack(() => setOpen(false), open && handy());
   return <>
-    <Popover.Root defaultOpen={tapped}>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger ref={button} render={children} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={6} collisionPadding={12} className="z-10">
@@ -68,9 +75,10 @@ export function Limits({ pcs, services, chosen, change, now, tapped, children }:
 
 /** Whose reading is shown: that of all PCs together, or of one. */
 function Source({ pcs, source, change }: { pcs: readonly PcView[]; source: string; change: Shown["change"] }) {
-  const all = [{ address: "*", name: t.allPcs, icon: Layers }, ...pcs.map((pc) => ({ address: pc.address, name: pc.name, icon: Monitor }))], { name, icon: Icon } = all.find(({ address }) => address === source)!;
+  const all = [{ address: "*", name: t.allPcs, icon: Layers }, ...pcs.map((pc) => ({ address: pc.address, name: pc.name, icon: Monitor }))], { name, icon: Icon } = all.find(({ address }) => address === source)!, [open, setOpen] = useState(false);
+  useBack(() => setOpen(false), open && handy());
   return (
-    <Menu.Root>
+    <Menu.Root open={open} onOpenChange={setOpen}>
       <Menu.Trigger className={`${SMALL} min-w-0 max-w-34 shrink gap-1 border border-hair px-2`} aria-label={`${t.readFrom}: ${name}`}><Icon size={11} className="flex-none" /><span className="truncate">{name}</span><ChevronDown size={10} className="flex-none" /></Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-20">
