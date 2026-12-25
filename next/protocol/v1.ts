@@ -172,6 +172,14 @@ export const Question = z.object({
   text: z.string(),
   /** The whole command, file or plan it is about, never shortened. */
   about: z.nullable(z.string()),
+  /** The part of `about` that is the command itself, where that says more: what for, or why it asks. */
+  command: z.optional(z.string()),
+  /** It asks whether to go on with the plan that `about` is, in Markdown. */
+  plan: z.optional(z.literal(true)),
+  /** Which one it is of several that are asked together, such as `1/2`. */
+  place: z.optional(z.string()),
+  /** It comes behind the last of those: its one option sends the answers, which `about` tells, also where some have none. */
+  sends: z.optional(z.literal(true)),
   /** Empty together with `write: false`: this dialog cannot be read, and is answered key by key where `screen` is told, else in the terminal. */
   options: z.array(z.object({ id, label: z.string(), detail: z.nullable(z.string()) })),
   /** More than one option may be chosen. */
@@ -180,6 +188,8 @@ export const Question = z.object({
   write: z.boolean(),
   /** The agent asks it in words of its own, its `text` is Markdown, and no answer allows it anything. `about` is then a word on it, as which of how many it is. */
   prose: z.optional(z.literal(true)),
+  /** Its program waits no longer than this, and then denies it by itself. */
+  ends: z.optional(time),
   /** The key that leads back to the question before this one, where there is one now. */
   back: z.optional(z.string()),
   /** What it is answered with already, as its program shows that: somebody has come back to it. `text` is only there while nobody can be writing it in the terminal. */
@@ -322,6 +332,12 @@ export type Piece = z.infer<typeof Piece>;
 /** POST /v1/panes/:pane/stop ends what the agent does now. `delivered`: its turn is over; what it started in the background goes on. */
 export const Stop = z.object({ request });
 export type Stop = z.infer<typeof Stop>;
+/**
+ * POST /v1/panes/:pane/now lets the agent read at once the messages that wait for it. `delivered` also where it has read
+ * them by then, or writes an answer, after which it does: then nothing was typed. `failed`: it does something from which it
+ * cannot be taken.
+ */
+export const Now = Stop;
 
 /**
  * POST /v1/panes/:pane/later, of a chat that ends with a `limit` (`limitIn`): says `text` to the agent once that is over, though nobody
@@ -445,6 +461,10 @@ export const Chat = z.object({
   program: z.optional(z.string()),
   /** Its screen shows messages that wait in the agent's own queue. */
   waits: z.optional(z.literal(true)),
+  /** The messages that wait for the agent, whoever sent them, where its record tells: the oldest first. */
+  queue: z.optional(z.array(z.string())),
+  /** They can be read at once, with /v1/panes/:pane/now. */
+  now: z.optional(z.literal(true)),
   /** When its agent is told to go on, as somebody asked for at /v1/panes/:pane/later; null where its program says that it goes on by itself once the limit is over. */
   later: z.optional(z.nullable(time)),
   /** Whose it is: with `?helper=` the id of a task that `talks`, all that is at /v1/panes/:pane/chat but the search is of its conversation. A PC that knows no helpers tells that of the pane. */
@@ -762,6 +782,19 @@ export const Notices = z.object({
   version: z.optional(z.object({ id, name: z.nullable(z.string()) })),
 });
 export type Notices = z.infer<typeof Notices>;
+
+/**
+ * /v1/way: the way to this PC from any network, which only the app can go (next/connection). A PC that has none does not
+ * have this path. GET: where it is now, one address for each relay it stands on; each is a secret and good until the
+ * next answer, so the app asks again at every greeting. POST a WayKey, base64url of 32 bytes: from now on this device
+ * comes in with that key too, with the rights it has, and the one it had before is out. That goes over any other way than
+ * this one, and the app does it whenever it comes by another: a device that was linked to an account since is let in
+ * only after that. A key belongs to one pairing. An app that is paired anew makes a new one and drops the old: it would
+ * come in as the device it was. 409: another device has this key.
+ */
+export const Way = z.object({ addresses: z.array(z.string()) });
+export type Way = z.infer<typeof Way>;
+export const WayKey = z.object({ key: z.string().check(z.regex(/^[\w-]{42}[AEIMQUYcgkosw048]$/)) });
 
 // ── Alerts, of a device that does not show Ovis now ──────────────────────────────────────────────────────────────────
 

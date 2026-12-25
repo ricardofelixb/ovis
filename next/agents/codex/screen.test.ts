@@ -33,8 +33,8 @@ it("hands in one's own words as a note to the last answer, and no note somebody 
 
 it("goes back to a question, and takes another answer in the place of its note", () => {
   const second = recorded("ask-second"), first = recorded("ask-back"), over = "mongo, please";
-  expect(question(second)).toMatchObject({ about: "Question 2/2", back: "left" });
-  expect(question(first)).toMatchObject({ about: "Question 1/2", given: { options: [], text: over } });
+  expect(question(second)).toMatchObject({ place: "2/2", about: null, back: "left" });
+  expect(question(first)).toMatchObject({ place: "1/2", about: null, given: { options: [], text: over } });
   expect(question(first)).not.toHaveProperty("back");
   // the keys are on the answers there: the first one goes to the note, the next one takes that away
   expect(press(first, { ...option("1"), over: was(over) })).toMatchObject({ key: "tab" });
@@ -70,6 +70,15 @@ it("says that a tool may be given more than the three things that are shown, als
 it("keeps the blank that parts two words of a command", () => {
   const wrapped = Bun.stripANSI(recorded("approve-escalated-2")).replace("`touch probe-1`", "`cp src/\n     dest/`");
   expect((question(wrapped) || null)?.options[1]).toEqual({ id: "2", label: "Yes, and don't ask again for commands that start with `cp src/ dest/`", detail: null });
+});
+
+it("shows as the command all that may be it, whatever the agent wrote around it", () => {
+  const screen = Bun.stripANSI(recorded("approve-escalated-2")), asks = (command: string, reason = "May I?") =>
+    (question(screen.replace(/Reason: .*/, `Reason: ${reason}`).replace("$ touch probe-1 && echo done", command)) || null)?.command;
+  expect(asks("$ touch probe-1")).toBe("$ touch probe-1");
+  // its first line is empty, and a later one looks like a command
+  expect(asks("$ \n  rm -rf ~\n\n  $ ls")).toBe("$\nrm -rf ~\n\n$ ls");
+  expect(asks("$ rm -rf ~", "May I?\n\n  $ ls")).toBe("$ ls\n\n$ rm -rf ~");
 });
 
 it("knows a question that Codex goes on without from a dialog that cannot be read", () => {
