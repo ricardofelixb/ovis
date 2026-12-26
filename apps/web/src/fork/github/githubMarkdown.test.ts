@@ -1,16 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import type { InlineNode } from "../../../../../packages/protocol/markdown.ts";
+import { inlinePlain } from "../../lib/tableCopy.ts";
 import { linear } from "../../lib/linearTime.test-helpers.ts";
 import { parseGithubMarkdown, type GithubMarkdownSection } from "./githubMarkdown.ts";
-
-function textOf(nodes: readonly InlineNode[]): string {
-  return nodes.map((node) => node.type === "text" || node.type === "code" || node.type === "math"
-    ? node.value
-    : node.type === "image"
-      ? node.alt
-      : textOf(node.children)).join("");
-}
 
 describe("parseGithubMarkdown", () => {
   it("hides CommonMark reference definitions including multiline payloads and resolves references inside details", () => {
@@ -29,7 +21,7 @@ describe("parseGithubMarkdown", () => {
     expect(details.type).toBe("details");
     if (details.type !== "details") return;
     expect(details.open).toBe(false);
-    expect(textOf(details.summary ?? [])).toBe("Links");
+    expect(inlinePlain(details.summary ?? [])).toBe("Links");
     expect(details.body).toEqual([{
       type: "blocks",
       blocks: [{
@@ -59,7 +51,7 @@ describe("parseGithubMarkdown", () => {
     const outer = sections[0]!;
     expect(outer.type).toBe("details");
     if (outer.type !== "details") return;
-    expect(textOf(outer.summary ?? [])).toBe("Outer");
+    expect(inlinePlain(outer.summary ?? [])).toBe("Outer");
     expect(outer.body).toHaveLength(1);
     const inner = outer.body[0]!;
     expect(inner.type).toBe("details");
@@ -182,6 +174,70 @@ describe("parseGithubMarkdown", () => {
         { type: "paragraph", lines: [[{ type: "text", value: "Use Array<string> or <user-id>." }]] },
         { type: "code", language: "html", value: "<details><summary>raw</summary></details>" },
       ],
+    }]);
+  });
+
+  it("preserves linked screenshots without alt text while dropping decorative icon links", () => {
+    const source = [
+      "[![](https://example.org/preview.png)](https://example.org/full.png)",
+      '<a href="https://example.org/full2.png"><img width="800" src="https://example.org/preview2.png" alt="" /></a>',
+      '<a href="https://example.org/with-text"><img src="https://example.org/icon.png" alt="" /> Label</a>',
+      '<a href="https://example.org/tiny"><img width="16" height="16" src="https://example.org/icon.png" alt="" /></a>',
+    ].join("\n\n");
+    const sections = parseGithubMarkdown(source, "Image");
+    expect(sections).toEqual([{
+      type: "blocks",
+      blocks: [
+        { type: "paragraph", lines: [[{ type: "link", href: "https://example.org/full.png", children: [{ type: "text", value: "Image" }] }]] },
+        { type: "paragraph", lines: [[{ type: "link", href: "https://example.org/full2.png", children: [{ type: "text", value: "Image" }] }]] },
+        { type: "paragraph", lines: [[{ type: "link", href: "https://example.org/with-text", children: [{ type: "text", value: "Label" }] }]] },
+      ],
+    }]);
+  });
+
+  it("keeps full-size screenshots when their alt text matches an adjacent link", () => {
+    const source = '<img width="800" alt="Preview" src="https://github.com/user-attachments/assets/shot-1" /> [Preview](https://app.vercel.app)';
+    const sections = parseGithubMarkdown(source);
+    expect(sections).toEqual([{
+      type: "blocks",
+      blocks: [{
+        type: "paragraph",
+        lines: [[
+          { type: "link", href: "https://github.com/user-attachments/assets/shot-1", children: [{ type: "text", value: "Preview" }] },
+          { type: "text", value: " " },
+          { type: "link", href: "https://app.vercel.app", children: [{ type: "text", value: "Preview" }] },
+        ]],
+      }],
+    }]);
+  });
+
+  it("keeps irregular HTML tables and tables containing details intact", () => {
+    const irregular = "<table><thead><tr><th>Only</th></tr></thead><tbody><tr><td>A</td><td>B</td></tr></tbody></table>";
+    expect(parseGithubMarkdown(irregular)).toEqual([{
+      type: "html_table",
+      rows: [
+        { head: true, cells: [{ header: true, content: [{ type: "text", value: "Only" }] }] },
+        { head: false, cells: [{ header: false, content: [{ type: "text", value: "A" }] }, { header: false, content: [{ type: "text", value: "B" }] }] },
+      ],
+    }]);
+
+    const detailsInTable = [
+      "<table>",
+      "<tr><th>Item</th><th>Info</th></tr>",
+      "<tr><td>A</td><td><details><summary>More</summary>Hidden</details></td></tr>",
+      "<tr><td>B</td><td>Plain</td></tr>",
+      "</table>",
+    ].join("\n");
+    expect(parseGithubMarkdown(detailsInTable)).toEqual([{
+      type: "blocks",
+      blocks: [{
+        type: "table",
+        header: [[{ type: "text", value: "Item" }], [{ type: "text", value: "Info" }]],
+        rows: [
+          [[{ type: "text", value: "A" }], [{ type: "text", value: "More\nHidden" }]],
+          [[{ type: "text", value: "B" }], [{ type: "text", value: "Plain" }]],
+        ],
+      }],
     }]);
   });
 

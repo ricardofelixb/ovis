@@ -197,8 +197,10 @@ export function splitDetailsHtml(raw: string, decode: (value: string) => string)
 
   for (let i = 0; i < tags.length; i += 1) {
     const tag = tags[i]!;
-    if (tag.name === "pre" && !tag.closing) {
-      while (i + 1 < tags.length && !(tags[i + 1]!.name === "pre" && tags[i + 1]!.closing)) i += 1;
+    if ((tag.name === "pre" || tag.name === "table") && !tag.closing && !tag.selfClosing) {
+      const closeIndex = findMatchingTagIndex(tags, i);
+      if (closeIndex >= 0) { i = closeIndex; continue; }
+      if (tag.name === "pre") break;
       continue;
     }
     if (tag.name !== "details" && tag.name !== "summary") continue;
@@ -286,7 +288,7 @@ function parseHtmlTable(raw: string, ctx: HtmlFragmentContext): HtmlTableResult 
   const first = nonEmpty[0]!;
   const hasHeader = first.head || first.cells.every((cell) => cell.header);
   const bodyRows = nonEmpty.slice(1);
-  if (!hasSpans && hasHeader && bodyRows.every((row) => !row.head)) {
+  if (!hasSpans && hasHeader && bodyRows.every((row) => !row.head && row.cells.length === first.cells.length)) {
     const header = first.cells.map((cell) => cell.content);
     const width = header.length;
     return { type: "table", header, rows: bodyRows.map((row) => Array.from({ length: width }, (_, index) => row.cells[index]?.content ?? [])) };

@@ -2,6 +2,7 @@ import MarkdownIt, { type StateBlock, type Token } from "markdown-it";
 
 import { type InlineNode, LIST_NUMBER_LIMIT, type ListBlock, type ListItem, type MarkdownBlock } from "../../../../../packages/protocol/markdown.ts";
 import { safeMarkdownHref, webLikeHref } from "../../../../../packages/protocol/markdownLinks.ts";
+import { inlinePlain } from "../../lib/tableCopy.ts";
 import {
   BLOCK_KNOWN_TAGS,
   countTableDelta,
@@ -31,7 +32,8 @@ const STRONG_TAGS = new Set(["b", "strong"]);
 const EM_TAGS = new Set(["i", "em"]);
 const DEL_TAGS = new Set(["s", "del", "strike"]);
 const CODE_TAGS = new Set(["code", "kbd", "samp", "var", "tt"]);
-const CELL_BREAK_BLOCKS = new Set(["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const CELL_BREAK_BLOCKS = new Set(["p", "div", "li", "summary", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const ICON_URL_RE = /\.(?:svg|ico)(?:[?#]|$)|\/(?:status|icons?|badges?|avatars?)\b|shields\.io/i;
 const TRANSPARENT_INLINE_TAGS = new Set([
   "sup", "sub", "span", "small", "ins", "mark", "u", "font", "abbr", "cite", "q",
   "picture", "source", "time", "label", "nobr", "big", "bdi", "bdo", "dfn", "wbr",
@@ -73,14 +75,10 @@ function tooDeep(state: StateBlock, startLine: number, endLine: number, silent: 
   return true;
 }
 
-function plainText(nodes: readonly InlineNode[]): string {
-  let out = "";
-  for (const node of nodes) {
-    if (node.type === "text" || node.type === "code" || node.type === "math") out += node.value;
-    else if (node.type === "image") out += node.alt;
-    else out += plainText(node.children);
-  }
-  return out;
+function isLikelyIcon(src: string, width?: number, height?: number): boolean {
+  if ((width !== undefined && width > TINY_ICON_PX) || (height !== undefined && height > TINY_ICON_PX)) return false;
+  if ((width !== undefined && width <= TINY_ICON_PX) || (height !== undefined && height <= TINY_ICON_PX)) return true;
+  return ICON_URL_RE.test(src);
 }
 
 function hasVisibleInline(nodes: readonly InlineNode[]): boolean {
@@ -98,11 +96,11 @@ function dedupeImageLinks(nodes: InlineNode[], imageLinks: WeakSet<InlineNode>):
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i]!;
     if (imageLinks.has(node) && node.type === "link") {
-      const label = plainText(node.children).trim().toLowerCase();
+      const label = inlinePlain(node.children).trim().toLowerCase();
       const next = nodes[i + 1];
       const afterSpace = next?.type === "text" && /^[ \t]+$/.test(next.value) ? nodes[i + 2] : undefined;
       const sibling = afterSpace ?? next;
-      if (label !== "" && sibling?.type === "link" && !imageLinks.has(sibling) && plainText(sibling.children).trim().toLowerCase() === label) {
+      if (label !== "" && sibling?.type === "link" && !imageLinks.has(sibling) && inlinePlain(sibling.children).trim().toLowerCase() === label) {
         if (afterSpace !== undefined) i += 1;
         continue;
       }
@@ -139,7 +137,7 @@ function trimEdgeSpaces(nodes: InlineNode[], trimNewlines = false): InlineNode[]
 
 type InlineHolder =
   | { kind: "strong" | "em" | "del" | "code"; tag: string; children: InlineNode[] }
-  | { kind: "link"; tag: string; href: string | null; title: string | null; children: InlineNode[] };
+  | { kind: "link"; tag: string; href: string | null; title: string | null; children: InlineNode[]; hasFallbackImage?: boolean };
 
 const MD_HOLDERS: Record<string, "strong" | "em" | "del"> = { strong_open: "strong", em_open: "em", s_open: "del" };
 
@@ -179,15 +177,20 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
   };
 
   const emitClosed = (holder: InlineHolder): void => {
-    if (holder.children.length === 0) return;
-    if (holder.kind === "code") { push(...codeChildren(holder.children)); return; }
+    if (holder.kind === "code") { if (holder.children.length > 0) push(...codeChildren(holder.children)); return; }
     if (holder.kind !== "link") {
-      if (hasVisibleInline(holder.children)) push({ type: holder.kind, children: holder.children });
+      if (holder.children.length > 0 && hasVisibleInline(holder.children)) push({ type: holder.kind, children: holder.children });
       return;
     }
-    if (!hasVisibleInline(holder.children)) return;
-    if (holder.href === null || insideLink()) push(...holder.children);
-    else push(holder.title ? { type: "link", href: holder.href, title: holder.title, children: holder.children } : { type: "link", href: holder.href, children: holder.children });
+    const trimmed = trimEdgeSpaces(holder.children);
+    const children: InlineNode[] = hasVisibleInline(trimmed)
+      ? trimmed
+      : holder.hasFallbackImage
+        ? [{ type: "text", value: imageLabel }]
+        : [];
+    if (children.length === 0) return;
+    if (holder.href === null || insideLink()) push(...children);
+    else push(holder.title ? { type: "link", href: holder.href, title: holder.title, children } : { type: "link", href: holder.href, children });
   };
 
   const closeTag = (tag: string): void => {
@@ -204,7 +207,9 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
 
   const lineBreak = (): void => {
     if (inCell) { push({ type: "text", value: "\n" }); return; }
-    const reopened = holders.map((holder) => ({ ...holder, children: [] }));
+    const reopened: InlineHolder[] = holders.map((holder) => holder.kind === "link"
+      ? { kind: "link", tag: holder.tag, href: holder.href, title: holder.title, children: [] }
+      : { kind: holder.kind, tag: holder.tag, children: [] });
     while (holders.length > 0) {
       const holder = holders.pop()!;
       inc(holder.tag, -1);
@@ -216,13 +221,22 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
 
   const pushImage = (src: string, alt: string, width?: number, height?: number): void => {
     const label = alt.trim();
-    if (insideLink()) { if (label !== "") push({ type: "text", value: label }); return; }
     const tiny = (width !== undefined && width <= TINY_ICON_PX) || (height !== undefined && height <= TINY_ICON_PX);
+    let linkHolder: Extract<InlineHolder, { kind: "link" }> | undefined;
+    for (let i = holders.length - 1; i >= 0; i -= 1) {
+      const candidate = holders[i]!;
+      if (candidate.kind === "link") { linkHolder = candidate; break; }
+    }
+    if (linkHolder !== undefined) {
+      if (label !== "") push({ type: "text", value: label });
+      else if (!tiny) linkHolder.hasFallbackImage = true;
+      return;
+    }
     if (label === "" && tiny) return;
     const href = safeGithubHref(src);
     if (href === null) { if (label !== "") push({ type: "text", value: label }); return; }
     const link: InlineNode = { type: "link", href, children: [{ type: "text", value: label || imageLabel }] };
-    if (label !== "") imageLinks.add(link);
+    if (label !== "" && isLikelyIcon(src, width, height)) imageLinks.add(link);
     push(link);
   };
 
@@ -283,7 +297,7 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
       case "s_close": closeTag("md:s_open"); break;
       case "link_close": closeTag("md:link_open"); break;
       case "image": {
-        const label = plainText(joinLines(readInlineLines(token.children ?? [], imageLabel, inCell)));
+        const label = inlinePlain(joinLines(readInlineLines(token.children ?? [], imageLabel, inCell)));
         pushImage(token.attrGet("src") ?? "", label || token.content);
         break;
       }
