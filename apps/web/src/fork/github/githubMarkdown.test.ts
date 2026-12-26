@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, setSystemTime } from "bun:test";
 
 import { inlinePlain } from "../../lib/tableCopy.ts";
 import { linear } from "../../lib/linearTime.test-helpers.ts";
@@ -165,13 +165,62 @@ describe("parseGithubMarkdown", () => {
     }]);
   });
 
+  it("renders paired and self-closing GitHub timestamps in tables, links, and prose", () => {
+    const source = [
+      "| Updated (UTC) |",
+      "| --- |",
+      '| <relative-time datetime="2026-12-26T17:49:48.333Z">Dec 26, 2026 5:49pm UTC</relative-time> |',
+      "",
+      '[Updated <time-ago datetime="2026-12-26T17:49:48.333Z"><b>yesterday\nat 5:49pm</b></time-ago>](https://example.com)',
+      "",
+      '<div>Next run <time-until datetime="2026-12-26T19:49:48.333Z"/>.</div>',
+    ].join("\n");
+    const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+    const past = format.format(-1, "hour");
+    setSystemTime(new Date("2026-12-26T18:49:48.333Z"));
+    try {
+      expect(parseGithubMarkdown(source)).toEqual([{
+        type: "blocks",
+        blocks: [
+          { type: "table", header: [[{ type: "text", value: "Updated (UTC)" }]], rows: [[[{ type: "text", value: past }]]] },
+          { type: "paragraph", lines: [[{ type: "link", href: "https://example.com", children: [{ type: "text", value: `Updated ${past}` }] }]] },
+          { type: "paragraph", lines: [[{ type: "text", value: `Next run ${format.format(1, "hour")}.` }]] },
+        ],
+      }]);
+    } finally { setSystemTime(); }
+  });
+
+  it("keeps readable dates, emoji, and prose after unclosed GitHub timestamps", () => {
+    const source = [
+      '<relative-time datetime="invalid">Dec 26</relative-time> <time-ago>Earlier</time-ago> <time-until/>',
+      "",
+      '<div><local-time datetime="2026-12-26T17:49:48.333Z">5:49pm UTC</local-time> <g-emoji alias="rocket">🚀</g-emoji></div>',
+      "",
+      'At <relative-time datetime="2026-12-26T17:49:48.333Z">Dec 26 and then **deploy**.',
+      "",
+      '[<time-ago datetime="2026-12-26T17:49:48.333Z">Dec 26](https://example.com) and then deploy.',
+    ].join("\n");
+    expect(parseGithubMarkdown(source)).toEqual([{
+      type: "blocks",
+      blocks: [
+        { type: "paragraph", lines: [[{ type: "text", value: "Dec 26 Earlier" }]] },
+        { type: "paragraph", lines: [[{ type: "text", value: "5:49pm UTC 🚀" }]] },
+        { type: "paragraph", lines: [[{ type: "text", value: "At Dec 26 and then " }, { type: "strong", children: [{ type: "text", value: "deploy" }] }, { type: "text", value: "." }]] },
+        { type: "paragraph", lines: [[
+          { type: "link", href: "https://example.com", children: [{ type: "text", value: "Dec 26" }] },
+          { type: "text", value: " and then deploy." },
+        ]] },
+      ],
+    }]);
+  });
+
   it("keeps unknown angle-bracket generics and fenced HTML as literal text", () => {
-    const source = "Use Array<string> or <user-id>.\n\n```html\n<details><summary>raw</summary></details>\n```";
+    const source = "Use Array<string>, Map<K, V>, or <user-id>.\n\n```html\n<details><summary>raw</summary></details>\n```";
     const sections = parseGithubMarkdown(source);
     expect(sections).toEqual([{
       type: "blocks",
       blocks: [
-        { type: "paragraph", lines: [[{ type: "text", value: "Use Array<string> or <user-id>." }]] },
+        { type: "paragraph", lines: [[{ type: "text", value: "Use Array<string>, Map<K, V>, or <user-id>." }]] },
         { type: "code", language: "html", value: "<details><summary>raw</summary></details>" },
       ],
     }]);
