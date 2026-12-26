@@ -3,9 +3,12 @@ import type { GhosttyTerminal } from "./ghostty/terminal.ts";
 import type { RendererTheme } from "./ghostty/renderer.ts";
 import { fromLab, lab } from "./colorMath.ts";
 import { type RowShape, shapeOf, sketch } from "./foldShape.ts";
+import type { HeldCells } from "./terminalInput/composition.ts";
 import { canPanTerminalGrid, forwardWheel } from "./terminalWheel.ts";
 import { viewRows, type ScreenCell, type ScreenLine, type ScreenRows } from "./terminalScreen.ts";
 import { GHOSTTY_DREW_EVENT } from "./ghostty/viewMoved.ts";
+import { drawnGlyph } from "./ghostty/glyphBox.ts";
+import { addressIn } from "./terminalSelection/webLinks.ts";
 
 /*
  * The folded view of a grid wider than its screen that this browser does not size. A Windows PC's
@@ -277,13 +280,33 @@ const isKittyPlaceholder = (text: string): boolean => text.startsWith("\u{10eeee
 /** a cell's text as a folded row draws it: a Kitty graphics placeholder is the image layer's, a blank here */
 const drawnText = (cell: ScreenCell): string => {
   const chars = cell.getChars();
-  return isKittyPlaceholder(chars) ? " " : chars || " ";
+  return isKittyPlaceholder(chars) ? " " : drawnGlyph(chars) || " ";
 };
 const run = (text: string, style: string): string => !text ? "" : style ? `<span style="${style}">${escapeHtml(text)}</span>` : escapeHtml(text);
 const blank = (cell: ScreenCell): boolean => {
   const ch = cell.getChars();
   return (ch === "" || ch === " " || isKittyPlaceholder(ch)) && cell.isBgDefault() && cell.isInverse() === 0;
 };
+
+/**
+ * `rows` with `held` in its cells, as the grid's renderer has it there (ghostty/renderer.ts withGuesses): each letter in
+ * the look of the cell it covers, without what a program marks its own cursor or the hint in an empty field with.
+ */
+function withHeld(rows: ScreenRows, held: HeldCells): ScreenRows {
+  return { ...rows, cursorX: held.cursor.x, cursorY: held.cursor.y, getLine: (at) => {
+    const line = rows.getLine(at), cells = held.rows.get(at - rows.baseY);
+    if (!line || !cells) return line;
+    const letters = new Map<number, { text: string; width: number }>();
+    for (const { x, text, wide } of cells) {
+      letters.set(x, { text, width: wide ? 2 : 1 });
+      if (wide) letters.set(x + 1, { text: "", width: 0 });
+    }
+    return { ...line, getCell: (x, into) => {
+      const cell = line.getCell(x, into), letter = letters.get(x);
+      return !cell || !letter ? cell : Object.assign(Object.create(cell) as ScreenCell, { getChars: () => letter.text, getWidth: () => letter.width, isDim: () => 0, isInverse: () => 0 });
+    } };
+  } };
+}
 
 export interface FoldCursor { x: number; shape: "block" | "outline" | "bar" | "underline" | "none" }
 
@@ -312,7 +335,7 @@ export function rowHtml(line: ScreenLine, cols: number, theme: RendererTheme, sc
 const cursorColumn = (cursor: FoldCursor | null, cols: number): number => cursor === null || cursor.x < 0 ? -1 : Math.min(cursor.x, cols - 1);
 
 /** The column after the last cell that shows something. `goesOn`: the next row is the rest of this one, and a space between them counts. */
-function endOf(line: ScreenLine, cols: number, scratch: ScreenCell, cursor: FoldCursor | null, goesOn = false): number {
+export function endOf(line: ScreenLine, cols: number, scratch: ScreenCell, cursor: FoldCursor | null, goesOn = false): number {
   let end = 0;
   for (let x = 0; x < cols; x++) {
     const cell = line.getCell(x, scratch);
@@ -383,8 +406,10 @@ const trimUrl = (url: string): string => {
 };
 
 export function webLinkAt(text: string, offset: number): { url: string; start: number; end: number } | null {
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
-    const url = trimUrl(match[0]);
+  const search = /https?:\/\/[^\s<>"'`]+/gi;
+  for (let match = search.exec(text); match; match = search.exec(text)) {
+    const url = trimUrl(addressIn(trimUrl(match[0])));
+    if (url.length < match[0].length && url.length > 0) search.lastIndex = match.index + url.length;
     if (offset >= match.index && offset < match.index + url.length) return { url, start: match.index, end: match.index + url.length };
   }
   return null;
@@ -406,6 +431,8 @@ export interface TerminalFold {
   readonly active: boolean;
   sync(): void;
   cursorBottom(): number | null;
+  /** The lower edges of the line the cursor is on, which may be one of several of its row, and of another row. */
+  edges(row: number): { cursor: number; row: number } | null;
   /** Where the cells `from` up to `to` of a row of the screen are drawn: a box for each line they were broken into. `reveal`: a table that shows others moves to them. */
   boxesOf(row: number, from: number, to: number, reveal: boolean): DOMRect[];
   dispose(): void;
@@ -451,8 +478,8 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
   let held: string[][] = [];
   const probe = element("terminal-fold-probe");
   probe.innerHTML = `<span>${"0".repeat(16)}</span>`;
-  // the rows drawn: libghostty's while it holds the screen (terminalScreen.ts viewRows)
-  const reader = (): ScreenRows => viewRows(term);
+  // the rows drawn: libghostty's while it holds the screen (terminalScreen.ts viewRows), and what is typed into them
+  const reader = (): ScreenRows => term.heldCells ? withHeld(viewRows(term), term.heldCells) : viewRows(term);
   let active = false;
 
   const screen = (): HTMLElement | null => term.element?.querySelector<HTMLElement>(".xterm-screen") ?? null;
@@ -462,22 +489,24 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
     const style = getComputedStyle(term.element);
     return grid.offsetWidth + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) > host.clientWidth + 1;
   };
-  const cursorRow = (): HTMLDivElement | undefined => rows[Math.min(reader().cursorY, rows.length - 1)];
+  const cursorRow = (): HTMLDivElement | undefined => rows[Math.min(viewRows(term).cursorY, rows.length - 1)];
   const cursorBottom = (): number | null => {
     const row = cursorRow();
     return active && row ? view.offsetTop + row.offsetTop + row.offsetHeight : null;
   };
-  // The hidden grid holds xterm's input: its helper textarea and an IME's preedit stand at the grid's
-  // cursor, and the input bounds keep them inside the part of the grid in view. Folded rows are taller
-  // than the grid, so the grid moves down with them until its cursor row lies on the folded cursor row:
-  // a preedit is drawn where the text it adds will show. It never reaches past the folded rows' end.
-  // A cursor the grid shows (an attached pane's: a mirror hides it) is drawn in the folded rows, and the
-  // grid moves down to the folded line it is on and sideways to its column, so the input stands on it even
-  // in an earlier part of a long folded row. Sideways it scrolls within .xterm (overflow hidden, as wide as
-  // the mount) as far as that goes, and moves by `left` for the rest: moved by `left` alone, .xterm's box
-  // would leave the input outside its own clip, and the browser would scroll it back.
+  // The hidden grid holds xterm's input: its helper textarea, and an IME's preedit where the rows do not draw
+  // it, stand at the grid's cursor, and the input bounds keep them inside the part of the grid in view. Folded
+  // rows are taller than the grid, so the grid moves down with them until its cursor's row lies on the folded
+  // one: an input method opens its window where the text it adds will show. It never reaches past the folded
+  // rows' end. Where the cursor's cell is drawn the grid moves down to the folded line it is on and sideways to
+  // its column, so the input stands on it even in an earlier part of a long folded row. A cursor that is hidden
+  // counts too: agents that draw one of their own keep it on that cell. Sideways it scrolls within .xterm
+  // (overflow hidden, as wide as the mount) as far as that goes, and moves by `left` for the rest: moved by
+  // `left` alone, .xterm's box would leave the input outside its own clip, and the browser would scroll it back.
   // It moves by `top` (.xterm is relative), not a transform: a transform would make the grid a stacking
   // context, and the preedit (xterm's helpers, z-index 5) would go under the folded rows drawn after it.
+  /** the lower edge of the folded line the cursor is on */
+  let cursorLine = 0;
   const align = (): void => {
     const xterm = term.element;
     const grid = screen();
@@ -486,23 +515,23 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
     const gridRect = grid.getBoundingClientRect();
     const line = grid.offsetHeight / term.rows;
     // the preedit and xterm's helper textarea stand at xterm's own cursor
-    const gridCursorBottom = gridRect.top - xterm.getBoundingClientRect().top + (term.buffer.active.cursorY + 1) * line;
+    const { cursorX, cursorY } = term.buffer.active;
+    const gridCursorBottom = gridRect.top - xterm.getBoundingClientRect().top + (cursorY + 1) * line;
     let target = view.offsetTop + row.offsetTop + row.offsetHeight;
     let scroll = 0;
     let left = 0;
-    const caret = row.querySelector<HTMLElement>(`.${FOLD_CURSOR_CLASS}`);
-    if (caret) {
-      const rect = caret.getBoundingClientRect();
+    // xterm's input stands on the last column while the cursor waits to wrap past it
+    const column = Math.min(cursorX, term.cols - 1);
+    const [rect] = boxesOf(cursorY, column, column + 1, false);
+    if (rect) {
       const foldLine = parseFloat(view.style.getPropertyValue("--fold-line")) || line;
       const segment = Math.max(0, Math.floor((rect.top + rect.height / 2 - row.getBoundingClientRect().top) / foldLine));
       target = view.offsetTop + row.offsetTop + Math.min(row.offsetHeight, (segment + 1) * foldLine);
-      // xterm's input stands on the last column while the cursor waits to wrap past it
-      // xterm's input stands at xterm's cursor
-      const column = Math.min(term.buffer.active.cursorX, term.cols - 1);
       const needed = gridRect.left - (parseFloat(xterm.style.left) || 0) + xterm.scrollLeft + column * grid.offsetWidth / term.cols - rect.left;
       scroll = Math.max(0, Math.min(needed, xterm.scrollWidth - xterm.clientWidth));
       left = scroll - needed;
     }
+    cursorLine = target;
     const base = xterm.offsetTop - (parseFloat(xterm.style.top) || 0);
     const most = view.offsetTop + view.offsetHeight - (base + xterm.offsetHeight);
     const shift = Math.max(0, Math.min(most, target - (base + gridCursorBottom)));
@@ -601,7 +630,7 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
     rows.length = 0;
     drawn.length = 0;
     if (term.element) { term.element.style.top = ""; term.element.style.left = ""; term.element.scrollLeft = 0; }
-    // the grid is what the screen shows again: what was drawn over the folded rows (a held commit) goes to its rows
+    // the grid is what the screen shows again
     onDrawn();
   };
   // xterm draws only the rows a write changed: those are redrawn here too, after it
@@ -703,32 +732,58 @@ export function createTerminalFold(term: GhosttyTerminal, host: HTMLElement, { f
     event.preventDefault();
     if (term.element) forwardWheel(term.element, event);
   };
+  /** Maps a DOM selection inside a folded row back to original buffer text when paint-time U+FE0E was added. */
+  const offsetIn = (row: HTMLElement, target: Node, offset: number): number => {
+    const probe = document.createRange();
+    probe.setStart(row, 0);
+    probe.setEnd(target, offset);
+    return probe.toString().length;
+  };
+  const copiedRow = (row: HTMLElement, part: Range, line: ScreenLine | undefined, scratch: ScreenCell): string => {
+    const text = part.toString();
+    if (!text.includes("\ufe0e") || !line) return text;
+    const start = offsetIn(row, part.startContainer, part.startOffset), end = start + text.length;
+    let at = 0, out = "";
+    for (let x = 0; x < term.cols && at < end; x++) {
+      const cell = line.getCell(x, scratch);
+      if (!cell || cell.getWidth() === 0) continue;
+      const chars = cell.getChars(), orig = isKittyPlaceholder(chars) ? " " : chars || " ", drawn = drawnGlyph(orig);
+      if (at + drawn.length > start) out += orig === drawn ? drawn.slice(Math.max(0, start - at), Math.min(drawn.length, end - at)) : orig;
+      at += drawn.length;
+    }
+    return out;
+  };
   /** What is marked in the rows, as they are in the grid: a row the program broke itself is one line again. */
   const copy = (event: ClipboardEvent): void => {
     const selection = document.getSelection(), range = selection?.rangeCount ? selection.getRangeAt(0) : null;
     if (!active || !range || range.collapsed || !view.contains(range.commonAncestorContainer)) return;
-    const buffer = reader(), lines: string[] = [];
+    if (!shapes && !range.toString().includes("\ufe0e")) return;
+    const buffer = reader(), scratch = buffer.getNullCell(), lines: string[] = [];
     for (const [y, row] of rows.entries()) {
       if (!range.intersectsNode(row)) continue;
       const part = document.createRange();
       part.selectNodeContents(row);
       if (row.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
       if (row.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
-      const goesOn = lines.length > 0 && buffer.getLine(buffer.viewportY + y)?.isWrapped === true;
+      const line = buffer.getLine(buffer.viewportY + y), goesOn = lines.length > 0 && line?.isWrapped === true;
       // the mark ends before this row
       if (lines.length > 0 && part.collapsed && row.textContent) continue;
-      lines.push((goesOn ? lines.pop()! : "") + part.toString());
+      lines.push((goesOn ? lines.pop()! : "") + copiedRow(row, part, line, scratch));
     }
     event.clipboardData?.setData("text/plain", lines.map((line) => line.trimEnd()).join("\n"));
     event.preventDefault();
   };
-  if (shapes) host.addEventListener("copy", copy);
+  host.addEventListener("copy", copy);
   view.addEventListener("click", tap);
   view.addEventListener("wheel", wheel, { passive: false });
   return {
     get active() { return active; },
     sync,
     cursorBottom,
+    edges: (of) => {
+      const row = rows[Math.min(of, rows.length - 1)];
+      return active && row ? { cursor: cursorLine, row: view.offsetTop + row.offsetTop + row.offsetHeight } : null;
+    },
     boxesOf,
     dispose() {
       rendered.dispose();

@@ -562,7 +562,7 @@ export function createServer(
   const shownSnapshot = <S extends SessionSnapshot>(snapshot: S): S => options.bridgeOnly ? snapshot : snapshotWithoutHiddenTokens(herdrSidebar.get(), snapshot);
   const browserSnapshot = options.profile === "machine" ? <S extends SessionSnapshot>(snapshot: S): S => machineSnapshot(shownSnapshot(snapshot)) : shownSnapshot;
   const carry = (pc: string, from: string, to: string): void => { try { carryPin(preferences, pc, from, to); } catch (error) { console.warn(`preferences: could not carry the pin of ${from} to ${to}:`, error); } };
-  const core = createCore({ shellAgents, options: { ...options, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), seenMoved: (from, to, renumber) => { carry(LOCAL_MACHINE, from, to); void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
+  const core = createCore({ shellAgents, options: { ...options, codexServers, stateDir, openCodeState, orderSequence, ...(options.profile === "machine" ? { herdrFailure: machineFailure } : {}), serverId: () => ovisRelay.serverId(), answersAlone: (id) => tunnel?.knows(id) === true, seenMoved: (from, to, renumber) => { carry(LOCAL_MACHINE, from, to); void seen.moved(LOCAL_MACHINE, from, to, renumber).catch((error) => console.warn("seen: could not carry local reads:", error)); },
     hookContextOf: (paneId, kind) => approvals.contextOf(paneId, kind),
     observeHookAgent: (paneId, kind) => approvals.observeContextAgent(paneId, kind),
     resetLocalPaneBindings: () => { approvals.forgetPanes(); codexServers.forgetPanes(); },
@@ -724,6 +724,7 @@ export function createServer(
         const { showUsage } = preferences.get().settings;
         return typeof showUsage === "boolean" ? showUsage : null;
       },
+      pulls: () => preferences.get().settings.showPullRequests !== false,
       settings: () => nextSettings(preferences.get().settings),
       hidden() {
         const skipped = skippedAccounts();
@@ -750,11 +751,19 @@ export function createServer(
       ...options.telemetry ? { counts: nextCounts(options.telemetry, (visit) => core.countVisit(undefined, visit)) } : {},
       finish: (pane) => core.workers.alertOf(pane),
       starter: (pane) => core.started.starterOf(pane),
-      page: (pane) => browserPanels?.openedByAgent(pane),
+      page: (pane) => browserControls?.drivenBy(pane) ?? browserPanels?.openedByAgent(pane),
       typed: core.personTyped,
       seen: (pane) => { core.workers.seen(pane); },
       asks,
       stopped: nextStopped(stoppedSessions),
+      installedAgents: async () => {
+        const platform = catalogPlatform(process.platform);
+        const rows = await Promise.all(AGENT_CATALOG.map(async (entry) => {
+          const { executable, reportedVersion, state } = await agentDetector.probe(entry, platform, false);
+          return executable ? { id: entry.id, executable, version: reportedVersion ?? state.version, path: agentDetector.commandPath(executable) } : null;
+        }));
+        return rows.filter((row) => row !== null);
+      },
       pins: nextPins(preferences),
       ...nextHost(machines),
       alerts: {
@@ -789,12 +798,15 @@ export function createServer(
   };
   const { alerts: newAlerts } = services.next;
   push.besideNew({
+    has: (endpoint) => newAlerts.has(endpoint),
     tells: (endpoint, machine, pane, asks) => newAlerts.tells(endpoint, machine === LOCAL_MACHINE ? null : machine, pane, asks),
     wish: (endpoint, alerts) => { newAlerts.wish(endpoint, wishesOf(alerts)); },
     drop: (endpoint) => { newAlerts.drop(endpoint); },
   });
   ovisRelay.resume(services, server.port ?? DEFAULT_PORT);
-  if (options.profile !== "machine" && !options.bridgeOnly) tunnel = openTunnel(stateDir, devices, { services, port: server.port }, () => ovisRelay.serverId(), handleRequest, { websocket: core.websocket, maxRequestBodySize: BUN_BODY_CEILING });
+  if (options.profile !== "machine" && !options.bridgeOnly) tunnel = openTunnel(stateDir, devices, { services, port: server.port }, () => ovisRelay.serverId(), handleRequest, { websocket: core.websocket, maxRequestBodySize: BUN_BODY_CEILING }, process.env,
+    { known: (id) => machines?.kindOf(id) !== undefined, back: (id) => { machines?.wayBack(id); } });
+  if (machines) machines.ways = tunnel;
   accountMove?.resume();
   accountMailbox.start();
 

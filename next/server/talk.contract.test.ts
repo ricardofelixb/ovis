@@ -16,51 +16,60 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
   /** Ovis with an agent in a pane: `restart` ends Ovis and starts it again, `another` opens a second agent. */
   async function open() {
     const live = await start();
+    const before = process.env["CLAUDE_CONFIG_DIR"];
+    const restore = (): void => { if (before === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = before; };
     process.env["CLAUDE_CONFIG_DIR"] = live.env["CLAUDE_CONFIG_DIR"];
-    let next = createNext(live.runtime, live.root);
-    const ask = async (path: string, init?: RequestInit, access?: Until): Promise<unknown> => await (await next.fetch(new Request(`http://pc/v1/${path}`, init), access))!.json();
-    /** What a client is told first. */
-    const entities = async (): Promise<Entity[]> => {
-      const reader = (await next.fetch(new Request("http://pc/v1/events")))!.body!.getReader();
-      const { value } = await reader.read();
-      await reader.cancel();
-      return (JSON.parse(new TextDecoder().decode(value).slice("data: ".length)) as { entities: Entity[] }).entities;
-    };
-    const another = async () => {
-      const socket = join(live.root, `agent-${crypto.randomUUID().slice(0, 8)}.sock`);
-      const pane = await live.open(live.root, [process.execPath, join(import.meta.dir, "scripted.fixture.ts"), socket]);
-      const agent = scripted(socket);
-      await agent();
-      const post = (what: string, body: object, access?: Until) =>
-        ask(`panes/${encodeURIComponent(pane)}/${what}`, { method: "POST", body: JSON.stringify({ request: crypto.randomUUID(), ...body }) }, access) as Promise<Receipt>;
-      return {
-        pane, agent, post,
-        /** The question the list shows, once it can be read. */
-        asked: () => until(async () => (await entities()).find((entity): entity is Question => entity.kind === "question" && entity.pane === pane && entity.options.length > 0)) as Promise<Question>,
-        answer: (question: string, option: number, more: object = {}) => post("answer", { question, options: [String(option)], text: null, ...more }),
-        message: (text: string, more: object = {}) => post("message", { text, files: [], ...more }),
-        stop: (request: string = crypto.randomUUID()) => post("stop", { request }),
-        screen: () => live.runtime.screen(pane),
-        listed: async () => (await entities()).find((entity): entity is Pane => entity.kind === "pane" && entity.id === pane)!,
-        chat: (from: Record<string, string> = {}) => ask(`panes/${encodeURIComponent(pane)}/chat?${new URLSearchParams(from)}`) as Promise<Chat>,
+    try {
+      let next = createNext(live.runtime, live.root);
+      const ask = async (path: string, init?: RequestInit, access?: Until): Promise<unknown> => await (await next.fetch(new Request(`http://pc/v1/${path}`, init), access))!.json();
+      /** What a client is told first. */
+      const entities = async (): Promise<Entity[]> => {
+        const reader = (await next.fetch(new Request("http://pc/v1/events")))!.body!.getReader();
+        const { value } = await reader.read();
+        await reader.cancel();
+        return (JSON.parse(new TextDecoder().decode(value).slice("data: ".length)) as { entities: Entity[] }).entities;
       };
-    };
-    return {
-      ...await another(), another,
-      restart() { next = createNext(live.runtime, live.root); },
-      /** A conversation in Claude's records, the person's words and Claude's by turns, as its screen shows it. */
-      record(name: string, words: readonly string[]): string[] {
-        const lines = words.map((text, at) => JSON.stringify({
-          type: at % 2 ? "assistant" : "user", uuid: `${name}-${at}`, parentUuid: at ? `${name}-${at - 1}` : null, promptSource: at % 2 ? undefined : "typed",
-          message: { content: [{ type: "text", text }] },
-        }));
-        const folder = join(live.root, "claude/projects", live.root.replace(/[^A-Za-z0-9]/g, "-"));
-        mkdirSync(folder, { recursive: true });
-        writeFileSync(join(folder, `${name}.jsonl`), `${lines.join("\n")}\n`);
-        return words.map((text, at) => `${at % 2 ? "●" : "❯"} ${text}`);
-      },
-      [Symbol.asyncDispose]: () => live[Symbol.asyncDispose](),
-    };
+      const another = async () => {
+        const socket = join(live.root, `agent-${crypto.randomUUID().slice(0, 8)}.sock`);
+        const pane = await live.open(live.root, [process.execPath, join(import.meta.dir, "scripted.fixture.ts"), socket]);
+        const agent = scripted(socket);
+        await agent();
+        const post = (what: string, body: object, access?: Until) =>
+          ask(`panes/${encodeURIComponent(pane)}/${what}`, { method: "POST", body: JSON.stringify({ request: crypto.randomUUID(), ...body }) }, access) as Promise<Receipt>;
+        return {
+          pane, agent, post,
+          /** The question the list shows, once it can be read. */
+          asked: () => until(async () => (await entities()).find((entity): entity is Question => entity.kind === "question" && entity.pane === pane && entity.options.length > 0)) as Promise<Question>,
+          answer: (question: string, option: number, more: object = {}) => post("answer", { question, options: [String(option)], text: null, ...more }),
+          message: (text: string, more: object = {}) => post("message", { text, files: [], ...more }),
+          view: () => ask(`panes/${encodeURIComponent(pane)}/view`),
+          stop: (request: string = crypto.randomUUID()) => post("stop", { request }),
+          screen: () => live.runtime.screen(pane),
+          listed: async () => (await entities()).find((entity): entity is Pane => entity.kind === "pane" && entity.id === pane)!,
+          chat: (from: Record<string, string> = {}) => ask(`panes/${encodeURIComponent(pane)}/chat?${new URLSearchParams(from)}`) as Promise<Chat>,
+        };
+      };
+      return {
+        ...await another(), another,
+        restart() { next = createNext(live.runtime, live.root); },
+        /** A conversation in Claude's records, the person's words and Claude's by turns, as its screen shows it. */
+        record(name: string, words: readonly string[]): string[] {
+          const lines = words.map((text, at) => JSON.stringify({
+            type: at % 2 ? "assistant" : "user", uuid: `${name}-${at}`, parentUuid: at ? `${name}-${at - 1}` : null, promptSource: at % 2 ? undefined : "typed",
+            message: { content: [{ type: "text", text }] },
+          }));
+          const folder = join(live.root, "claude/projects", live.root.replace(/[^A-Za-z0-9]/g, "-"));
+          mkdirSync(folder, { recursive: true });
+          writeFileSync(join(folder, `${name}.jsonl`), `${lines.join("\n")}\n`);
+          return words.map((text, at) => `${at % 2 ? "●" : "❯"} ${text}`);
+        },
+        [Symbol.asyncDispose]: async () => { restore(); await live[Symbol.asyncDispose](); },
+      };
+    } catch (error) {
+      restore();
+      await live[Symbol.asyncDispose]();
+      throw error;
+    }
   }
 
   it("types nothing twice for one tap, however often it is sent and also after a restart of Ovis", async () => {
@@ -140,8 +149,10 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
     await using ovis = await open();
     await ovis.agent({ views: "closes" });
     expect(await ovis.message("/clear")).toEqual({ request: expect.any(String), result: "delivered" });
+    expect(await ovis.view()).toEqual({ view: false });
     await ovis.agent({ views: "stays" });
     expect(await ovis.message("/config")).toMatchObject({ result: "delivered", opened: true });
+    expect(await ovis.view()).toEqual({ view: true });
     expect(await ovis.message("Fix it")).toMatchObject({ result: "refused", why: "no_input" });
   }, 60_000);
 
@@ -156,6 +167,7 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
     await ovis.agent({ deaf: "enter" });
     expect(await ovis.message("Fix it")).toMatchObject({ result: "unclear" });
     expect(await ovis.agent({ draft: "", deaf: "paste" })).toMatchObject({ typed: pasted("Fix it") + ENTER, messages: [] });
+    await until(() => ovis.screen(), (screen) => !screen.includes("Fix it"));
     // the words never came to stand in the line: no Enter for whatever stands there
     expect(await ovis.message("Fix it")).toMatchObject({ result: "unclear" });
     // a question came up over them: Enter would answer it
@@ -205,6 +217,15 @@ for (const { name, here, start } of LIVE) describe.skipIf(!here)(name, () => {
     expect(again).toMatchObject({ result: "gone", now: { about: "Bash command\n\nnpm test" } });
     expect(await ovis.answer(again.result === "gone" ? again.now!.id : "", 1)).toMatchObject({ result: "delivered" });
     expect(await ovis.agent()).toMatchObject({ typed: ENTER + ENTER, answers: ["npm test: Yes"] });
+  }, 60_000);
+
+  it("tells whoever has not read the conversation yet where in it their message went", async () => {
+    await using ovis = await open();
+    await ovis.agent({ said: ovis.record("a", ["Fix the login", "The login works again."]) });
+    const { conversation, entries } = await until(() => ovis.chat(), ({ from }) => from === "record"), place = { conversation, after: entries.at(-1)!.id };
+    expect(await ovis.message("And the logout", { conversation: null })).toMatchObject({ result: "delivered", place });
+    await ovis.agent({ deaf: "enter" });
+    expect(await ovis.message("And the menu", { conversation: null })).toMatchObject({ result: "unclear", place });
   }, 60_000);
 
   it("shows the conversation that its terminal shows, and sends nothing into another", async () => {

@@ -1,5 +1,6 @@
-import { Entity, Event, keyOf, known, type OtherPc, type Pc } from "../protocol/v1.ts";
+import { entitiesIn, type Entity, Event, keyOf, type OtherPc, type Pc } from "../protocol/v1-first.ts";
 import { Stream } from "../protocol/stream.ts";
+import { without } from "./closed.ts";
 import { overSocket } from "./over-socket.ts";
 import { fetch, openSocket, type Reached } from "./way.ts";
 import { Writings } from "./writing.ts";
@@ -37,6 +38,8 @@ export const isSaid = ({ connection, brief }: Pick<PcView, "connection" | "brief
 /** The PC the page came from, whose address is none. */
 const HERE: Reached = { address: "", id: null, name: "" };
 
+/** So long what was closed here is not shown while its PC still tells of it: then it seems not to be closed after all. */
+const CLOSED_MS = 10_000;
 /** So long a connection may be gone before a person is told. */
 const BRIEF_MS = 4_000;
 
@@ -48,6 +51,9 @@ export class PcConnection {
   /** By address, also one that is not named yet. */
   #known = new Map<string, PcView>();
   #views: readonly PcView[] = [];
+  /** All that a PC told, by its address, and what of it was closed here. */
+  #told = new Map<string, ReadonlyMap<string, Entity>>();
+  #closed = new Map<string, Set<string>>();
   #brief = new Map<string, ReturnType<typeof setTimeout>>();
   #changed = new Set<() => void>();
   readonly #stream: Stream;
@@ -92,8 +98,27 @@ export class PcConnection {
   /** This device knows it by another name now. */
   name(of: Reached): void { this.of = of; this.#place(); }
 
+  /** What stands under these keys was closed here; of a PC that is none of these nothing happens. */
+  drop(address: string, keys: readonly string[]): void {
+    const view = this.#known.get(address);
+    if (!view) return;
+    const told = this.#told.get(address) ?? view.entities, closed = this.#closed.get(address) ?? new Set(), now = keys.filter((key) => told.has(key));
+    this.#told.set(address, told);
+    this.#closed.set(address, closed);
+    const show = (): void => this.#show(address, { entities: without(this.#told.get(address)!, closed) });
+    for (const key of now) closed.add(key);
+    if (now.length > 0) show();
+    const back = (): void => void setTimeout(() => {
+      // of a PC that is away nobody knows yet what it says now
+      if (this.#at(address).connection !== "live" && this.#known.has(address)) return back();
+      const late = now.filter((key) => closed.delete(key));
+      if (late.length > 0) show();
+    }, CLOSED_MS);
+    back();
+  }
+
   /** For a page that is looked at again. */
-  wake(): void { this.#stream.wake(); }
+  wake(anew = false): void { this.#stream.wake(anew); }
 
   close(): void {
     this.#stream.close();
@@ -113,8 +138,10 @@ export class PcConnection {
     const { id, name, server, cause, again } = this.of, pc = this.#at(this.of.address).entities.get("pc") as Pc | undefined;
     this.#views = [{ id, name: name || pc?.name || "", server: server ?? pc?.server, cause, again }, ...id === null && pc?.others || []].map(({ id, name, server, way, update, cut, cause, again }: Omit<OtherPc, "id"> & Pick<PcView, "id" | "cause" | "again">) => {
       const address = id === this.of.id ? this.of.address : this.#behind(id!), known = this.#at(address);
-      if (known.id === id && known.name === name && known.server === server && known.way === way && known.update === update && known.cut === cut && known.cause === cause && known.again === again) return known;
-      const now = { ...known, id, name, server, way, update, cut, cause, again };
+      const brief = cut ? false : known.brief;
+      if (cut && known.brief) { clearTimeout(this.#brief.get(address)); this.#brief.delete(address); }
+      if (known.id === id && known.name === name && known.server === server && known.way === way && known.update === update && known.cut === cut && known.brief === brief && known.cause === cause && known.again === again) return known;
+      const now = { ...known, id, name, server, way, update, cut, brief, cause, again };
       this.#known.set(address, now);
       return now;
     });
@@ -130,9 +157,10 @@ export class PcConnection {
   #lose(address: string, connection: PcView["connection"]): void {
     const before = this.#at(address);
     if (before.connection === connection) return;
-    const brief = (connection === "lost" || connection === "off") && (before.connection === "live" || before.brief);
+    // a PC that somebody disconnected is not a momentary cut
+    const brief = !before.cut && (connection === "lost" || connection === "off") && (before.connection === "live" || before.brief);
     this.#show(address, { connection, brief });
-    if (brief && !this.#brief.has(address)) this.#brief.set(address, setTimeout(() => this.#show(address, { brief: false }), BRIEF_MS));
+    if (brief && !this.#brief.has(address)) this.#brief.set(address, setTimeout(() => { this.#brief.delete(address); this.#show(address, { brief: false }); }, BRIEF_MS));
   }
 
   #hear(said: unknown): void {
@@ -140,16 +168,20 @@ export class PcConnection {
     if (!event.success) return this.#writings.hear(said);
     const { data } = event, address = data.pc === undefined ? this.of.address : this.#behind(data.pc);
     if (data.type === "away") return this.#lose(address, data.why);
-    const before = this.#at(address).entities, told = byKey(data.type === "all" ? data.entities : data.put), pc = told.get("pc") as Pc | undefined;
+    const before = this.#told.get(address) ?? this.#at(address).entities, closed = this.#closed.get(address), told = byKey(data.type === "all" ? data.entities : data.put), pc = told.get("pc") as Pc | undefined;
     // a runtime that has not answered since its Ovis was started does not say that nothing is open: once it has, all that is there is told
     const unread = pc?.version === null, was = before.get("pc") as Pc | undefined;
     if (unread && was) told.set("pc", { ...pc, workspaces: was.workspaces });
     const entities = data.type === "all" && !unread ? told : new Map([...before, ...told]);
     if (data.type === "change") for (const key of data.gone) entities.delete(key);
+    // from now on what goes by that name is another one
+    for (const key of closed ?? []) if (!entities.has(key)) closed!.delete(key);
+    this.#told.set(address, entities);
     clearTimeout(this.#brief.get(address));
     this.#brief.delete(address);
-    this.#show(address, { connection: "live", brief: false, entities, seen: Date.now(), ...data.type === "all" && { watch: data.watch ?? false } });
+    this.#show(address, { connection: "live", brief: false, entities: without(entities, closed ?? NONE), seen: Date.now(), ...data.type === "all" && { watch: data.watch ?? false } });
   }
 }
 
-const byKey = (entities: readonly unknown[]): Map<string, Entity> => new Map(known(Entity, entities).map((entity) => [keyOf(entity), entity]));
+const NONE: ReadonlySet<string> = new Set();
+const byKey = (entities: readonly unknown[]): Map<string, Entity> => new Map(entitiesIn(entities).map((entity) => [keyOf(entity), entity]));

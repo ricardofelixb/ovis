@@ -1,6 +1,17 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `5d19fcc66cfcd4c53c03446207996cc06600d6be`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `6081d20e722360191711a0213ce39a703b055cee`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 6081d20e7
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Keep the fork's named `StatusHubOptions` and helper mute policy. Add upstream's `answersAlone` callback to `apps/host/core/status-hub-options.ts` and pass it to push. |
+| `next/protocol/v1.ts` | Keep upstream's schema split from `7e999cb55`. Move the fork's optional `paneMuted` field to `next/protocol/v1-first.ts`, where both the client and server now read it. |
+| `next/server/index.ts` | Keep the fork's `muteFields` hook alongside upstream's workspace pull request preference. |
+| `next/server/list.ts` | Keep `paneMuted` in the pane projection and take upstream's `asksPulls` callback. |
+
+Upstream's notification answers and workspace pull request preference do not replace the fork's `Mute sub-agents` or cross-account inbox. The Next preferences filter also mirrors `muteSubAgents` from `packages/protocol/fork/alerts.ts` to keep the mute across shared settings. The host's exact-key type check enforces the match without adding a dependency outside Next. The lockfile did not change upstream and the fork's Notes entries still install with Bun 1.5.0 in frozen mode.
 
 ## Upstream sync to 5d19fcc66
 
@@ -1213,7 +1224,7 @@ Expected warm-cache wall times (not GitHub measurements): typecheck/build **1-2 
 
 The fork unit jobs opt into upstream's `setup-ci` Rust PTY host. The private sign-in tests need it even though the unit jobs do not start a herdr session. `scripts/fork-unit-shard.ts` shares upstream's unit file discovery and keeps each file in an isolated process/group. `--shard k/4 --list` prints a dry-run JSON list. `fork-browser.ts --list` previews selection. The job shallow-fetches upstream main by URL and compares changed scripts byte-for-byte with that fetched commit; scripts absent upstream and all `fork-*-regression.ts` scripts run. If fetching fails, it logs a warning and runs all changed scripts. Selected scripts missing from the serial list are registered only in the disposable CI checkout and the file is restored on success or failure. No upstream workflow was edited.
 
-**Repository settings completed by the maintainer:** all upstream workflows are disabled, and main's sole required check is **`Fork CI`**, from the GitHub Actions app. `fork-full.yml` is manual-only and calls `./.github/workflows/ci.yml` via `workflow_call`; disabled workflows still run when called. The caller grants read access to pull requests for the upstream CI verdict. Full checks are optional, not part of the gate. This implementation did not change repository settings.
+**Repository settings completed by the maintainer:** all upstream workflows are disabled, and main's sole required check is **`Fork CI`**, from the GitHub Actions app. `fork-full.yml` is manual-only and calls `./.github/workflows/ci.yml` via `workflow_call`; disabled workflows still run when called. The caller grants read access to pull requests for the upstream CI verdict. Both fork workflows declare read-only permissions and are registered in `scripts/release-gates-workflow.test.ts` as non-publishing. Full checks are optional, not part of the gate. This implementation did not change repository settings.
 
 To undo the settings change, deliberately re-enable upstream workflows (including release/deploy workflows), then replace the fork gate with the project's three upstream required checks. These commands are documentation only; they were not run:
 

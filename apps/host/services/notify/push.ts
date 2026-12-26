@@ -284,6 +284,11 @@ export function createPushService(options: PushServiceOptions): PushService {
       // the phone app shows the alerts of all its PCs side by side, and one replaces another of its tag
       ...(toApp ? { tag: `${pcMark()}-${sent.tag}` } : {}),
     };
+    // what the new screens do not call for themselves, in the form of theirs (`Alert` in next/protocol/v1.ts), so that a press opens them and not today's in a second window. With the workspace, as the pane is gone or another one has its number
+    if (!toApp && (message.kind === "ended" || message.pane_id === null) && newScreens?.has(subscription.endpoint)) {
+      const { pane_id: pane, workspace_id: ws, machine_id: pc, body: text } = message;
+      Object.assign(message, { mark: "ended", text, ...(pane === null ? {} : { pane, ...(ws && { ws }) }), ...(pc === undefined ? {} : { pc }) });
+    }
     // denied here, nothing went out: not a delivery, so nothing is recorded
     if (options.canDeliver && !options.canDeliver(subscription.device_id)) return { delivery: { ok: false, status: null, gone: false }, again: null };
     // what the push goes to, taken now: by the time the answer comes the endpoint may be
@@ -710,12 +715,12 @@ export function createPushService(options: PushServiceOptions): PushService {
       const message = statusMessage(pane.paneId, title, status, kind);
       const alert: PushPayload = { ...message, ...where(pane.key, machineId), tag: paneNotificationTag(pane.paneId, machineId) };
       const urgency = pushUrgency(kind);
-      const answering = answer === null ? [] : live.filter((subscription) => options.canAnswer?.(subscription.device_id) ?? true);
+      const answering = answer === null ? [] : live.filter(({ device_id: id, endpoint }) => (options.canAnswer?.(id) ?? true) && (!answer.ofMore || typeof id === "string" && RELAY_ENDPOINT_PATH.test(new URL(endpoint).pathname) && options.answersAlone?.(id) === true));
       let got = false;
       const taken = (by: PushSubscriptionRecord): void => { got = true; told(deviceName(by)); options.onAlertDelivered?.(); };
       const left = (await Promise.all([
         // the buttons go with what they answer: a bare "Yes" under "waiting for your input" says nothing of what it allows
-        broadcast({ ...alert, ...(answer === null ? {} : { body: answer.body, prompt_id: answer.promptId, actions: answer.actions }) }, urgency, answering, taken),
+        broadcast({ ...alert, ...(answer === null ? {} : { body: answer.body, prompt_id: answer.promptId, actions: answer.actions, allows: answer.allows }) }, urgency, answering, taken),
         broadcast(alert, urgency, live.filter((subscription) => !answering.includes(subscription)), taken),
       ])).flat();
       // nobody has it yet: should the pane turn to another conversation, this was not told there (`toldQuestion`)

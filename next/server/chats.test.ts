@@ -1,12 +1,18 @@
 import { Database } from "bun:sqlite";
 import { expect, it, setSystemTime, spyOn } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { BESIDE } from "../agents/agy/records.ts";
+import { forgetPresenceCache } from "../agents/agy/presence.ts";
 import { agentOf } from "../agents/index.ts";
 import { Chats } from "./chats.ts";
 import { createNext, type Host } from "./index.ts";
-import type { Runtime } from "./runtime.ts";
+import { Questions } from "./questions.ts";
+import { Receipts } from "./receipts.ts";
+import type { Input, Runtime } from "./runtime.ts";
+import { Talk } from "./talk.ts";
+import { Turns } from "./turns.ts";
 
 /** A program that was given this folder, once it stands there. */
 async function given(home: string): Promise<Bun.Subprocess> {
@@ -39,6 +45,56 @@ it("knows a conversation that nobody has begun, also under what is left of anoth
   } finally { rmSync(home, { recursive: true, force: true }); delete process.env["CLAUDE_CONFIG_DIR"]; }
 });
 
+it("stays with a pane's own conversation while words that begin like what was said in another one stand in its line, and once they are sent", async () => {
+  const home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "chats-"));
+  try {
+    mkdirSync(join(home, "projects/-shop"), { recursive: true });
+    const path = "/home/sam/shop/.ovis/worktrees/quiet-river/uploads/", write = (name: string, ...said: string[]): void => writeFileSync(join(home, `projects/-shop/${name}.jsonl`), said.map((text, at) => `${JSON.stringify({ type: at % 2 ? "assistant" : "user", uuid: `${at}`, message: { content: [{ type: "text", text }] } })}\n`).join(""));
+    const own = ["Look at the door", "Done."], other = [`${path}a1.png`, "Done."], sent = `${path}b2.png`;
+    write("own", ...own);
+    write("other", ...other);
+    const wide = (text: string): string => text.match(/.{1,38}/g)?.join("\n  ") ?? "", said = (text: string, at: number): string => `${at % 2 ? "●" : "❯"} ${wide(text)}\n`;
+    let line = "", shows = own, status: "idle" | "working" = "idle";
+    const none = (): never => { throw new Error("Only looks"); };
+    const chats = new Chats({
+      kind: "herdr", read: none, type: none, open: none, change: none, watched: none, seen: none, screen: none,
+      state: async () => ({ agent: "claude", status, background: false, mark: status, since: 1 }),
+      history: async () => [...shows.map(said), "─".repeat(40), `❯ ${wide(line)}`, "─".repeat(40), "  ⏵⏵ auto mode on"].join("\n"),
+      running: async () => ({ folder: "/shop", processes: [], session: null }),
+    });
+    const look = async (): Promise<unknown[]> => { const { chat } = await chats.find("p"); return [/[a-z]+(?=\.jsonl$)/.exec(chat?.record ?? "")?.[0], chat?.sure]; };
+    expect(await look()).toEqual(["own", true]);
+    // typed by a person, who has no more than the beginning yet, and from here
+    line = path;
+    expect(await look()).toEqual(["own", true]);
+    line = sent;
+    chats.sent.set("p", { text: sent, at: Date.now() });
+    expect(await look()).toEqual(["own", true]);
+    // sent: it is on the screen, and then in the record. Until then nobody knows for sure, and not for long
+    [line, shows] = ["", [...own, sent]];
+    expect(await look()).toEqual(["own", false]);
+    setSystemTime(Date.now() + 5_000);
+    expect(await look()).toEqual(["other", true]);
+    write("own", ...own, sent);
+    expect(await look()).toEqual(["own", true]);
+    // it went into another one that somebody had begun there: nothing is typed for the one before, and soon that is known
+    chats.sent.set("p", { text: "Go on", at: Date.now() });
+    write("begun", "Go on", "It is open.");
+    shows = [...own, sent, "Fine.", "Go on", "It is open."];
+    expect(await look()).toEqual(["own", false]);
+    setSystemTime(Date.now() + 5_000);
+    expect(await look()).toEqual(["begun", true]);
+    // nor is one in doubt held as the one of this turn, where a long answer leaves nothing else on the screen
+    [shows, status] = [[...own, sent], "working"];
+    expect(await look()).toEqual(["own", true]);
+    chats.sent.set("p", { text: "Go on", at: Date.now() });
+    shows = [...own, sent, "Fine.", "Go on", "It is open."];
+    expect(await look()).toEqual(["own", false]);
+    shows = Array.from({ length: 60 }, (_, at) => `Nobody has written this down yet, ${at}`);
+    expect((await look())[1]).not.toBe(true);
+  } finally { setSystemTime(); rmSync(home, { recursive: true, force: true }); delete process.env["CLAUDE_CONFIG_DIR"]; }
+});
+
 it("says that messages wait in the agent's queue, and not that some did further up", async () => {
   let terminal = "";
   const none = (): never => { throw new Error("Only looks"); };
@@ -55,7 +111,7 @@ it("says that messages wait in the agent's queue, and not that some did further 
 });
 
 it("keeps the conversation of an agent at work whose screen shows nothing of it only where the agent is known to stay in it, and its turn is not over", async () => {
-  const home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "chats-")), claude = agentOf("claude")!, stays = claude.staysAtWork;
+  const before = process.env["CLAUDE_CONFIG_DIR"], home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "chats-")), claude = agentOf("claude")!, stays = claude.staysAtWork;
   let agent: Bun.Subprocess | undefined;
   try {
     const words = ["Fix the login", "The login works again."];
@@ -144,16 +200,17 @@ it("keeps the conversation of an agent at work whose screen shows nothing of it 
     agent?.kill();
     Object.assign(claude, { staysAtWork: stays });
     rmSync(home, { recursive: true, force: true });
+    if (before === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = before;
   }
 });
 
 it("follows an agent at work into the conversation it began, and into none that another pane is in", async () => {
-  const home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "chats-")), old = "11111111-2222-4333-8444-555555555555";
+  const before = process.env["CLAUDE_CONFIG_DIR"], home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "chats-")), old = "11111111-2222-4333-8444-555555555555";
   try {
     mkdirSync(join(home, "projects/-shop"), { recursive: true });
     const write = (name: string, at: number, ...words: string[]): void => {
       const path = join(home, `projects/-shop/${name}.jsonl`);
-      writeFileSync(path, words.map((text, n) => `${JSON.stringify({ type: n % 2 ? "assistant" : "user", uuid: `${n}`, message: { content: [{ type: "text", text }] } })}\n`).join(""));
+      writeFileSync(path, words.map((text, n) => `${JSON.stringify({ type: n % 2 ? "assistant" : "user", uuid: `${n}`, cwd: "/shop", message: { content: [{ type: "text", text }] } })}\n`).join(""));
       utimesSync(path, at, at);
     };
     const none = (): never => { throw new Error("Only looks"); }, terminals: Record<string, string> = {};
@@ -167,9 +224,16 @@ it("follows an agent at work into the conversation it began, and into none that 
     write(old, 1, "Fix the login", "The login works again.");
     terminals["p"] = "Fix the login\nThe login works again.\n/clear\nWrite the invoice";
     expect(await of("p")).toBe(old);
+    expect(await chats.called("p")).toEqual({ record: expect.stringContaining(old), title: "Fix the login" });
     write("new", 2, "/clear", "", "Write the invoice", "The invoice is in out/invoice.pdf.");
     terminals["p"] += "\nThe invoice is in out/invoice.pdf.";
     expect(await of("p")).toBe("new");
+    // the command it began with says nothing of it
+    expect(await chats.called("p")).toEqual({ record: expect.stringContaining("new"), title: "Write the invoice" });
+    // nor where the first words are long and stand behind it
+    write("long", 1, "/clear", "", `Look at this: ${"x".repeat(300_000)}`, "y".repeat(300_000));
+    expect((await agentOf("claude")!.records!.about(join(home, "projects/-shop/long.jsonl")))?.title).toStartWith("Look at this:");
+    rmSync(join(home, "projects/-shop/long.jsonl"));
     // another agent gives the same answer, and has it in its record first
     write("other", 3, "Write the invoice", "The invoice is in out/invoice.pdf.", "Write the reminder", "The reminder is in out/reminder.pdf.");
     terminals["q"] = "Write the invoice\nThe invoice is in out/invoice.pdf.\nWrite the reminder\nThe reminder is in out/reminder.pdf.";
@@ -199,7 +263,7 @@ it("follows an agent at work into the conversation it began, and into none that 
     terminals["s"] += "\nThe window comes first.";
     for (const pane of ["r", "s", "r"]) await of(pane);
     expect([await of("r"), await of("s")]).toEqual(["x", "y"]);
-  } finally { setSystemTime(); rmSync(home, { recursive: true, force: true }); }
+  } finally { setSystemTime(); rmSync(home, { recursive: true, force: true }); if (before === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = before; }
 });
 
 it("shows each of two agents its own conversation where the last message is longer than the screen", async () => {
@@ -282,7 +346,7 @@ it("shows each of two agents its own conversation where the last message is long
 });
 
 it("tells the end of a pane's record and what goes on after it, both anew once it has more", async () => {
-  const home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "chats-")), file = join(home, "projects/-shop/a.jsonl");
+  const before = process.env["CLAUDE_CONFIG_DIR"], home = process.env["CLAUDE_CONFIG_DIR"] = mkdtempSync(join(tmpdir(), "chats-")), file = join(home, "projects/-shop/a.jsonl");
   try {
     const line = (type: string, content: unknown, more: object = {}): string => `${JSON.stringify({ type, uuid: crypto.randomUUID(), timestamp: new Date(Date.now() - 5_000).toISOString(), message: { content }, ...more })}\n`;
     mkdirSync(join(home, "projects/-shop"), { recursive: true });
@@ -334,7 +398,7 @@ it("tells the end of a pane's record and what goes on after it, both anew once i
     terminal = "Another program";
     expect(await told()).toEqual([undefined, "unknown"]);
     expect(await chats.helper("p", "a1", {})).toBeNull();
-  } finally { rmSync(home, { recursive: true }); }
+  } finally { rmSync(home, { recursive: true }); if (before === undefined) delete process.env["CLAUDE_CONFIG_DIR"]; else process.env["CLAUDE_CONFIG_DIR"] = before; }
 });
 
 it("tells what waits for Claude, and whether it can read that now", async () => {
@@ -492,4 +556,229 @@ it("tells until when it waits to go on after a limit, as long as nobody has said
     expect(await marked()).not.toBe(still);
     await next.stop();
   } finally { for (const folder of [home, kept]) rmSync(folder, { recursive: true, force: true }); delete process.env["CLAUDE_CONFIG_DIR"]; }
+});
+
+it.skipIf(process.platform !== "linux" && process.platform !== "darwin")("finds each Antigravity pane's own record by process lock immediately, across switches, same-folder twins, empty start, helpers, side questions and gone processes", async () => {
+  const before = process.env["ANTIGRAVITY_APP_DATA_DIR"], home = realpathSync(mkdtempSync(join(tmpdir(), "chats-agy-")));
+  process.env["ANTIGRAVITY_APP_DATA_DIR"] = home;
+  forgetPresenceCache();
+  const holderScript = `
+    import { closeSync, openSync } from "node:fs";
+    const fds = [];
+    const drop = () => { while (fds.length) { try { closeSync(fds.pop()); } catch {} } };
+    process.stdin.setEncoding("utf8");
+    let buf = "";
+    process.stdin.on("data", (chunk) => {
+      buf += chunk;
+      for (let nl; (nl = buf.indexOf("\\n")) >= 0;) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        drop();
+        for (const path of line ? line.split("\\t") : []) fds.push(openSync(path, "r"));
+        process.stdout.write("ok\\n");
+      }
+    });
+    process.stdout.write("ready\\n");
+  `;
+  const startProc = async () => {
+    const child = Bun.spawn([process.execPath, "-e", holderScript], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    const reader = child.stdout.getReader(), dec = new TextDecoder();
+    let buf = "";
+    const line = async () => {
+      for (;;) {
+        const nl = buf.indexOf("\n");
+        if (nl >= 0) { const out = buf.slice(0, nl); buf = buf.slice(nl + 1); return out; }
+        const { value, done } = await reader.read();
+        if (done) throw new Error("exited");
+        buf += dec.decode(value, { stream: true });
+      }
+    };
+    expect(await line()).toBe("ready");
+    return {
+      pid: child.pid,
+      hold: async (...locks: string[]) => { await child.stdin.write(`${locks.join("\t")}\n`); await child.stdin.flush(); expect(await line()).toBe("ok"); },
+      stop: async () => { child.kill(); await child.exited; },
+    };
+  };
+  const conv = (n: number, atSec: number, prompts?: [string, string?][]) => {
+    const id = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const lock = join(home, "presence", `${id}.lock`);
+    const path = join(home, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
+    mkdirSync(dirname(lock), { recursive: true });
+    writeFileSync(lock, "");
+    if (prompts !== undefined) {
+      mkdirSync(dirname(path), { recursive: true });
+      const lines: object[] = [];
+      let step = 0;
+      for (const [u, a] of prompts) {
+        lines.push({ step_index: step++, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: `<USER_REQUEST>\n${u}\n</USER_REQUEST>` });
+        if (a !== undefined) lines.push({ step_index: step++, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", content: a });
+      }
+      writeFileSync(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+      utimesSync(path, atSec, atSec);
+    }
+    return { id, lock, path };
+  };
+  const p1 = await startProc(), p2 = await startProc();
+  try {
+    // 45 newer unrelated records push `paused` out of the 40-newest window
+    const paused = conv(1, 100, [["Paused Dec 22 prompt", "Old answer from days ago."]]);
+    for (let i = 10; i < 55; i++) conv(i, 1_000 + i, [[`Noise ${i}`, `Reply ${i}`]]);
+    const fresh = conv(2, 2_000, [["Explain this repository structure"]]);
+    const twinA = conv(3, 2_100, [["Build the widget", "Working on it."]]);
+    const twinB = conv(4, 2_200, [["Build the widget", "Working on it."], ["Next step", "Done."]]);
+    const unwritten = conv(5, 2_300);
+    const side = conv(6, 2_400, [[`${BESIDE}\nExplain this repository structure`, "Side answer"]]);
+    const helper = conv(7, 2_500);
+    mkdirSync(dirname(helper.path), { recursive: true });
+    writeFileSync(helper.path, `${JSON.stringify({ step_index: 0, source: "SYSTEM", type: "SYSTEM_MESSAGE", status: "DONE", content: "[Message] sender=parent content=Explain this repository structure" })}\n`);
+    const startScreen = Bun.stripANSI(readFileSync(new URL("../agents/agy/recordings/1.6.3-input-idle-46.ansi", import.meta.url), "utf8"));
+    const trustScreen = Bun.stripANSI(readFileSync(new URL("../agents/agy/recordings/1.6.3-trust-46.ansi", import.meta.url), "utf8"));
+
+    const screens: Record<string, string> = {}, procs: Record<string, { pid: number; argv: string[] }[]> = {};
+    const none = (): never => { throw new Error("Only looks"); };
+    const chats = new Chats({
+      kind: "herdr", read: none, type: none, open: none, change: none, watched: none, seen: none, screen: none,
+      state: async () => ({ agent: "agy", status: "working", background: false, mark: "1", since: 1 }),
+      history: async (pane) => screens[pane]!,
+      running: async (pane) => ({ folder: "/shop", processes: procs[pane] ?? [], session: null }),
+    });
+
+    // 1. Session before first message (no lock yet -> screen matching knows the unsaid start)
+    screens["a"] = startScreen;
+    procs["a"] = [{ pid: p1.pid, argv: ["agy"] }];
+    expect(await chats.read("a")).toMatchObject({ from: "record", conversation: null, entries: [] });
+    // Trust dialog with no lock -> terminal text (not empty chat and not an unrelated record)
+    screens["a"] = trustScreen;
+    expect((await chats.read("a")).from).toBe("screen");
+    // Live agy with no lock (e.g. shared server / already open elsewhere) still matches by screen
+    screens["a"] = "Explain this repository structure";
+    expect((await chats.find("a")).chat?.record).toBe(fresh.path);
+    expect(await chats.read("a")).toMatchObject({ from: "record", entries: [{ type: "user", text: "Explain this repository structure" }] });
+
+    // 2. Fresh first turn whose screen shows only a spinner (no transcript text visible yet)
+    await p1.hold(fresh.lock);
+    screens["a"] = "⠋ Thinking… (12s)";
+    expect(await chats.read("a")).toMatchObject({ from: "record", entries: [{ type: "user", text: "Explain this repository structure" }] });
+
+    // 3. Old paused pane outside top 40 whose screen no longer shows its last words
+    await p1.hold(paused.lock);
+    screens["a"] = "some unrelated terminal scrollback";
+    expect((await chats.find("a")).chat).toMatchObject({ record: paused.path, sure: true });
+
+    // 4. Conversation switched inside the same process (/resume and /clear) even while old words stay in scrollback
+    screens["a"] = "Paused Dec 22 prompt\nOld answer from days ago.\n/resume";
+    await p1.hold(fresh.lock);
+    expect((await chats.find("a")).chat?.record).toBe(fresh.path);
+    // /clear acquires an unwritten lock -> empty chat even without start banner
+    await p1.hold(unwritten.lock);
+    expect(await chats.read("a")).toMatchObject({ from: "record", conversation: null, entries: [] });
+    // first message creates transcript -> immediately visible
+    mkdirSync(dirname(unwritten.path), { recursive: true });
+    writeFileSync(unwritten.path, `${JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: "<USER_REQUEST>\nHello after clear\n</USER_REQUEST>" })}\n`);
+    expect(await chats.read("a")).toMatchObject({ from: "record", entries: [{ type: "user", text: "Hello after clear" }] });
+
+    // 5. Two panes in one folder saying the same words (even when twinB has more matching lines)
+    await p1.hold(twinA.lock);
+    await p2.hold(twinB.lock);
+    procs["b"] = [{ pid: p2.pid, argv: ["agy"] }];
+    screens["a"] = screens["b"] = "Build the widget\nWorking on it.\nNext step\nDone.";
+    expect([(await chats.find("a")).chat?.record, (await chats.find("b")).chat?.record]).toEqual([twinA.path, twinB.path]);
+
+    // 6. Side question and helper are never taken even if locked or when process is gone
+    await p1.hold(side.lock);
+    screens["a"] = "Side answer";
+    expect((await chats.find("a")).chat?.record).not.toBe(side.path);
+    await p1.hold(helper.lock);
+    screens["a"] = "do work";
+    expect((await chats.find("a")).chat?.record).not.toBe(helper.path);
+
+    // 7. Two open locks fall back to screen matching
+    const fallback = conv(8, 2_600, [["Fallback screen question", "Fallback screen answer."]]);
+    await p1.hold(fresh.lock, fallback.lock);
+    screens["a"] = "Fallback screen question\nFallback screen answer.";
+    expect((await chats.find("a")).chat?.record).toBe(fallback.path);
+
+    // 8. Pane whose process is gone falls back cleanly to screen matching
+    await p1.hold(fresh.lock);
+    expect((await chats.find("a")).chat?.record).toBe(fresh.path);
+    await p1.stop();
+    screens["a"] = "Fallback screen question\nFallback screen answer.";
+    expect((await chats.find("a")).chat?.record).toBe(fallback.path);
+    procs["a"] = [];
+    screens["a"] = "nothing matches this screen";
+    expect((await chats.read("a")).from).toBe("screen");
+  } finally {
+    await Promise.all([p1.stop().catch(() => {}), p2.stop().catch(() => {})]);
+    forgetPresenceCache();
+    if (before === undefined) delete process.env["ANTIGRAVITY_APP_DATA_DIR"]; else process.env["ANTIGRAVITY_APP_DATA_DIR"] = before;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+it("refuses a message on macOS when the agy conversation changed within the 5-second lock cache", async () => {
+  const before = process.env["ANTIGRAVITY_APP_DATA_DIR"], home = realpathSync(mkdtempSync(join(tmpdir(), "chats-agy-mac-")));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  process.env["ANTIGRAVITY_APP_DATA_DIR"] = home;
+  forgetPresenceCache();
+  const make = (n: number, prompt: string, reply: string) => {
+    const id = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const lock = join(home, "presence", `${id}.lock`);
+    const path = join(home, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
+    mkdirSync(dirname(lock), { recursive: true });
+    writeFileSync(lock, "");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, [
+      { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", content: `<USER_REQUEST>\n${prompt}\n</USER_REQUEST>` },
+      { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", content: reply },
+    ].map((line) => `${JSON.stringify(line)}\n`).join(""));
+    return { lock, path };
+  };
+  const a = make(1, "Alpha prompt", "Alpha reply."), b = make(2, "Beta prompt", "Beta reply.");
+  let currentLock = a.lock, lsofCalls = 0;
+  const typed: Input[] = [];
+  const rawIdle = readFileSync(new URL("../agents/agy/recordings/1.6.3-input-idle-46.ansi", import.meta.url), "utf8");
+  const realSpawn = Bun.spawn;
+  const spawnSpy = spyOn(Bun, "spawn").mockImplementation(((cmd: unknown, opts?: unknown) => {
+    if (Array.isArray(cmd) && cmd[0] === "/usr/sbin/lsof") {
+      lsofCalls++;
+      return { stdout: new Response(`p4242\nf3\nn${currentLock}\n`).body!, exited: Promise.resolve(0) } as unknown as ReturnType<typeof Bun.spawn>;
+    }
+    return realSpawn(cmd as Parameters<typeof Bun.spawn>[0], opts as Parameters<typeof Bun.spawn>[1]);
+  }) as typeof Bun.spawn);
+  Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+  try {
+    const none = (): never => { throw new Error("Only looks"); };
+    const runtime: Runtime = {
+      kind: "herdr", read: none, open: none, change: none, watched: none, seen: none,
+      state: async () => ({ agent: "agy", status: "idle", background: false, mark: "1", since: 1 }),
+      screen: async () => rawIdle,
+      history: async () => "Alpha prompt\nAlpha reply.\n",
+      running: async () => ({ folder: "/shop", processes: [{ pid: 4242, argv: ["agy"] }], session: null }),
+      type: async (_, input) => { typed.push(input); },
+    };
+    const chats = new Chats(runtime), questions = new Questions(runtime, chats);
+    const talk = new Talk(runtime, questions, chats, new Receipts(null), new Turns());
+
+    const first = await chats.read("a");
+    expect(first).toMatchObject({ from: "record", entries: [{ type: "user", text: "Alpha prompt" }, { type: "text", text: "Alpha reply." }] });
+    expect(lsofCalls).toBe(1);
+
+    // Conversation switches within 5 s: drawn read still reuses cache, but sending asks anew and refuses
+    currentLock = b.lock;
+    expect((await chats.read("a")).conversation).toBe(first.conversation);
+    expect(lsofCalls).toBe(1);
+
+    const receipt = await talk.message("a", { request: "r1", conversation: first.conversation!, text: "Still in A?", files: [] });
+    expect(receipt).toMatchObject({ result: "refused", why: "conversation" });
+    expect(typed).toEqual([]);
+    expect(lsofCalls).toBe(2);
+    expect((await chats.read("a")).entries).toMatchObject([{ type: "user", text: "Beta prompt" }, { type: "text", text: "Beta reply." }]);
+  } finally {
+    spawnSpy.mockRestore();
+    if (platform) Object.defineProperty(process, "platform", platform);
+    forgetPresenceCache();
+    if (before === undefined) delete process.env["ANTIGRAVITY_APP_DATA_DIR"]; else process.env["ANTIGRAVITY_APP_DATA_DIR"] = before;
+    rmSync(home, { recursive: true, force: true });
+  }
 });

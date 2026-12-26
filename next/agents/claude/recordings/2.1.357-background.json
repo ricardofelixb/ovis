@@ -13,6 +13,7 @@
    "at": 1798074354616,
    "name": "Bash",
    "summary": "Run the long suite",
+   "says": true,
    "ok": true,
    "detail": true
   },
@@ -46,5 +47,6 @@
    "name": "Haiku 4.5"
   },
   "context": null
- }
+ },
+ "over": true
 }

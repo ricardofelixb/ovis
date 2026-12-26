@@ -14,6 +14,8 @@ export const wordsOf = ({ text, sends }: Question): string => sends ? t.sendsAll
 
 /** When the press that is under way began, on the clock of the events: on a slow device its handler runs much later. A held Enter presses again and again, and none of those is one. */
 let pressed: number | undefined;
+/** A lost press had no `pointerdown`: give it the time it began (`lost-press.ts`). */
+export const beganAt = (time: number): void => { pressed = time; };
 const presses = ({ key }: KeyboardEvent): boolean => key === "Enter" || key === " ";
 document.addEventListener("pointerdown", ({ timeStamp }) => { pressed = timeStamp; }, true);
 document.addEventListener("keydown", (event) => { if (presses(event)) pressed = !event.repeat ? event.timeStamp : event.key === "Enter" ? -Infinity : pressed; }, true);
@@ -55,12 +57,12 @@ export function useRead(content: string) {
 }
 
 /** What became of an answer, in words; null while there is nothing to say. */
-export function saidOf({ state, what, unsure }: Sent): string | null {
+export function saidOf({ state, what, unsure, held }: Sent): string | null {
   const answer = what.kind === "answer";
   switch (state) {
     case "sending": return t.sending;
-    case "waiting": return answer ? t.waitsForConnection : unsure ? t.messageUnsure : t.messageWaits;
-    case "expired": return t.answerExpired;
+    case "waiting": return answer ? t.waitsForConnection : unsure ? t.messageUnsure : what.conversation === null ? t.messageWaitsBriefly : t.messageWaits;
+    case "expired": return answer ? t.answerExpired : unsure ? t.messageExpiredUnsure : held ? t.messageHeld : t.messageExpired;
     case "gone": return t.answerGone;
     case "refused": return t.answerRefused;
     case "unclear": return answer ? t.answerUnclear : t.messageUnclear;

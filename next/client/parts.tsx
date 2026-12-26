@@ -7,7 +7,7 @@ import { exit } from "./go.ts";
 import { later } from "./later.ts";
 import { marksOf } from "./marks-of.ts";
 import { use } from "./used.ts";
-import { FIRST_HERE, SERVED, settingsAt } from "./way.ts";
+import { FIRST_HERE, HOME, SERVED, settingsAt } from "./way.ts";
 import { t } from "./words.ts";
 
 /** A button that is only its icon: 44px under a finger, less with a mouse. */
@@ -20,12 +20,12 @@ export const SMALL = "relative grid size-6.5 flex-none place-items-center rounde
 export const CARD = "flex min-h-0 flex-1 flex-col border-hair bg-panel wide:overflow-hidden wide:rounded-md wide:border data-on:border-accent/60";
 
 /** What leads to the settings, or to one page of them. Where they lead back here they take this screen's place in the history, so that Back does not open them once more. In an app they do not open without a PC that is `on`, and Back is the way here. */
-export const settingsLink = (on: boolean, page?: string) => ({ href: settingsAt(page), onClick: (event: MouseEvent): void => {
+export const settingsLink = (on: boolean, page?: string, section?: string, href = settingsAt(page, section)) => ({ href, onClick: (event: MouseEvent): void => {
   if (!FIRST_HERE || (!SERVED && !on) || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
-  exit(settingsAt(page), true);
+  exit(href, true);
 } });
-export const SettingsLink = ({ size, on }: { size: number; on: boolean }) => <a className={`${TOOL} text-dim`} {...use("settings_by_button")} aria-label={t.settings} title={t.settings} {...settingsLink(on)}><Settings size={size} /></a>;
+export const SettingsLink = ({ size }: { size: number; on?: boolean }) => <a className={`${TOOL} text-dim`} {...use("settings_by_button")} aria-label={t.settings} title={t.settings} href={`${HOME}/settings`}><Settings size={size} /></a>;
 
 /** How many lines came and went. */
 export const Counts = ({ added, removed }: { added: number; removed: number }) => <span className="flex-none font-mono text-xs"><span className="text-done">+{added}</span> <span className="text-blocked">−{removed}</span></span>;
@@ -40,8 +40,9 @@ export const Logo = ({ height }: { height: number }) => <>{[["for-dark", logoDar
 export const shortOf = ({ id, name }: { id: string; name: string }): string => id === "claude" ? "Claude" : name;
 
 /** The marks of the agents most people have. The others come with the first of them. */
-const MARKS = marksOf(import.meta.glob<string>("./marks/{claude,codex,agy,pi,opencode,omp,grok,copilot,cursor,amp}.svg", { query: "?raw", import: "default", eager: true }));
-const useMarks = later(() => import("./marks.ts"));
+const MARKS = marksOf(import.meta.glob<string>("./marks/{claude,codex,agy,pi}.svg", { query: "?raw", import: "default", eager: true }));
+export const useMarks = later(() => import("./marks.ts"));
+export const useUpdates = later(() => import("./updates.tsx"));
 
 /** The agent's mark; an unknown one has its first letter in a circle, a plain terminal its icon. */
 export function Mark({ agent, size = 18, tint = "" }: { agent: { id: string; name: string } | null; size?: number; tint?: string }) {
@@ -86,7 +87,7 @@ const breathe = (sign: HTMLElement): (() => void) => {
   return () => { breathing.delete(sign); };
 };
 
-const matching = (query: string): (() => boolean) => {
+export const matching = (query: string): (() => boolean) => {
   const media = matchMedia(query), listen = (changed: () => void): (() => void) => { media.addEventListener("change", changed); return () => media.removeEventListener("change", changed); };
   return () => useSyncExternalStore(listen, () => media.matches);
 };

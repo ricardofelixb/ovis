@@ -4,31 +4,11 @@ import { copy } from "../copy.ts";
 import { Kind, Language } from "../kind.tsx";
 import { SMALL } from "../parts.tsx";
 import { t } from "./words.ts";
+import { coloured, MOST, type Token } from "./colours.ts";
 import { later } from "../later.ts";
 import { isDrawing } from "./drawing.tsx";
 import { Linked } from "./linked.tsx";
 import { upTo } from "./scroll.ts";
-
-/** The highlighter's word for a language that people name otherwise. */
-const NAMES: Record<string, string> = {
-  javascript: "js", jsx: "js", mjs: "js", cjs: "js", typescript: "ts", tsx: "ts", mts: "ts", python: "py", rust: "rs", golang: "go", sh: "bash", shell: "bash", zsh: "bash",
-  console: "bash", yml: "yaml", patch: "diff", cpp: "c", "c++": "c", h: "c", cs: "java", kotlin: "java", kt: "java", swift: "rs", scss: "css", svg: "xml", vue: "html", svelte: "html",
-  jsonc: "json", json5: "json", dockerfile: "docker", makefile: "make", markdown: "md", perl: "pl",
-};
-/** Longer code stays plain: colours are not worth a phone standing still. */
-const MOST = 60_000;
-
-export interface Token { text: string; type: string | undefined }
-
-/** Null for code that is too long for colours. */
-export async function coloured(code: string, language: string): Promise<Token[] | null> {
-  if (code.length > MOST) return null;
-  // comes with the first code on the screen, after the page itself
-  const { tokenize } = await import("@speed-highlight/core");
-  const tokens: Token[] = [];
-  await tokenize(code, NAMES[language] ?? language, (text, type) => { tokens.push({ text, type }); });
-  return tokens;
-}
 
 /** A copy of `text`, by its sign alone. */
 export function CopyButton({ text, look = "" }: { text: string; look?: string }) {
@@ -46,6 +26,8 @@ const isPicture = (code: string, language: string): boolean => code.length <= MO
 
 /** What stands here is still being written, or is to be read to its end: long code is not folded. */
 export const Unfolded = createContext(false);
+/** The answer that this stands in, by the name that it keeps from when it is written; "": nobody comes back to it. */
+export const Answer = createContext("");
 
 /** `title`: the file it is of, where the agent says so. */
 interface Written { code: string; language: string; title?: string | undefined }
@@ -58,10 +40,14 @@ export const Code = memo(function Code(written: Written) {
   return drawn && part ? <part.Figure code={written.code}>{plain}</part.Figure> : plain;
 });
 
+/** By its answer and its first lines, whether long code that was open there still is: for whoever comes back to it, or what they read below it would have moved. */
+const stood = new Map<string, boolean>();
+
 function Listing({ code: whole, language, title }: Written) {
-  const lines = whole.replace(/\n$/, "").split("\n"), long = lines.length > (/[┌╭╔][─━═]/.test(whole) ? WHOLE : LONG);
+  const lines = whole.replace(/\n$/, "").split("\n"), long = lines.length > (/[┌╭╔][─━═]/.test(whole) ? WHOLE : LONG), head = lines.slice(0, HEAD).join("\n");
   // what somebody sees being written is not folded under their eyes
-  const [open, setOpen] = useState(useContext(Unfolded)), code = long && !open ? lines.slice(0, HEAD).join("\n") : whole, box = useRef<HTMLElement>(null);
+  const unfolded = useContext(Unfolded), answer = useContext(Answer), name = `${answer}|${head}`, [open, setOpen] = useState(() => stood.get(name) ?? unfolded), code = long && !open ? head : whole, box = useRef<HTMLElement>(null);
+  useEffect(() => { if (long && answer && (open || stood.has(name))) stood.set(name, open); }, [long, answer, name, open]);
   const fold = (): void => { setOpen(!open); if (open) upTo(box.current!); };
   const [done, setDone] = useState<{ code: string; tokens: Token[] } | null>(null);
   const drawn = isDrawing(code);

@@ -15,7 +15,8 @@ import { fixed } from "./files.ts";
 import { ChangesBox } from "./changes.tsx";
 import { Awaited } from "../awaited.tsx";
 import { type BoxProps, Frame, Note, TOOL } from "./frame.tsx";
-import { change, type Open, type Place, thingAt, withBack, withMeant } from "./open.ts";
+import { withBack, withNext } from "./back.ts";
+import { BOX_SIZE, change, type Open, type Place, thingAt } from "./open.ts";
 import { WebBox } from "./web.tsx";
 
 const useHelper = later(() => import("../chat/helper.tsx"));
@@ -36,7 +37,7 @@ export function Box({ at, ...given }: BoxProps & Pick<Place, "at">) {
 
 /** The boxes beside a pane, one under the other, and the edge between them and it. */
 export function Boxes({ pc, pane: beside, workspace, boxes, busy }: { pc: PcView; pane: Pane; workspace: string; boxes: readonly Open[]; busy: RefObject<Set<number>> }) {
-  const [size, resize] = useSize("ovis:next-beside-boxes");
+  const [size, resize] = useSize(BOX_SIZE);
   return <>
     <Edge way="across" label={t.widthOfBoxes} size={size} least={280} most={(room) => room * 3 / 4} resize={resize}
       className="peer relative z-10 w-0 flex-none cursor-col-resize outline-none before:absolute before:inset-y-0 before:-left-1 before:w-2 after:absolute after:top-1/2 after:-left-0.5 after:h-9 after:w-1 after:-translate-y-1/2 after:rounded-full hover:after:bg-accent focus-visible:after:bg-accent active:after:bg-accent" />
@@ -47,7 +48,8 @@ export function Boxes({ pc, pane: beside, workspace, boxes, busy }: { pc: PcView
   </>;
 }
 
-function OneBox({ pc, pane, workspace, box: { id, at, pinned, was }, busy }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>> }) {
+function OneBox({ pc, pane, workspace, box, busy }: { pc: PcView; pane: Pane; workspace: string; box: Open; busy: RefObject<Set<number>> }) {
+  const { id, at, pinned, was } = box;
   const editing = useCallback((on: boolean): void => { if (on) busy.current.add(id); else busy.current.delete(id); }, [id]);
   const pin = pinned ? t.unpin : t.pin;
   const after = <>
@@ -56,7 +58,7 @@ function OneBox({ pc, pane, workspace, box: { id, at, pinned, was }, busy }: { p
   </>;
   return <div ref={stands} data-box={id} className="flex min-h-48 flex-1 basis-0 flex-col rounded-md p-0.75">
     <Held of={nameOf({ at, pc, pane })} instead={(again, error) => <section className={`box h-full ${CARD}`}><div className="flex justify-end p-0.75">{after}</div><Broken again={again} error={error} /></section>}><Box pc={pc} pane={pane} at={at} ends={{
-      editing, show: (at, meant) => change(workspace, (all) => meant ? withMeant(all, id, at) : all.map((box) => box.id === id ? { ...box, at } : box)),
+      editing, show: (to, meant) => change(workspace, (all) => withNext(all, box, to, meant)),
       before: was.length > 0 && <button type="button" className={`${TOOL} -ml-1.5`} aria-label={t.back} title={t.back} onClick={() => change(workspace, (all) => withBack(all, id))}><ChevronLeft size={18} /></button>,
       after,
     }} /></Held>

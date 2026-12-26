@@ -4,7 +4,7 @@ import type { Pane } from "../protocol/v1.ts";
 import type { PcView } from "./pc.ts";
 import { isOn, pcOf } from "./pcs.ts";
 import { BUTTON, SMALL } from "./screens/rows.tsx";
-import { lastOpen } from "./settings.ts";
+import { saved } from "./settings.ts";
 import { fetch, isReached, SERVED, today } from "./way.ts";
 import { clock, language, t } from "./words.ts";
 
@@ -30,7 +30,9 @@ export const words = { en, ko }[language];
 /** Why what is shown of `pc` may be old, or nothing of it is, and what to do; empty while it tells all. */
 export function troubleOf(pc: PcView): string {
   const { id, connection, cause, update, cut } = pc, now = pcOf(pc);
-  if (isOn(pc)) return !now?.problem ? "" : now.off ? words.runtime[now.runtime] : words.silent(now.runtime);
+  // what was shown stays while it is read anew; where nothing is shown yet, that is said
+  if (isOn(pc) && now?.reads) return pc.entities.size > 1 ? "" : t.connection.connecting;
+  if (isOn(pc)) return !now?.problem ? "" : /* one this version does not know only does not answer */ now.off && Object.hasOwn(words.runtime, now.runtime) ? (words.runtime as Readonly<Record<string, string>>)[now.runtime]! : words.silent(now.runtime);
   if (cut) return words.cut;
   if (update === "runs") return t.updatesOvis;
   if (connection === "signed_out") return id === null ? t.signIn : words.shut;
@@ -81,7 +83,7 @@ export function Trouble({ pcs, pc }: { pcs: readonly PcView[]; pc: PcView }) {
 /** In place of a pane of `pc` that is not to be seen. A runtime that does not answer has not said that it is closed. */
 export function None({ pcs, pc }: { pcs: readonly PcView[]; pc: PcView }) {
   const { why, at } = troubleAt(pcs, pc);
-  return <>{why || (pc.connection === "live" ? t.gone : t.connection.connecting)} <Helps pc={at} /></>;
+  return <>{why || (pc.connection === "live" && !pcOf(pc)?.reads ? t.gone : t.connection.connecting)} <Helps pc={at} /></>;
 }
 
 /** In place of the terminal of a pane that herdr could not bring back. */
@@ -102,6 +104,12 @@ export function Connection({ pc }: { pc: PcView }) {
 
 /** This device reaches it by itself, and what keeps it away is no matter of the others. */
 const isAlone = ({ address, connection, cause }: PcView): boolean => isReached(address) && (connection === "signed_out" || (connection === "lost" && cause !== undefined && cause !== "relay"));
+
+/** The pane of the PC `id` that somebody had open last in the old client, on this device. */
+function lastOpen(id: string): string | undefined {
+  const kept = saved("ovis:last-viewed-pane");
+  return Array.isArray(kept) ? kept.find((entry): entry is [string, string] => Array.isArray(entry) && entry[0] === `pc:${id}:${id}` && typeof entry[1] === "string")?.[1] : undefined;
+}
 
 /** Below the name of another PC: why its rows may not be what it shows now, and what can be done about it from here. */
 export function Whereabouts({ pc, away: isAway, watch }: { pc: PcView; away: boolean; /** This device may only look. */ watch: boolean }) {

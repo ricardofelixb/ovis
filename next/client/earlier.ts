@@ -1,11 +1,13 @@
 import { looksLikeKey } from "../../packages/terminal/index.ts";
+import type { Pc } from "../protocol/v1.ts";
 import { commentsIn, withComments } from "./chat/comments.ts";
-import { PASTED, uuid } from "./outbox.ts";
+import { PASTED, type Sent, uuid } from "./outbox.ts";
+import type { PcView } from "./pc.ts";
 import { oldName, recall, remember, unsentIn } from "./remember.ts";
-import { RUN } from "./run.ts";
+import { RUN, RUNTIME } from "./run.ts";
 
 /** Texts leave their panes for the old client's "Recover unsent text", in its words. */
-export interface Text { kind: "message" | "line" | "held" | "pending"; text: unknown; agent_only?: true; message_id?: unknown; v?: 2 }
+export interface Text { kind: "message" | "line" | "held" | "pending"; text: unknown; agent_only?: true; message_id?: unknown; v?: 2; /** It may have arrived already. */ unsure?: true; /** No pane lost it: it stands in its chat, too. */ copy?: true }
 
 const EARLIER = "ovis:pane-lifetimes-retired:", AGENT_ONLY = "ovis:composer-agent-only:", VIEW = "ovis:view:", DAY_MS = 24 * 60 * 60_000;
 const json = (raw: string): Record<string, unknown> => { try { return Object(JSON.parse(raw)); } catch { return {}; } };
@@ -35,19 +37,50 @@ export const inWords = async ({ text = "", files }: { text?: string; files: read
  * `left` now, how many `were` written down already, as by another tab, and whether that is `all`: one that cannot be
  * written down stays where it is, and what is kept of the panes is still of the run before.
  */
-export const settle = async (...of: Parameters<typeof leavePanes>): Promise<ReturnType<typeof leavePanes>> =>
+export const settle = async (
+  address: string,
+  run: string | (() => { run: string; pc?: PcView; runtime?: string | undefined }),
+  own: readonly { pane: string; text: Text; left: () => void }[],
+  title: (pane: string) => string | undefined,
+  runtime?: string,
+): Promise<ReturnType<typeof leavePanes>> => {
+  const act = (): ReturnType<typeof leavePanes> => {
+    const now = typeof run === "function" ? run() : { run, runtime };
+    return leavePanes(address, now.run, own, title, now.runtime ?? (now.pc?.entities.get("pc") as Pc | undefined)?.runtime);
+  };
   // the tabs of this client hear of it at once, and what one has written another is to see
-  "locks" in navigator ? navigator.locks.request("ovis-earlier", () => leavePanes(...of)) : leavePanes(...of);
-function leavePanes(address: string, run: string, own: readonly { pane: string; text: Text; left: () => void }[], title: (pane: string) => string | undefined): { left: number; were: number; all: boolean } {
+  return "locks" in navigator ? navigator.locks.request("ovis-earlier", act) : act();
+};
+const sameText = ({ machine_id, pane_id, kind, text, message_id, agent_only }: Record<string, unknown>): string => JSON.stringify([machine_id, pane_id, kind, text, message_id, agent_only === true]);
+
+/** Keeps an expired message for a PC no longer in the list where unsent texts are recovered. Answers notice flags, "" when empty, or false if storage failed. */
+export async function recover(sent: Sent, title?: string): Promise<string | false> {
+  if (sent.what.kind !== "message") return "";
+  const text = await inWords({ text: sent.what.text, files: sent.what.files.map(({ file }) => file) });
+  if (!text.trim()) return "";
+  const flags = (sent.unsure ? "u" : "s") + (sent.what.files.some(({ name }) => !PASTED.test(name)) ? "f" : "");
+  const act = (): string | false => {
+    const pc = oldName(sent.address), one: Text = { kind: "pending", text, message_id: sent.request, ...sent.unsure && { unsure: true }, copy: true };
+    const there = new Set(Object.keys(localStorage).filter((key) => key.startsWith("ovis:unsent:")).map((key) => sameText(json(recall(key) ?? ""))));
+    if (there.has(sameText({ machine_id: pc, pane_id: sent.pane, ...one }))) return flags;
+    const key = `ovis:unsent:${uuid()}`, kept = JSON.stringify({ machine_id: pc, pane_id: sent.pane, pane_title: title, at: Date.now(), ...one });
+    remember(key, kept);
+    if (recall(key) !== kept) return false;
+    window.dispatchEvent(new StorageEvent("storage"));
+    return flags;
+  };
+  return "locks" in navigator ? navigator.locks.request("ovis-earlier", act) : act();
+}
+
+function leavePanes(address: string, run: string, own: readonly { pane: string; text: Text; left: () => void }[], title: (pane: string) => string | undefined, runtime?: string): { left: number; were: number; all: boolean } {
   const pc = oldName(address), record = recall(RUN + pc), earlier = list(json(recall(EARLIER + pc) ?? "[]"));
-  const same = ({ machine_id, pane_id, kind, text, message_id, agent_only }: Record<string, unknown>): string => JSON.stringify([machine_id, pane_id, kind, text, message_id, agent_only === true]);
-  const there = new Set(Object.keys(localStorage).filter((key) => key.startsWith("ovis:unsent:")).map((key) => same(json(recall(key) ?? ""))));
+  const there = new Set(Object.keys(localStorage).filter((key) => key.startsWith("ovis:unsent:")).map((key) => sameText(json(recall(key) ?? ""))));
   let left = 0, were = 0, all = true;
   const now = (): { left: number; were: number; all: boolean } => ({ left, were, all });
   const leave = (pane: string, texts: readonly Text[]): boolean => texts.every((one) => {
     // what looks like a key to something is written down nowhere
     if (typeof one.text !== "string" || !one.text.trim() || (one.kind === "line" && looksLikeKey(one.text))) return true;
-    if (there.has(same({ machine_id: pc, pane_id: pane, ...one }))) { were += 1; return true; }
+    if (there.has(sameText({ machine_id: pc, pane_id: pane, ...one }))) { were += 1; return true; }
     const key = `ovis:unsent:${uuid()}`, kept = JSON.stringify({ machine_id: pc, pane_id: pane, pane_title: title(pane), at: Date.now(), ...one });
     remember(key, kept);
     if (recall(key) !== kept) return all = false;
@@ -55,8 +88,10 @@ function leavePanes(address: string, run: string, own: readonly { pane: string; 
     return true;
   });
   for (const { pane, text, left } of own) if (leave(pane, [text])) left();
-  // a page that is behind another one, which knows a newer run already, leaves that alone
-  if (record === run || earlier.includes(run)) return now();
+  if (record === run) { if (runtime) remember(RUNTIME + pc, runtime); return now(); }
+  // a page that is behind another one, which knows a newer run already, leaves that alone; a runtime switch may return to a run that is still alive
+  const before = runtime ? recall(RUNTIME + pc) : null, switched = before !== null && before !== runtime;
+  if (!switched && earlier.includes(run)) return now();
   const far = `remote:${encodeURIComponent(pc)}:`, keys = Object.keys(localStorage);
   const of = (prefix: string): { key: string; pane: string }[] => keys.flatMap((key) => {
     const pane = key.startsWith(prefix) ? key.slice(prefix.length) : "";
@@ -68,7 +103,9 @@ function leavePanes(address: string, run: string, own: readonly { pane: string; 
   }
   // what was kept before there was such a record names no run: a text then may be of any, and how a pane was looked at is no text
   for (const mark of MARKS) if (mark !== VIEW || record !== null) for (const { key } of of(mark)) remember(key, null);
-  if (record !== null) remember(EARLIER + pc, JSON.stringify([...earlier.filter((one) => one !== record), record].slice(-16)));
+  if (switched) remember(EARLIER + pc, null);
+  if (record !== null) remember(EARLIER + pc, JSON.stringify([...(switched ? [] : earlier).filter((one) => one !== record), record].slice(-16)));
   remember(RUN + pc, run);
+  if (runtime) remember(RUNTIME + pc, runtime);
   return now();
 }
