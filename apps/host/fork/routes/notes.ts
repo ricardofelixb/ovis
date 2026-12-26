@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
@@ -72,7 +72,7 @@ async function freeName(root: string, folder: string, name: string): Promise<str
 }
 
 /**
- * /api/fork/notes: GET lists, POST makes a new one. /api/fork/notes/file?path=: GET reads one, PUT saves its text,
+ * /api/fork/notes: GET lists, POST makes a new one. /api/fork/notes/file?path=: POST creates by name, GET reads one, PUT saves its text,
  * PATCH renames it ({ title }), DELETE removes it. A watching device only reads.
  */
 export async function handleNotes(request: Request, url: URL, readOnly: boolean, root = notesFolder()): Promise<Response> {
@@ -95,6 +95,27 @@ export async function handleNotes(request: Request, url: URL, readOnly: boolean,
     if (method === "DELETE") { await unlink(path); return jsonResponse({ ok: true }); }
     let body: { text?: unknown; title?: unknown };
     try { body = (await request.json() as typeof body | null) ?? {}; } catch { body = {}; }
+    if (method === "POST") {
+      const parts = inside.split("/");
+      const file = parts.at(-1)!;
+      if (parts.length > 2 || /[\x00-\x1f:*?"<>|]/.test(inside) || noteFileName(file.slice(0, -3)) !== file) {
+        return refused("bad_path", "Choose a title in General or a workspace");
+      }
+      if (typeof body.text !== "string" || Buffer.byteLength(body.text) > MAX_BYTES) return refused("bad_request", "Send the note's text");
+      await mkdir(root, { recursive: true });
+      if (parts.length === 2) {
+        const folder = dirname(path);
+        try { await mkdir(folder); } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        }
+        if (!(await lstat(folder)).isDirectory()) return refused("bad_path", "Choose a workspace folder");
+      }
+      try { await writeFile(path, body.text, { flag: "wx" }); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") return conflictResponse("name_taken", "Another note has that name");
+        throw error;
+      }
+      return jsonResponse(await readNote(root, inside));
+    }
     if (method === "PUT") {
       if (typeof body.text !== "string" || body.text.length > MAX_BYTES) return refused("bad_request", "Send the note's text");
       if (!(await exists(path))) return refused("not_found", "This note is gone", 404);
@@ -110,7 +131,7 @@ export async function handleNotes(request: Request, url: URL, readOnly: boolean,
       await rename(path, join(root, next));
       return jsonResponse(await readNote(root, next));
     }
-    return refused("method_not_allowed", "Use GET, PUT, PATCH or DELETE", 405);
+    return refused("method_not_allowed", "Use GET, POST, PUT, PATCH or DELETE", 405);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return refused("not_found", "This note is gone", 404);
     throw error;
