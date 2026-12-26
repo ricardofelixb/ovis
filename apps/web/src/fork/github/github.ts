@@ -4,6 +4,8 @@ import type { GithubPull, GithubPullDetail, GithubPulls } from "../../../../../p
 import { getJson } from "../../lib/api.ts";
 import { keptPlaceList } from "../navigation/placeList.ts";
 
+export { ago } from "./relativeTime.ts";
+
 /** A page as read, when, and the account it was read as, whose permissions it shows. */
 export interface GithubPageRead { detail: GithubPullDetail; at: number; account: string | undefined }
 /** Pages read this visit: one read a moment ago is not read again. */
@@ -49,16 +51,6 @@ export const keptGithubList = keptPlaceList<GithubPulls>("github", (value) => {
   const [review, yours, team] = groups;
   return review && yours && team ? { accounts: [], review, yours, team } : null;
 });
-
-/** "3 hours ago", in the browser's language. */
-export function ago(iso: string): string {
-  const seconds = (Date.parse(iso) - Date.now()) / 1000;
-  const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of [["year", 31_536_000], ["month", 2_592_000], ["week", 604_800], ["day", 86_400], ["hour", 3_600], ["minute", 60]] as const) {
-    if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
-  }
-  return format.format(0, "minute");
-}
 
 /** Chips count unique URLs, not memberships: a PR may be in more than one group. */
 export function githubGroups(listing: GithubPulls, selected: string) {
