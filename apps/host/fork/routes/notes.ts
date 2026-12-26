@@ -98,7 +98,7 @@ export async function handleNotes(request: Request, url: URL, readOnly: boolean,
     if (method === "POST") {
       const parts = inside.split("/");
       const file = parts.at(-1)!;
-      if (parts.length > 2 || /[\x00-\x1f:*?"<>|]/.test(inside) || noteFileName(file.slice(0, -3)) !== file) {
+      if (parts.length > 2 || /[\p{Cc}:*?"<>|]/u.test(inside) || noteFileName(file.slice(0, -3)) !== file) {
         return refused("bad_path", "Choose a title in General or a workspace");
       }
       if (typeof body.text !== "string" || Buffer.byteLength(body.text) > MAX_BYTES) return refused("bad_request", "Send the note's text");
