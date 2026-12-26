@@ -309,7 +309,7 @@ fork/notes  GET POST
   wrong  405 method_not_allowed "Use GET or POST"
   beside 1 2 2 2 2 2 1 1 1 2 2 2 4 5 2
 
-fork/notes/file  GET PUT PATCH DELETE
+fork/notes/file  GET POST PUT PATCH DELETE
   wrong  400 bad_path "Name a note in the notes folder"
   beside 1 2 2 5 2 2 1 1 1 2 2 2 4 5 2
 
