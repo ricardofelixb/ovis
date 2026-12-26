@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -51,4 +51,21 @@ test("a watching device only reads notes", async () => {
   expect((await call(root, "PUT", "/api/fork/notes/file?path=Todo.md", { text: "y" }, true)).status).toBe(403);
   expect((await call(root, "POST", "/api/fork/notes", undefined, true)).status).toBe(403);
   expect(readFileSync(join(root, "Todo.md"), "utf8")).toBe("x");
+});
+
+test("create a named page in General or a workspace without replacing another note", async () => {
+  const root = folder();
+  const create = (name: string, readOnly = false) =>
+    call(root, "POST", "/api/fork/notes/file?path=" + encodeURIComponent(name), { text: "# First" }, readOnly);
+  expect((await create("Plan.md", true)).status).toBe(403);
+  for (const name of ["Plan.md", "project/Release plan.md"]) {
+    expect(await (await create(name)).json()).toMatchObject({ path: name, text: "# First" });
+    writeFileSync(join(root, name), "keep");
+    expect((await create(name)).status).toBe(409);
+    expect(readFileSync(join(root, name), "utf8")).toBe("keep");
+  }
+  symlinkSync(folder(), join(root, "alias"), "dir");
+  for (const bad of ["alias/New.md", "../New.md", ".git/New.md", "a/b/New.md", "a/Bad:title.md", "a".repeat(121) + ".md"]) {
+    expect((await create(bad)).status).toBe(400);
+  }
 });
