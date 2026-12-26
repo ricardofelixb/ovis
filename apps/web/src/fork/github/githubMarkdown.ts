@@ -11,7 +11,7 @@ import {
   normalizeHtmlInlineSource,
   parseAttributes,
   parseHtmlFragment,
-  parsePositiveInt,
+  parsePixelDimension,
   splitDetailsHtml,
   type GithubHtmlTableCell,
   type GithubHtmlTableRow,
@@ -254,7 +254,7 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
     if (name === "img") {
       if (closing) return;
       const attrs = parseAttributes(rawAttrs, decodeEntities);
-      pushImage(attrs.get("src") ?? "", attrs.get("alt") ?? "", parsePositiveInt(attrs.get("width")), parsePositiveInt(attrs.get("height")));
+      pushImage(attrs.get("src") ?? "", attrs.get("alt") ?? "", parsePixelDimension(attrs.get("width")), parsePixelDimension(attrs.get("height")));
       return;
     }
     if (name === "input") {

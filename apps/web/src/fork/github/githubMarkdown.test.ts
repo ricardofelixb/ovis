@@ -181,6 +181,7 @@ describe("parseGithubMarkdown", () => {
     const source = [
       "[![](https://example.org/preview.png)](https://example.org/full.png)",
       '<a href="https://example.org/full2.png"><img width="800" src="https://example.org/preview2.png" alt="" /></a>',
+      '<a href="https://example.org/percent.png"><img width="30%" src="https://example.org/preview3.png" alt="" /></a>',
       '<a href="https://example.org/with-text"><img src="https://example.org/icon.png" alt="" /> Label</a>',
       '<a href="https://example.org/tiny"><img width="16" height="16" src="https://example.org/icon.png" alt="" /></a>',
     ].join("\n\n");
@@ -190,6 +191,7 @@ describe("parseGithubMarkdown", () => {
       blocks: [
         { type: "paragraph", lines: [[{ type: "link", href: "https://example.org/full.png", children: [{ type: "text", value: "Image" }] }]] },
         { type: "paragraph", lines: [[{ type: "link", href: "https://example.org/full2.png", children: [{ type: "text", value: "Image" }] }]] },
+        { type: "paragraph", lines: [[{ type: "link", href: "https://example.org/percent.png", children: [{ type: "text", value: "Image" }] }]] },
         { type: "paragraph", lines: [[{ type: "link", href: "https://example.org/with-text", children: [{ type: "text", value: "Label" }] }]] },
       ],
     }]);
@@ -219,6 +221,19 @@ describe("parseGithubMarkdown", () => {
         { head: true, cells: [{ header: true, content: [{ type: "text", value: "Only" }] }] },
         { head: false, cells: [{ header: false, content: [{ type: "text", value: "A" }] }, { header: false, content: [{ type: "text", value: "B" }] }] },
       ],
+    }]);
+
+    const quotedIrregular = "> <table><thead><tr><th>Platform</th></tr></thead><tbody><tr><td>iOS</td><td>Failed</td></tr></tbody></table>";
+    expect(parseGithubMarkdown(quotedIrregular)).toEqual([{
+      type: "blocks",
+      blocks: [{
+        type: "blockquote",
+        blocks: [{
+          type: "table",
+          header: [[{ type: "text", value: "Platform" }], []],
+          rows: [[[{ type: "text", value: "iOS" }], [{ type: "text", value: "Failed" }]]],
+        }],
+      }],
     }]);
 
     const detailsInTable = [

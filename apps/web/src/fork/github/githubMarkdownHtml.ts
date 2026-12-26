@@ -113,6 +113,14 @@ export function parseAttributes(raw: string, decode: (value: string) => string):
   return attrs;
 }
 
+export function parsePixelDimension(value: string | undefined, max = 10000): number | undefined {
+  if (!value) return undefined;
+  const match = /^\s*(\d+)(?:px)?\s*$/i.exec(value);
+  if (match === null) return undefined;
+  const parsed = Number.parseInt(match[1]!, 10);
+  return parsed > 0 ? Math.min(parsed, max) : undefined;
+}
+
 export function parsePositiveInt(value: string | undefined, max = 10000): number | undefined {
   if (!value) return undefined;
   const match = /^\s*(\d+)/.exec(value);
@@ -344,8 +352,8 @@ export function flattenSectionsToBlocks(sections: readonly GithubMarkdownSection
       if (section.summary && section.summary.length > 0) blocks.push({ type: "paragraph", lines: [[{ type: "strong", children: section.summary }]] });
       blocks.push(...flattenSectionsToBlocks(section.body));
     } else if (section.rows.length > 0) {
-      const header = section.rows[0]!.cells.map((cell) => cell.content);
-      const width = header.length;
+      const width = section.rows.reduce((max, row) => Math.max(max, row.cells.length), 0);
+      const header = Array.from({ length: width }, (_, index) => section.rows[0]!.cells[index]?.content ?? []);
       blocks.push({ type: "table", header, rows: section.rows.slice(1).map((row) => Array.from({ length: width }, (_, index) => row.cells[index]?.content ?? [])) });
     }
   }
