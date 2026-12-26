@@ -15,6 +15,8 @@ export interface StatusHubOptions {
   alertTiming?: Partial<AlertTiming>;
   serverId?: () => string | undefined;
   pushLoopbackHttp?: boolean;
+  /** whether it is a phone whose app answers from an alert by itself */
+  answersAlone?: (deviceId: string) => boolean;
   backgroundWait?: { grace: number; limit: number };
   statusNow?: () => number;
   openCodeState?: OpenCodePromptState;

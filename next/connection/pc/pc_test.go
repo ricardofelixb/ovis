@@ -22,9 +22,12 @@ import (
 
 func init() { askEvery = time.Second }
 
+func nobody(func(string)) Reaches { return nil }
+
 // ovis is the program with what Ovis is to it: somebody who tells it things, and a place that gets the requests.
 type ovis struct {
 	t     *testing.T
+	there *httptest.Server
 	first told
 	say   io.WriteCloser
 	lines chan []Line
@@ -37,6 +40,11 @@ func start(t *testing.T, relays ...string) *ovis {
 	there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o.asked <- r
 		switch r.URL.Path {
+		case "/waits":
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		case "/breaks":
+			panic(http.ErrAbortHandler)
 		case "/length":
 			n, _ := io.Copy(io.Discard, r.Body)
 			fmt.Fprint(w, n)
@@ -54,6 +62,7 @@ func start(t *testing.T, relays ...string) *ovis {
 		}
 	}))
 	t.Cleanup(there.Close)
+	o.there = there
 	o.first = told{Secret: secret().String(), Shared: secret().String(), Relays: relays, To: there.Listener.Addr().String(), Pass: "sesame"}
 	o.run()
 	return o
@@ -64,7 +73,7 @@ func (o *ovis) run() {
 	hear, out := io.Pipe()
 	o.say = say
 	o.t.Cleanup(func() { say.Close() })
-	go func() { o.ended <- Run(in, out); out.Close() }()
+	go func() { o.ended <- Run(in, out, nobody); out.Close() }()
 	go func() {
 		for lines := bufio.NewScanner(hear); lines.Scan(); {
 			var l struct{ Lines []Line }
@@ -179,6 +188,56 @@ func TestASocketGoesThrough(t *testing.T) {
 	b := make([]byte, 5)
 	if _, err := io.ReadFull(both, b); err != nil || string(b) != "hello" {
 		t.Fatalf("%q %v", b, err)
+	}
+}
+
+// A phone that slept, or a network that held what it was given, brings much later what somebody typed long ago.
+func TestWhatComesAfterALongSilenceIsNotTyped(t *testing.T) {
+	t.Parallel()
+	o, mine := start(t, lab.NewRelay(t).Name), secret()
+	at := o.up()
+	o.tell(told{Keys: []string{mine.Key().String()}})
+	p := dial(t, at, mine)
+	both := must[*http.Response](t)(p.ask("/echo", http.Header{"Connection": {"Upgrade"}, "Upgrade": {"websocket"}})).Body.(io.ReadWriteCloser)
+	defer both.Close()
+	io.WriteString(both, "hello")
+	b := make([]byte, 5)
+	if _, err := io.ReadFull(both, b); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(longSilent + time.Second)
+	io.WriteString(both, "later")
+	if n, err := io.ReadFull(both, b); err == nil || n > 0 {
+		t.Errorf("typed: %q", b[:n])
+	}
+	if res, err := p.ask("/x", nil); err != nil || res.StatusCode != 200 {
+		t.Errorf("a new connection: %v %v", res, err)
+	}
+}
+
+// Its beginning came in time, and the rest much later.
+func TestTheEndOfARequestMayNotComeLateEither(t *testing.T) {
+	t.Parallel()
+	o, mine := start(t, lab.NewRelay(t).Name), secret()
+	at := o.up()
+	o.tell(told{Keys: []string{mine.Key().String()}})
+	p := dial(t, at, mine)
+	for _, is := range []struct {
+		wait  time.Duration
+		down  string
+		heard int
+	}{{0, "", 1}, {2 * time.Second, "unsent", 0}} {
+		c := must[net.Conn](t)(p.Open(t.Context()))
+		fmt.Fprintf(c, "POST /length HTTP/1.1\r\nHost: pc\r\n%s: %d\r\nContent-Length: 4\r\n\r\nda", tunnel.Until, time.Now().Add(time.Second).UnixMilli())
+		time.Sleep(is.wait)
+		io.WriteString(c, "ta")
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil || res.Header.Get(tunnel.Down) != is.down || len(o.asked) != is.heard {
+			t.Errorf("after %s: %v %v, Ovis heard of %d", is.wait, res, err, len(o.asked))
+		}
+		for len(o.asked) > 0 {
+			<-o.asked
+		}
 	}
 }
 
@@ -298,6 +357,29 @@ func TestConnectionsThatNobodyUsesKeepNobodyOut(t *testing.T) {
 	if _, err := io.ReadFull(stream, make([]byte, 10)); err != nil {
 		t.Errorf("one that is in use had to go: %v", err)
 	}
+	for i := range maxFromOne + 5 {
+		if _, err := p.ask("/waits", nil); err != nil {
+			t.Fatalf("with %d in use: %v", i, err)
+		}
+		<-o.asked
+	}
+}
+
+func TestThePhoneIsToldWhetherOvisHasHeardOfARequest(t *testing.T) {
+	t.Parallel()
+	o, mine := start(t, lab.NewRelay(t).Name), secret()
+	at := o.up()
+	o.tell(told{Keys: []string{mine.Key().String()}})
+	p := dial(t, at, mine)
+	res := must[*http.Response](t)(p.ask("/breaks", nil))
+	if said := res.Header.Get(tunnel.Down); res.StatusCode != 502 || said != "unsure" {
+		t.Errorf("%d %q of one that Ovis broke off", res.StatusCode, said)
+	}
+	o.there.Close()
+	res = must[*http.Response](t)(p.ask("/x", nil))
+	if said := res.Header.Get(tunnel.Down); res.StatusCode != 502 || said != "unsent" {
+		t.Errorf("%d %q without Ovis", res.StatusCode, said)
+	}
 }
 
 // Behind a big photo on a slow line the PC's question to itself comes far too late. That is no dead line.
@@ -416,7 +498,7 @@ func TestPhonesHearAtOnceThatOvisEndsAndFindTheNextOneAtTheSameAddress(t *testin
 
 func TestWhatOvisSaysWrongEndsTheProgram(t *testing.T) {
 	for _, line := range []string{"", "{", `{"secret":"x"}`, `{"secret":"` + strings.Repeat("A", 43) + `","shared":"` + strings.Repeat("A", 43) + `","keys":["x"]}`} {
-		if Run(strings.NewReader(line+"\n"), io.Discard) == nil {
+		if Run(strings.NewReader(line+"\n"), io.Discard, nobody) == nil {
 			t.Errorf("%q was taken", line)
 		}
 	}

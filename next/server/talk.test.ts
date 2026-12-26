@@ -44,6 +44,11 @@ it("takes the words in a line for messages of its own only where they are nothin
   expect(performance.now() - start).toBeLessThan(500);
 });
 
+it("tells a view that a command opened from the line of its agent, and whether words stand in that", async () => {
+  const views = async (name: string) => { const screen = await recorded(`claude/recordings/${name}`); return await pane("claude", () => screen).talk.views("p"); };
+  expect(await Promise.all(["2.1.356-rewind.txt", "2.1.356-rewind-confirm.txt", "2.1.354-input-draft.ansi"].map(views))).toEqual([{ view: true }, { view: true }, { view: false, draft: true }]);
+});
+
 it("stops an agent also where the runtime does not know what it does, and does not call it stopped", async () => {
   const { stop, typed } = pane("claude", () => "", () => ({ status: "unknown" }));
   expect(await stop()).toBe("unclear");
@@ -79,6 +84,38 @@ it("presses again what stops an agent where an open list took it, and never at r
     });
   }));
 }, 30_000);
+
+it("stops Claude even when closing an open list reveals an older Interrupted line, and still leaves a next turn alone", async () => {
+  const slash = await recorded("claude/recordings/2.1.354-input-slash.ansi"), plain = slash.replace(/^.*(?:\/model|\/mobile|\/auto-mode-setup|\/memory|\/update-config).*$/gm, "");
+  const spin = (at: number): string => `${"✢✳✶✻"[at % 4]} Baking…`, interrupted = "  ⎿  Interrupted · What should Claude do instead?";
+  // before the first Esc, the list hides the previous turn's Interrupted line; closing the list reveals it while the current turn works on
+  let tick = 0;
+  const open = slash.replace(/^.*Understood: hello.*$/m, spin(0)), closed = plain.replace(/^.*Understood: hello.*$/m, `${interrupted}\n❯ second prompt\n${spin(0)}`);
+  const stops = pane("claude", (typed) => typed === 0 ? open : typed === 1 ? closed.replace(spin(0), spin(++tick)) : "", (typed) => ({ status: typed >= 2 ? "idle" : "working" }));
+  expect([await stops.stop(), stops.typed]).toEqual(["delivered", [{ key: "esc" }, { key: "esc" }]]);
+  // after the second Esc stops this turn and a queued turn begins with a second Interrupted line, no third Esc goes in
+  tick = 0;
+  const next = plain.replace(/^.*Understood: hello.*$/m, `${interrupted}\n❯ second prompt\n${interrupted}\n❯ queued\n${spin(0)}`);
+  const queued = pane("claude", (typed) => typed === 0 ? open : typed === 1 ? closed.replace(spin(0), spin(++tick)) : next.replace(spin(0), spin(++tick)), () => ({ status: "working" }));
+  expect([await queued.stop(), queued.typed]).toEqual(["unclear", [{ key: "esc" }, { key: "esc" }]]);
+  // the same for Claude's @ file list, whose grey rows have no ❯ until an arrow is pressed
+  tick = 0;
+  const atOpen = plain
+    .replace(/^.*Understood: hello.*$/m, spin(0))
+    .replace("\x1b[0m\x1b[38;2;136;136;136m─", "\x1b[0m\x1b[38;2;168;168;168m    + 옛-글/\x1b[0m\n\x1b[0m\x1b[38;2;168;168;168m    + README.md\x1b[0m\n\x1b[0m\x1b[38;2;168;168;168m    * Explore (agent)   Fast agent\x1b[0m\n\x1b[0m\x1b[38;2;136;136;136m─")
+    .replace("/mo", "@");
+  const atStops = pane("claude", (typed) => typed === 0 ? atOpen : typed === 1 ? closed.replace(spin(0), spin(++tick)) : "", (typed) => ({ status: typed >= 2 ? "idle" : "working" }));
+  expect([await atStops.stop(), atStops.typed]).toEqual(["delivered", [{ key: "esc" }, { key: "esc" }]]);
+  // a frame drawn without a recognised message box is not an open list: one Esc stops the turn and leaves a queued turn alone
+  tick = 0;
+  const boxless = pane("claude", (typed) => typed === 0 ? `${spin(0)}\n` : closed.replace(spin(0), spin(++tick)), () => ({ status: "working" }));
+  expect([await boxless.stop(), boxless.typed]).toEqual(["unclear", [{ key: "esc" }]]);
+  const codexIdle = await recorded("codex/recordings/0.179.0-input-idle.ansi");
+  const codexQueued = codexIdle.replace("  >_ OpenAI Codex", "■ Conversation interrupted - use /feedback if something went wrong\n◦ Working");
+  tick = 0;
+  const codexBoxless = pane("codex", (typed) => typed === 0 ? "◦ Working\n" : codexQueued.replace("◦ Working", `◦ Working ${++tick}`), () => ({ status: "working" }));
+  expect([await codexBoxless.stop(), codexBoxless.typed]).toEqual(["unclear", [{ key: "esc" }]]);
+}, 20_000);
 
 it("presses no second key at rest where the PC was slow to press the first, or to look", async () => {
   await Promise.all([{ key: 1_200, look: 0 }, { key: 0, look: 800 }].map(async (takes) => {
@@ -344,6 +381,23 @@ it("takes a command to one that is to be signed in, which the runtime calls bloc
   expect(typed).toEqual([{ text: "/login" }, { key: "enter" }]);
 });
 
+it("names a file as its agent takes it in by itself, or tells the path alone", async () => {
+  const claude = await recorded("claude/recordings/2.1.354-input-draft.ansi"), codex = await recorded("codex/recordings/0.179.0-input-idle.ansi"), files = ["Image 1: /srv/shop/.ovis/0a1b2c3d-a.png", "Image 2: /srv/My Shop/.ovis/1a1b2c3d-b.png"];
+  const typedInto = async (agent: string, line: (words: string) => string, files: string[]): Promise<Input[]> => {
+    const { talk, typed } = pane(agent, (after) => { const [first] = typed; return line(after === 1 && first && "text" in first ? first.text! : ""); }, (after) => ({ status: after > 1 ? "working" : "idle", mark: `${after}` }));
+    expect((await talk.message("p", { request: crypto.randomUUID(), text: "Look", files, conversation: null })).result).toBe("delivered");
+    return typed;
+  };
+  const inClaude = (words: string): string => claude.replace("leftover 글", words), inCodex = (words: string): string => words ? codex.replace("Ask Codex to do anything", `\x1b[0m${words}`) : codex;
+  // behind the quotes its list of files would stay open, and take the Enter
+  expect(await typedInto("claude", inClaude, files)).toEqual([{ text: 'Look\nImage 1: @/srv/shop/.ovis/0a1b2c3d-a.png\nImage 2: @"/srv/My Shop/.ovis/1a1b2c3d-b.png" ' }, { key: "enter" }]);
+  expect(await typedInto("claude", inClaude, ["/srv/shop/.ovis/0a1b2c3d-메모"])).toEqual([{ text: 'Look\n@"/srv/shop/.ovis/0a1b2c3d-메모" ' }, { key: "enter" }]);
+  // another `@` ends a path for Oh My Pi, which then lists the folder before it, and what looks like the number of a line ends it in quotes too
+  expect(await typedInto("claude", inClaude, ["/srv/packages/@acme/.ovis/0a1b2c3d-a.png"])).toEqual([{ text: 'Look\n@"/srv/packages/@acme/.ovis/0a1b2c3d-a.png" ' }, { key: "enter" }]);
+  expect(await typedInto("claude", inClaude, ["/srv/C#L10/.ovis/0a1b2c3d-a.png"])).toEqual([{ text: "Look\n/srv/C#L10/.ovis/0a1b2c3d-a.png" }, { key: "enter" }]);
+  expect(await typedInto("codex", inCodex, files)).toEqual([{ text: `Look\n${files.join("\n")}` }, { key: "enter" }]);
+});
+
 it("types nothing into an agent called blocked whose dialog is not drawn yet, and a message once that word is taken back", async () => {
   const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), dialog = await recorded("claude/recordings/2.1.356-trust.txt"), line = (words: string): string => draft.replace("leftover 글", words);
   const drawn = Date.now() + 300, asks = pane("claude", () => Date.now() < drawn ? line("") : dialog, () => ({ status: "blocked" }));
@@ -415,4 +469,99 @@ it("knows a message again that the agent draws without its signs, or shows the f
   expect(await sends("codex", (words) => words ? codex!.replace("Ask Codex to do anything", `\x1b[0m${words}`) : codex!, list, `  ↳ ${list.split("\n").slice(0, 3).join("\n    ")}\n    …\n`)).toBe("delivered");
   // what is gone from the line and nowhere else is not known to be taken
   expect(await sends("claude", inClaude, "Use `add`", "")).toBe("unclear");
+}, 20_000);
+
+it("keeps what was sent and stops an agent even when the runtime reports working late or the screen redraws mid-stop", async () => {
+  const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), box = (words: string): string => draft.replace("leftover 글", words);
+  // 1. Two messages sent before the runtime reports working: the first must not be dropped from #said
+  {
+    const { talk, typed } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("The first one") : after === 2 ? `❯ The first one\n${box("")}` : after === 3 ? `❯ The first one\n${box("The second one")}` : after === 4 ? `❯ The first one\n❯ The second one\n${box("")}` : box("The first one\nThe second one"),
+      (after) => after < 4 ? { status: "idle", mark: "1" } : after === 4 ? { status: "working", mark: "2" } : { status: "idle", mark: "3" });
+    const r1 = crypto.randomUUID(), r2 = crypto.randomUUID();
+    expect((await talk.message("p", { request: r1, text: "The first one", files: [], conversation: null })).result).toBe("delivered");
+    expect((await talk.message("p", { request: r2, text: "The second one", files: [], conversation: null })).result).toBe("delivered");
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered", back: [{ request: r1, text: "The first one" }, { request: r2, text: "The second one" }] });
+    expect(typed.at(-1)).toEqual({ key: "esc" });
+  }
+  // 2. Stop pressed right after a message is delivered, while the runtime still reports the pre-message idle mark for 150 ms
+  {
+    let entered = 0;
+    const { talk, typed } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("Another one") : after === 2 ? `❯ Another one\n${box("")}` : box("Another one"),
+      (after) => {
+        if (after < 2) return { status: "idle", mark: "1" };
+        if (after === 2) { entered ||= Date.now(); return Date.now() - entered < 150 ? { status: "idle", mark: "1" } : { status: "working", mark: "2" }; }
+        return { status: "idle", mark: "3" };
+      });
+    const r = crypto.randomUUID();
+    expect((await talk.message("p", { request: r, text: "Another one", files: [], conversation: null })).result).toBe("delivered");
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered", back: [{ request: r, text: "Another one" }] });
+    expect(typed.at(-1)).toEqual({ key: "esc" });
+  }
+  // 3. First look of stop() catches a redraw frame without the input box, then the empty box returns
+  {
+    let redraw = false;
+    const { talk } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("Mid redraw") : after === 2 ? (redraw ? (redraw = false, "") : `❯ Mid redraw\n${box("")}`) : box("Mid redraw"),
+      (after) => after < 2 ? { status: "working", mark: "1" } : after === 2 ? { status: "working", mark: "2" } : { status: "idle", mark: "3" });
+    const r = crypto.randomUUID();
+    expect((await talk.message("p", { request: r, text: "Mid redraw", files: [], conversation: null })).result).toBe("delivered");
+    // trigger a single blank redraw right when stop() begins looking
+    redraw = true;
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered", back: [{ request: r, text: "Mid redraw" }] });
+  }
+  // 4. Turn already completed with a newer resting mark: stop() does not wait and presses no key
+  {
+    const { talk, typed } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("Done fast") : `❯ Done fast\n${box("")}`,
+      (after) => after < 2 ? { status: "idle", mark: "1" } : { status: "idle", mark: "3" });
+    expect((await talk.message("p", { request: crypto.randomUUID(), text: "Done fast", files: [], conversation: null })).result).toBe("delivered");
+    const start = Date.now();
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered" });
+    expect(Date.now() - start).toBeLessThan(500);
+    expect(typed.at(-1)).toEqual({ key: "enter" });
+  }
+}, 20_000);
+
+it("gives back slash commands put back into the line on Stop without delaying resting commands", async () => {
+  const draft = await recorded("claude/recordings/2.1.354-input-draft.ansi"), box = (words: string): string => draft.replace("leftover 글", words);
+  // 1. Standalone slash command that starts working and is put back into the line on Stop
+  {
+    const { talk } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("/review checkout") : after === 2 ? `❯ /review checkout\n${box("")}` : box("/review checkout"),
+      (after) => after < 2 ? { status: "idle", mark: "1" } : after === 2 ? { status: "working", mark: "2" } : { status: "idle", mark: "3" });
+    const r = crypto.randomUUID();
+    expect((await talk.message("p", { request: r, text: "/review checkout", files: [], conversation: null })).result).toBe("delivered");
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered", back: [{ request: r, text: "/review checkout" }] });
+  }
+  // 2. Normal message followed by a queued slash command: Stop returns both
+  {
+    const { talk } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("Check tests") : after === 2 ? `❯ Check tests\n${box("")}` : after === 3 ? `❯ Check tests\n${box("/review checkout")}` : after === 4 ? `❯ Check tests\n❯ /review checkout\n${box("")}` : box("Check tests\n/review checkout"),
+      (after) => after < 2 ? { status: "idle", mark: "1" } : after < 5 ? { status: "working", mark: "2" } : { status: "idle", mark: "3" });
+    const r1 = crypto.randomUUID(), r2 = crypto.randomUUID();
+    expect((await talk.message("p", { request: r1, text: "Check tests", files: [], conversation: null })).result).toBe("delivered");
+    expect((await talk.message("p", { request: r2, text: "/review checkout", files: [], conversation: null })).result).toBe("delivered");
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered", back: [{ request: r1, text: "Check tests" }, { request: r2, text: "/review checkout" }] });
+  }
+  // 3. Quick resting command whose mark does not change: Stop does not wait for working
+  {
+    const { talk, typed } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("/cost") : box(""),
+      () => ({ status: "idle", mark: "1" }));
+    expect((await talk.message("p", { request: crypto.randomUUID(), text: "/cost", files: [], conversation: null })).result).toBe("delivered");
+    const start = Date.now();
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered" });
+    expect(Date.now() - start).toBeLessThan(500);
+    expect(typed.at(-1)).toEqual({ key: "enter" });
+  }
+  // 4. A message that the runtime never heard to begin a turn, and a command after it: every Stop waits only for what is left of the three seconds since that message
+  {
+    const { talk, typed } = pane("claude", (after) => after === 0 ? box("") : after === 1 ? box("Look again") : after === 2 ? `❯ Look again\n${box("")}` : after === 3 ? `❯ Look again\n${box("/cost")}` : `❯ Look again\n${box("")}`,
+      () => ({ status: "idle", mark: "1" }));
+    expect((await talk.message("p", { request: crypto.randomUUID(), text: "Look again", files: [], conversation: null })).result).toBe("delivered");
+    const sent = Date.now();
+    expect((await talk.message("p", { request: crypto.randomUUID(), text: "/cost", files: [], conversation: null })).result).toBe("delivered");
+    await Bun.sleep(sent + 2_000 - Date.now());
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered" });
+    expect(Date.now() - sent).toBeLessThan(3_500);
+    const again = Date.now();
+    expect(await talk.stop("p", { request: crypto.randomUUID() })).toMatchObject({ result: "delivered" });
+    expect(Date.now() - again).toBeLessThan(500);
+    expect(typed.at(-1)).toEqual({ key: "enter" });
+  }
 }, 20_000);

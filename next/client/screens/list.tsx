@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings } from "lucide-react";
+import { ChevronDown, ChevronRight, GitBranch, Monitor, PanelLeft, Pin, Plus, Settings, Undo2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Pane, Status, Workspace } from "../../protocol/v1.ts";
 import { Edge, useSize } from "../edge.tsx";
@@ -8,43 +8,44 @@ import { later } from "../later.ts";
 import type { ScreenProps } from "../main.tsx";
 import { type Choice, More } from "../more.tsx";
 import { joins } from "../moves.ts";
-import { SettingsLink, TOOL, useNarrow } from "../parts.tsx";
+import { Mark, SettingsLink, TOOL, useNarrow, useUpdates } from "../parts.tsx";
 import type { PcView } from "../pc.ts";
-import { canBegin, isAway, isOn, linkTo, ownOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
+import { canBegin, isAway, isOn, linkTo, needs, ownOf, panesOf as panesNow, pcAt, pcOf, pinsIn, shownOf, tabOf, todays, workspacesOf } from "../pcs.ts";
+import { placings } from "../placing.ts";
 import { PullMark } from "../pull.tsx";
-import { isRead } from "../read.ts";
+import { standOf } from "../read.ts";
 import { oldName, recall, remember } from "../remember.ts";
 import { Restarted } from "../restarted.tsx";
 import { saved } from "../settings.ts";
 import sheep from "../sheep.svg?no-inline";
 import { use, used } from "../used.ts";
-import { FIRST_HERE, HOME, isOwn, PAGE, settingsAt, today } from "../way.ts";
+import { choosePc, FIRST_HERE, HOME, isOwn, PAGE, settingsAt, today } from "../way.ts";
 import { useAway } from "../why.tsx";
 import { t } from "../words.ts";
-import { type Branch, branchNote, nameOf, pinnedFirst, treeOf, viewed } from "../workspaces.ts";
+import { type Branch, branchNote, nameOf, onOf, pinnedFirst, treeOf, viewed } from "../workspaces.ts";
 import { Agents } from "./agents.tsx";
-import { Behind, BUTTON, keyOf, openIn, type Place, ROW, SIGN, SMALL, State, TREE, troubleIn } from "./rows.tsx";
+import { Asks, Behind, BUTTON, keyOf, openIn, type Place, ROW, SIGN, SMALL, State, TREE, troubleIn } from "./rows.tsx";
 
-const useNotice = later(() => import("../notice.tsx"));
 /** Whoever knows the earlier screens is told once that these are new. */
 // who has seen no pane in the earlier screens does not know them; a browser that keeps nothing cannot say, and would be told at every load
 const KNOWS_EARLIER = recall("ovis:last-viewed-pane") !== null;
 if (FIRST_HERE && !KNOWS_EARLIER) remember("ovis:next-told", "1");
 const NEW_HERE = FIRST_HERE && KNOWS_EARLIER && recall("ovis:next-told") === null;
 
-/** What a right click and a resting finger have for a row, and what is left of the accounts; main.tsx fetches both after the list, also while that is folded. */
-export const useListMenu = later(() => import("./list-menu.tsx")), useUsage = later(() => import("../usage.tsx"));
+/** What a right click and a resting finger have for a row, what is left of the accounts, and the line at the foot; main.tsx fetches them after the list, also while that is folded: after an update they are gone, and that line says so. */
+export const useListMenu = later(() => import("./list-menu.tsx")), useUsage = later(() => import("../usage.tsx")), useNotice = later(() => import("../notice.tsx"));
 
 /** A row that opens something, and is lit while that is open. */
 const OPENS = "hover:bg-row-hover aria-[current]:bg-row aria-[current]:font-semibold aria-[current]:text-strong";
 
 /** The workspaces of every PC with their worktrees, and below them every agent. `chosen` is the pane shown beside it, and `hide` folds the list away. */
-export function List({ pcs: all, outbox, read, chosen, covered, hide }: ScreenProps & { chosen?: string | undefined; hide?: (() => void) | undefined }) {
+export function List({ pcs: all, outbox, drafts, read, chosen, covered, hide }: ScreenProps & { chosen?: string | undefined; hide?: (() => void) | undefined }) {
   const pcs = shownOf(all), own = ownOf(all);
   // nobody knows what an agent does on a PC that is off
   const panesOf = (pc: PcView, workspace: Workspace): Pane[] => panesNow(pc, workspace).map((pane) => isAway(all, pc) ? { ...pane, status: "idle", failed: false, background: false, since: undefined } : pane);
   const sent = useSyncExternalStore(outbox.subscribe, outbox.items);
   const seen = useSyncExternalStore(read.subscribe, read.panes);
+  useSyncExternalStore(placings.subscribe, placings.now);
   /** What is looked for; null while nobody looks for anything. */
   const [wanted, setWanted] = useState<string | null>(null);
   const [isOpen, fold] = useFolds(), menu = useListMenu(false), usage = useUsage(), why = useAway();
@@ -52,7 +53,7 @@ export function List({ pcs: all, outbox, read, chosen, covered, hide }: ScreenPr
   const isUnfolded = (pc: PcView, { id, repo }: Workspace): boolean => isOpen(`${pc.address}|${id}`, recall(`ovis:worktree-group-collapsed:${oldName(pc.address)}:${repo?.id}`) !== "1");
   /** What the menu of a row is known by. A device that may only watch gets none, but to hide a PC. */
   const menuOf = (kind: "pc" | "workspace" | "agent", pc: PcView, id = ""): string | undefined => (kind === "pc" && pc.id !== null || isOn(pc) && canBegin(all, pc)) ? `${kind}:${pc.address}|${id}` : undefined;
-  const narrow = useNarrow();
+  const narrow = useNarrow(), updates = useUpdates(narrow && covered && all.some((one) => one.connection === "live" && !one.watch));
   /** How high the workspaces are above the agents, once somebody moved the edge between them. */
   const [height, resize] = useSize("ovis:next-folders-height", "ovis:sidebar-split");
   /** One that stands alone needs no name, but for another one than the PC the page came from. */
@@ -70,12 +71,12 @@ export function List({ pcs: all, outbox, read, chosen, covered, hide }: ScreenPr
   useLayoutEffect(() => { if (word) for (const half of list.current?.querySelectorAll(".scrolls") ?? []) half.scrollTop = 0; }, [word, list]);
   const branchesOf = (pc: PcView): Branch[] => treeOf(workspacesOf(pc).filter((workspace) => panesOf(pc, workspace).length > 0));
   /** A workspace that is found by its own name or branch brings its worktrees along, and their agents. */
-  const along = new Set(word ? pcs.flatMap(branchesOf).filter(({ workspace }) => [workspace.name, workspace.branch, ...pullsOf(workspace)].some((text) => text?.toLowerCase().includes(word))).flatMap(({ under }) => under) : []);
-  const fits = ({ pc, workspace, pane }: Place): boolean => !word || along.has(workspace) || [pane.title, pane.topic, tabOf(pc, pane)?.name, pane.agent?.name, workspace.name, workspace.branch, ...pullsOf(workspace), pc.name].some((text) => text?.toLowerCase().includes(word));
+  const along = new Set(word ? pcs.flatMap(branchesOf).filter(({ workspace }) => [workspace.name, onOf(workspace), ...pullsOf(workspace)].some((text) => text?.toLowerCase().includes(word))).flatMap(({ under }) => under) : []);
+  const fits = ({ pc, workspace, pane }: Place): boolean => !word || along.has(workspace) || [pane.title, pane.topic, pane.folder.split(/[\\/]/).at(-1), tabOf(pc, pane)?.name, pane.agent?.name, workspace.name, onOf(workspace), ...pullsOf(workspace), pc.name].some((text) => text?.toLowerCase().includes(word));
   const allOf = (pc: PcView, workspace: Workspace): Place[] => panesOf(pc, workspace).map((pane) => ({ pc, workspace, pane })), placesOf = (pc: PcView, workspace: Workspace): Place[] => allOf(pc, workspace).filter(fits);
   const places = pcs.flatMap((pc) => workspacesOf(pc).flatMap((workspace) => placesOf(pc, workspace)));
   /** Finished and looked at on this device is as good as at rest. */
-  const statusOf = ({ pc, pane }: Place): Status => isRead(seen, `${pc.address}|${pane.id}`, pane) ? "idle" : pane.status;
+  const statusOf = ({ pc, pane }: Place): Status => standOf(seen, `${pc.address}|${pane.id}`, pane);
   const everyone = places.filter(({ pane }) => pane.agent), pins = pinsIn(all);
   const pinnedOn = (pc: PcView): string[] => pins.flatMap(({ on, kind, id }) => on === pc && kind === "workspace" ? [id] : []);
   // what is looked for shows also where it was folded away; a phone has less room for both, so it has a fold of its own
@@ -95,18 +96,20 @@ export function List({ pcs: all, outbox, read, chosen, covered, hide }: ScreenPr
     };
     const first = [...own, ...hidden].filter(({ pane }) => pane.agent).sort((a, b) => urgency(a) - urgency(b))[0];
     const lit = own.some((each) => keyOf(each) === chosen), sign = `flex-none ${lit ? "text-strong" : "text-dim"}`;
-    return <a href={linkTo(pc, opens.pane.id)} data-menu={menuOf("workspace", pc, workspace.id)} title={[workspace.folder, workspace.branch].filter(Boolean).join(" · ") || undefined} aria-current={lit ? "page" : undefined}
-      className={`peer ${ROW} ${OPENS} touch:min-h-11 ${place === "under" ? "min-h-6.5 pl-8 text-name" : "min-h-7 text-text"}`}>
+    const ofRow = menuOf("workspace", pc, workspace.id);
+    return <><a href={linkTo(pc, opens.pane.id)} data-menu={ofRow} title={[nameOf(workspace), workspace.folder, onOf(workspace)].filter(Boolean).join(" · ") || undefined} aria-current={lit ? "page" : undefined}
+      className={`peer ${ROW} ${OPENS} touch:min-h-11 ${menu && ofRow ? "touch:pr-11" : ""} ${place === "under" ? "min-h-6.5 pl-8 text-name" : "min-h-7 text-text"}`}>
       {/* where others are under it, its sign is the button that folds them */}
-      {place === "under" ? <GitBranch size={14} className={sign} /> : <span className={SIGN}>{place === "top" && (workspace.repo?.linked ? <GitBranch size={15} className={sign} /> : <Tag id={workspace.id} />)}</span>}
+      {/* of a worktree: the agent a press on it opens, as today's list has it */}
+      {place === "under" ? opens.pane.agent ? <Mark agent={opens.pane.agent} size={14} tint="text-text" /> : <GitBranch size={14} className={sign} /> : <span className={SIGN}>{place === "top" && (workspace.repo?.linked ? <GitBranch size={15} className={sign} /> : <Tag id={workspace.id} />)}</span>}
       <span className="title min-w-0 truncate leading-5">{nameOf(workspace)}</span>
       {folded.length > 0 && <small className={`flex-none tabular-nums ${SMALL} ${lit ? "text-dim" : "text-faint"}`}>+{folded.length}</small>}
-      <Behind lit={lit}>{branchNote(workspace)}</Behind>
+      <Behind lit={lit}>{workspace.detached ? t.detached : branchNote(workspace)}</Behind>
       {pinnedOn(pc).includes(workspace.id) && <Pin size={12} className="flex-none text-faint" role="img" aria-label={t.pinned} />}
       {workspace.pulls && <PullMark pulls={workspace.pulls} small />}
       {/* its place is kept, so that what stands before it stands in one line */}
       <span className="grid min-w-3 flex-none">{first && <State place={first} status={statusOf(first)} sent={sent} />}</span>
-    </a>;
+    </a>{menu && ofRow && <Asks name={nameOf(workspace)} of={ofRow} />}</>;
   };
   /** What there is to show of a workspace: all of it, or what fits what is looked for, below it. */
   const fitsOf = (pc: PcView, { workspace, under }: Branch): Branch[] => {
@@ -117,16 +120,16 @@ export function List({ pcs: all, outbox, read, chosen, covered, hide }: ScreenPr
 
   const on = pcAt(all, chosen) ?? own, keys = written("search")?.replaceAll("+", " ").replace("Shift", "⇧");
   const plus = isOn(on) && canBegin(all, on) && <a className={`${BUTTON} text-dim`} href={`${HOME}${on.address}/new`} aria-label={t.newWork} title={t.newWork}><Plus size={16} /></a>;
-  const folds = hide && <button type="button" {...use("sidebar_by_button")} className={`${BUTTON} text-dim`} aria-label={t.hideList} title={t.hideList} onClick={hide}><PanelLeft size={16} /></button>;
+  const folds = hide && <button type="button" {...use("sidebar_by_button")} className={`${BUTTON} text-dim`} aria-label={t.hideList} title={written("list", t.hideList)} onClick={hide}><PanelLeft size={16} /></button>;
   if (own.connection === "signed_out") return <section className="list h-full bg-chrome p-2">{folds && <div className="flex justify-end">{folds}</div>}<p className="p-6">{t.signIn} <a className="text-accent" href={today()}>{t.openOvis}</a></p></section>;
   return (
     <section ref={list} tabIndex={-1} className="list flex h-full min-h-0 flex-col border-hair bg-chrome pl-safe text-sm outline-none max-wide:border-r touch:text-base" aria-label={t.workspaces}>
-      {narrow && <Restarted pcs={all} />}
-      {menu && <menu.ListMenu {...{ pcs: all, fold }} chosen={covered ? undefined : chosen} isOpen={word ? undefined : isUnfolded} />}
+      {narrow && <Restarted pcs={all} inList />}
+      {menu && <menu.ListMenu {...{ pcs: all, list, drafts, fold }} chosen={covered ? undefined : chosen} isOpen={word ? undefined : isUnfolded} />}
       <div className="flex flex-none items-center gap-1 px-2 py-2 touch:pt-2.5">
         <label className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-2 rounded-md bg-row-hover px-2 text-faint outline-accent has-[input:focus]:outline-1 touch:h-11">
           <img src={sheep} alt="" width={16} height={16} className="flex-none" />
-          <input ref={field} type="search" data-sought={wanted === null ? undefined : ""} className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint touch:text-lg" value={wanted ?? ""} placeholder={t.searchOvis} aria-label={t.search}
+          <input ref={field} type="search" data-sought={wanted === null ? undefined : ""} className="h-full min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint touch:text-field" value={wanted ?? ""} placeholder={t.searchOvis} aria-label={t.search} title={written("search", t.search)}
             onFocus={({ relatedTarget }) => { if (relatedTarget) before.current = relatedTarget as HTMLElement; setWanted(wanted ?? ""); }} onBlur={() => { if (wanted === "") setWanted(null); }} onChange={({ target: { value } }) => { if (!wanted && value !== "") used("sidebar_filter"); setWanted(value); }}
             onKeyDown={({ key, nativeEvent, currentTarget }) => {
               if (nativeEvent.isComposing || nativeEvent.keyCode === 229) return;
@@ -178,8 +181,9 @@ export function List({ pcs: all, outbox, read, chosen, covered, hide }: ScreenPr
       </div>
       {everyone.length > 0 && <Edge way="down" label={t.agentsHeight} size={height} least={90} most={(room) => room - 90} resize={resize} onMove={() => { if (!isOpen(half)) fold(half, true); }}
         className="relative z-10 h-px flex-none cursor-row-resize bg-line outline-none before:absolute before:inset-x-0 before:-top-1 before:h-2 hover:bg-line-strong focus-visible:bg-accent active:bg-accent touch:before:inset-x-[calc(50%-3rem)] touch:before:-top-6 touch:before:h-8 touch:after:absolute touch:after:top-1/2 touch:after:left-1/2 touch:after:h-1 touch:after:w-8 touch:after:-translate-1/2 touch:after:rounded-full touch:after:bg-line-strong" />}
-      {everyone.length > 0 && <Agents places={everyone} pinned={pins.flatMap(({ on, kind, id }) => kind === "pane" ? everyone.filter(({ pc, pane }) => pc === on && todays(pane) === id).map(keyOf) : [])} searching={word !== ""} open={agents} turn={() => fold(half, !isOpen(half))} menuOf={({ pc, pane }) => menuOf("agent", pc, pane.id)} {...{ statusOf, chosen, sent, isOpen, fold }} />}
+      {everyone.length > 0 && <Agents places={everyone} pinned={pins.flatMap(({ on, kind, id }) => kind === "pane" ? everyone.filter(({ pc, pane }) => pc === on && todays(pane) === id).map(keyOf) : [])} searching={word !== ""} open={agents} turn={() => fold(half, !isOpen(half))} menuOf={({ pc, pane }) => menuOf("agent", pc, pane.id)} {...{ statusOf, chosen, sent, isOpen, fold }} asks={menu !== null} />}
       {notice && !away && <notice.Notice pc={own} pcs={all} newHere={NEW_HERE} />}
+      {narrow && covered && updates && <updates.UpdatesRow pcs={all} current={on} />}
       <footer className="flex-none border-t border-line pb-safe">
         <div className="relative flex h-9.5 items-center pr-2 pl-1.75 touch:h-14 touch:pl-1">
           <SettingsLink size={16} on={all.some(({ connection }) => connection === "live")} />
@@ -194,7 +198,7 @@ export function List({ pcs: all, outbox, read, chosen, covered, hide }: ScreenPr
 /** The other PCs: a press goes to what was open last on one, or to new work where nothing is; one that is off and of which nothing is known leads nowhere. It says on which one is, where that is not the PC the page came from. */
 function PcButton({ all, pcs, on, own, backAt }: { all: readonly PcView[]; pcs: readonly PcView[]; on: PcView; own: PcView; backAt: (pc: PcView) => Place | undefined }) {
   const hint = (pc: PcView): string => {
-    const waiting = workspacesOf(pc).flatMap((workspace) => panesNow(pc, workspace)).filter(({ agent, status, failed }) => agent && (status === "blocked" || failed)).length;
+    const waiting = workspacesOf(pc).flatMap((workspace) => panesNow(pc, workspace)).filter((pane) => pane.agent && (needs(pane) || pane.failed)).length;
     return isAway(all, pc) ? pc.connection === "update" ? t.updateOvis : t.connection[pc.connection] : waiting > 0 ? t.needYou(waiting) : "";
   };
   return <More label={t.pcsNow(on.name)} align="start" look={on === own ? `${TOOL} text-dim aria-expanded:bg-hover` : "flex h-8.5 max-w-28 min-w-8.5 flex-none items-center gap-1.5 rounded-sm px-2.25 text-accent hover:bg-hover aria-expanded:bg-hover touch:h-11 touch:px-3.25"}
@@ -203,6 +207,7 @@ function PcButton({ all, pcs, on, own, backAt }: { all: readonly PcView[]; pcs: 
         const place = backAt(pc), leads = place ? { href: linkTo(pc, place.pane.id) } : isOn(pc) && canBegin(all, pc) ? { href: `${HOME}${pc.address}/new` } : { off: true };
         return { icon: Monitor, label: pc.name, hint: hint(pc), on: pc === on, ...leads, ...index === 0 ? { part: t.pcs } : {} };
       }),
+      ...choosePc ? [{ icon: Undo2, label: t.otherPcs, part: "", act: choosePc }] : [],
       ...own.watch ? [] : [{ icon: Plus, label: t.addPc, part: "", href: settingsAt("environments") }, { icon: Settings, label: t.managePcs, href: settingsAt("environments") }],
     ]} />;
 }

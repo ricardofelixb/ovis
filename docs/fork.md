@@ -1,6 +1,17 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `5d19fcc66cfcd4c53c03446207996cc06600d6be`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `6081d20e722360191711a0213ce39a703b055cee`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to 6081d20e7
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/status.ts` | Keep the fork's named `StatusHubOptions` and helper mute policy. Add upstream's `answersAlone` callback to `apps/host/core/status-hub-options.ts` and pass it to push. |
+| `next/protocol/v1.ts` | Keep upstream's schema split from `7e999cb55`. Move the fork's optional `paneMuted` field to `next/protocol/v1-first.ts`, where both the client and server now read it. |
+| `next/server/index.ts` | Keep the fork's `muteFields` hook alongside upstream's workspace pull request preference. |
+| `next/server/list.ts` | Keep `paneMuted` in the pane projection and take upstream's `asksPulls` callback. |
+
+Upstream's notification answers and workspace pull request preference do not replace the fork's `Mute sub-agents` or cross-account inbox. The lockfile did not change upstream and the fork's Notes entries still install with Bun 1.5.0 in frozen mode.
 
 ## Upstream sync to 5d19fcc66
 

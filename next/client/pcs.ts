@@ -1,5 +1,6 @@
 import { panesIn } from "../protocol/shape.ts";
 import type { Pane, Pc, Pin, Question, Stopped, Tab, Workspace } from "../protocol/v1.ts";
+import { onClosed } from "./closed.ts";
 import { keep } from "./kept.ts";
 import { isSaid, PcConnection, type PcKept, type PcView } from "./pc.ts";
 import { standing } from "./placing.ts";
@@ -29,6 +30,7 @@ export class Pcs {
     this.#open();
     reached?.follow(this.#open);
     onHidden(this.#tell);
+    onClosed((address, panes, tabs) => { for (const connection of this.#connections.values()) connection.drop(address, [...panes.map((id) => `pane:${id}`), ...tabs.map((id) => `tab:${id}`)]); });
     // why a PC is not reached is another matter then
     for (const turned of ["online", "offline"]) window.addEventListener(turned, this.#tell);
   }
@@ -38,7 +40,7 @@ export class Pcs {
     this.#changed.add(changed);
     return () => { this.#changed.delete(changed); };
   };
-  wake(): void { for (const connection of this.#connections.values()) connection.wake(); }
+  wake(anew = false): void { for (const connection of this.#connections.values()) connection.wake(anew); }
 
   /** Writes down what the PCs show, at once: a page put away may never come back. */
   keepNow = (): void => {
@@ -83,9 +85,12 @@ export class Pcs {
     const views = this.#reached.flatMap(({ address }) => this.#connections.get(address)!.views());
     // on a page that a PC serves two may say the same of themselves, as a copied machine does, and both are shown
     const itself = new Set(reached ? views.flatMap(({ address, server }) => server && isReached(address) ? [server] : []) : []);
-    return views.map((pc) => pc.server && itself.has(pc.server) && !isReached(pc.address) ? { ...pc, twin: true } : pc);
+    return views.map((pc) => pc.server && itself.has(pc.server) && !isReached(pc.address) ? shownAs(pc, { twin: true }) : pc);
   }
 }
+
+/** The same PC, shown otherwise. When it was `seen` last goes on without a new view each time, and so it does here. */
+const shownAs = (pc: PcView, as: Partial<PcView>): PcView => Object.defineProperty({ ...pc, ...as }, "seen", { get: () => pc.seen, enumerable: true });
 
 /** By the old client's name for each; one that was added since stands after those. Of two that go by one name each says the first signs of what it is by itself, four or as many as tell them apart. */
 function arranged(pcs: readonly PcView[]): PcView[] {
@@ -96,7 +101,7 @@ function arranged(pcs: readonly PcView[]): PcView[] {
     if (!pc.server || others.length === 0) return pc;
     let signs = 4;
     while (signs < 12 && others.some(({ server }) => server!.slice(0, signs) === pc.server!.slice(0, signs))) signs += 1;
-    return { ...pc, name: `${pc.name} · ${pc.server.slice(0, signs)}` };
+    return shownAs(pc, { name: `${pc.name} · ${pc.server.slice(0, signs)}` });
   });
 }
 
@@ -114,8 +119,9 @@ export const isOn = ({ connection, brief, cut }: PcView): boolean => connection 
 /** It does not answer, and that is not for this device having no connection: what stood there last asks nobody now. */
 export const isAway = (pcs: readonly PcView[], pc: PcView): boolean => !isOn(pc) && pc.connection !== "connecting" && (isSaid(pc) || pcs.some(isOn));
 
+export const pinKey = ({ pc, kind, id }: Pin): string => JSON.stringify([pc ?? null, kind, id]);
 /** What is pinned, in its order, each with the PC it is on: the one the page belongs to keeps that for all of them, as in today's Ovis. */
-export const pinsIn = (pcs: readonly PcView[]): (Pin & { on: PcView })[] => (pcOf(ownOf(pcs))?.pins ?? []).flatMap((pin) => {
+export const pinsIn = (pcs: readonly PcView[]): (Pin & { on: PcView })[] => standing("pins", pcOf(ownOf(pcs))?.pins ?? [], pinKey).flatMap((pin) => {
   const named = pcs.find(({ id }) => id === (pin.pc ?? null)), on = named?.twin ? pcs.find(({ twin, server }) => !twin && server === named.server) : named;
   return on ? [{ ...pin, on }] : [];
 });
@@ -127,14 +133,14 @@ export const paneOf = ({ entities }: PcView, id: string): Pane | undefined => en
 /** The id by which the pane is told that herdr itself has as `own`, where that is another one: it went to another workspace. */
 export const toldBy = ({ entities }: PcView, own: string): string | undefined => [...entities.values()].find((entity): entity is Pane => entity.kind === "pane" && entity.own === own)?.id;
 export const panesOf = (pc: PcView, workspace: Workspace): Pane[] => workspace.panes.flatMap((id) => paneOf(pc, id) ?? []);
-export const workspacesOf = (pc: PcView): Workspace[] =>
-  (pcOf(pc)?.workspaces ?? []).flatMap((id) => pc.entities.get(`workspace:${id}`) as Workspace | undefined ?? []);
+const named = ({ id }: { id: string }): string => id;
+export const workspacesOf = (pc: PcView): Workspace[] => standing(`${pc.address} workspaces`, (pcOf(pc)?.workspaces ?? []).flatMap((id) => pc.entities.get(`workspace:${id}`) as Workspace | undefined ?? []), named);
 export const tabOf = ({ entities }: PcView, { id }: Pane): Tab | undefined => [...entities.values()].find((entity): entity is Tab => entity.kind === "tab" && panesIn(entity.shape).includes(id));
 export const questionIn = ({ entities }: PcView, pane: string): Question | undefined =>
   [...entities.values()].find((entity): entity is Question => entity.kind === "question" && entity.pane === pane);
 /** Under which its tabs are given another order. */
 export const orderOf = (pc: PcView, workspace: Workspace): string => `${pc.address}|${workspace.id}`;
-export const tabsOf = (pc: PcView, workspace: Workspace): Tab[] => standing(orderOf(pc, workspace), workspace.tabs.flatMap((id) => pc.entities.get(`tab:${id}`) as Tab | undefined ?? []));
+export const tabsOf = (pc: PcView, workspace: Workspace): Tab[] => standing(orderOf(pc, workspace), workspace.tabs.flatMap((id) => pc.entities.get(`tab:${id}`) as Tab | undefined ?? []), named);
 /** What is left beside `pane`, which ended: in its tab, or else in the next one or the one before, as they stood while it `was` there, or in a newer one. undefined: nothing in its workspace. */
 export function besideOf(was: PcView, now: PcView, pane: string): string | undefined {
   const workspace = workspacesOf(was).find(({ panes }) => panes.includes(pane)), tabs = workspace ? tabsOf(was, workspace).map(({ shape }) => panesIn(shape)) : [];
@@ -142,18 +148,22 @@ export function besideOf(was: PcView, now: PcView, pane: string): string | undef
   const left = [...tabs.slice(at), ...tabs.slice(0, at).reverse(), newer].map((panes) => panes.filter((id) => paneOf(now, id)));
   return lastOf(now.address, left.find((panes) => panes.length > 0) ?? []);
 }
-/** Where a window goes that was not told where: to the pane that was looked at last on this device, of those there are; where these screens are new to it, to the one today's showed last; else to the first agent of its own PC, or its first terminal. */
-export function lastLooked(pcs: readonly PcView[]): string | undefined {
+/** Where a window goes that was not told where: to the pane that was looked at last on this device, of those there are; where these screens are new to it, to the one today's showed last; else to the first agent of its own PC, or its first terminal. `waits`: wait for a PC that is still connecting instead of skipping to an earlier one. */
+export function lastLooked(pcs: readonly PcView[], waits = true): string | undefined {
   // the page's own PC comes back first, and says a moment later how the others do
   const page = ownOf(pcs), shown = shownOf(pcs), on = shown.filter((pc) => !isAway(pcs, pc) || (pc.connection === "lost" && page.connection === "live"));
   // on app.ovis.sh somebody chose this PC: a pane of another one is not to stand in its place
-  const all = (!SERVED ? [page] : on.length > 0 ? on : shown).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), own = all.filter(({ pc }) => pc === page);
-  const seen = viewed().map((key) => all.find(({ pc, pane }) => key === `${pc.address}|${pane.id}`)).find(Boolean);
-  if (seen) return linkTo(seen.pc, seen.pane.id);
+  const held = !SERVED ? [page] : on.length > 0 ? on : shown;
+  const all = held.flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), own = all.filter(({ pc }) => pc === page);
+  for (const key of viewed()) {
+    const found = all.find(({ pc, pane }) => key === `${pc.address}|${pane.id}`);
+    if (found) return linkTo(found.pc, found.pane.id);
+    if (waits && pcAt(held, key)?.connection === "connecting") return undefined;
+  }
   // with a `page` it was kept on app.ovis.sh, where each page calls another PC its own
-  const kept = (saved("ovis:selection") ?? {}) as { machine_id?: string; pane_id?: string; page?: string }, there = kept.page === undefined && kept.pane_id ? pcs.find(({ address }) => oldName(address) === (kept.machine_id ?? "local")) : undefined;
+  const kept = (saved("ovis:selection") ?? {}) as { machine_id?: string; pane_id?: string; page?: string }, there = kept.page === undefined && kept.pane_id ? held.find(({ address }) => oldName(address) === (kept.machine_id ?? "local")) : undefined;
   // that PC says what it has a moment after this one
-  if (there?.connection === "connecting") return undefined;
+  if (waits && there?.connection === "connecting") return undefined;
   const found = all.find(({ pc, pane }) => pc === there && [pane.id, pane.own].includes(kept.pane_id)) ?? own.find(({ pane }) => pane.agent) ?? own[0];
   return found && linkTo(found.pc, found.pane.id);
 }
@@ -178,11 +188,13 @@ export const linkTo = (pc: PcView, pane: string, face = faceOf(pc, pane)): strin
 /** Whether new work can be begun on a PC from this device. */
 export const canBegin = (pcs: readonly PcView[], pc: PcView): boolean => !ownOf(pcs).watch && !pc.watch && !isSaid(pc);
 export const linkToNew = (pc: PcView, workspace: string): string => `${HOME}${pc.address}/new/${encodeURIComponent(workspace)}`;
+/** Its agent waits for an answer, though it may go on meanwhile. */
+export const needs = ({ status, asks }: Pane): boolean => status === "blocked" || !!asks;
 /** How many agents go no further until somebody looks, as the title and the icon of the app say it: one that asks, and one whose turn failed. */
-export const inNeed = (pcs: readonly PcView[]): number => shownOf(pcs).filter((pc) => isOn(pc) || pc.connection !== "connecting" && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace))).filter(({ agent, status, failed }) => agent && (status === "blocked" || failed)).length;
+export const inNeed = (pcs: readonly PcView[]): number => shownOf(pcs).filter((pc) => isOn(pc) || pc.connection !== "connecting" && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace))).filter((pane) => pane.agent && (needs(pane) || pane.failed)).length;
 /** Where agents wait for an answer, from `place` (`address|pane`) on and round again, so that one after the other has its turn. On a PC that is hidden they do while somebody is there. */
 export function waitingAfter(pcs: readonly PcView[], place: string | undefined): string[] {
   const there = pcs.find(({ address }) => place?.startsWith(`${address}|`)), other = there?.twin && !isAway(pcs, there) ? there.server : undefined, shown = shownOf(pcs).filter(({ server }) => !other || server !== other);
   const all = pcs.filter((pc) => (pc === there || shown.includes(pc)) && !isAway(pcs, pc)).flatMap((pc) => workspacesOf(pc).flatMap((workspace) => panesOf(pc, workspace)).map((pane) => ({ pc, pane }))), here = all.findIndex(({ pc, pane }) => `${pc.address}|${pane.id}` === place);
-  return [...all.slice(here + 1), ...all.slice(0, Math.max(0, here))].filter(({ pane }) => pane.agent && pane.status === "blocked").map(({ pc, pane }) => linkTo(pc, pane.id));
+  return [...all.slice(here + 1), ...all.slice(0, Math.max(0, here))].filter(({ pane }) => pane.agent && needs(pane)).map(({ pc, pane }) => linkTo(pc, pane.id));
 }

@@ -1,8 +1,11 @@
 import { type CSSProperties, memo, type ReactNode, useEffect, useRef, useState } from "react";
-import type { Token } from "../chat/code.tsx";
+import type { Token } from "../chat/colours.ts";
+import type { Mark } from "./marked.ts";
+import "../chat/code.css";
+import "./lines.css";
 
-/** A line as it is drawn: its number, its text or that in its colours, and whether it came or went. */
-export interface Line { n: number; text: string | readonly Token[]; sign?: "+" | "-" }
+/** A line as it is drawn: its number, its text or that in its colours, whether it came or went, and which part of it changed. */
+export interface Line { n: number; text: string | readonly Token[]; sign?: "+" | "-"; mark?: Mark | undefined }
 
 /** So many lines are drawn as one part, which costs nothing until it comes near. */
 const PART = 200;
@@ -19,11 +22,28 @@ export function byLine(tokens: readonly Token[]): Token[][] {
   return lines;
 }
 
+const drawn = (text: Line["text"]): ReactNode => typeof text === "string" ? text : text.map(({ text, type }, i) => type ? <span key={i} className={`c-${type}`}>{text}</span> : text);
+/** The signs of a line between two places, in their colours. */
+function between(text: Line["text"], from: number, to: number): Line["text"] {
+  if (typeof text === "string") return text.slice(from, to);
+  let at = 0;
+  return text.flatMap(({ text, type }) => { const start = at; at += text.length; const part = text.slice(Math.max(0, from - start), Math.max(0, to - start)); return part ? [{ text: part, type }] : []; });
+}
+
 /** A box of lines with numbers and signs that are not copied, for `Parts` of a file with `most` lines. `mark` is the one to show. */
 export function Lines({ most, mark = null, wrap, label, children }: { most: number; mark?: number | null; wrap: boolean; label: string; children: ReactNode }) {
   const box = useRef<HTMLPreElement>(null);
-  useEffect(() => { if (mark !== null) box.current?.querySelector(`[data-n="${mark}"]`)?.scrollIntoView({ block: "center" }); }, [mark]);
-  return <pre ref={box} tabIndex={0} aria-label={label} className={`lines min-h-0 flex-1 overflow-auto overscroll-contain py-2 text-sm/5 outline-none ${wrap ? "wraps" : ""}`} style={{ "--n": `${Math.max(3, String(most).length)}ch` } as CSSProperties}>{children}</pre>;
+  useEffect(() => {
+    const host = box.current, row = mark === null ? null : host?.querySelector<HTMLElement>(`[data-n="${mark}"]`);
+    if (!host || !row) return;
+    const go = (): number => { row.scrollIntoView({ block: row.offsetHeight > host.clientHeight ? "start" : "center" }); return host.scrollTop; };
+    let at = go(), gone = false;
+    const again = (): void => { if (!gone && host.scrollTop === at) at = go(); };
+    void document.fonts?.ready.then(again);
+    document.fonts?.addEventListener("loadingdone", again);
+    return () => { gone = true; document.fonts?.removeEventListener("loadingdone", again); };
+  }, [mark]);
+  return <pre ref={box} tabIndex={0} aria-label={label} className={`lines of-file min-h-0 flex-1 overflow-auto overscroll-contain py-2 text-sm leading-[calc(1.25rem*var(--file-lead))] outline-none ${wrap ? "wraps" : ""}`} style={{ "--n": `${Math.max(3, String(most).length)}ch` } as CSSProperties}>{children}</pre>;
 }
 
 /** `count` lines, each as `line` tells it. */
@@ -39,10 +59,10 @@ const Part = memo(function Part({ from, to, line, late, mark }: { from: number; 
     watch.observe(own.current!);
     return () => watch.disconnect();
   }, [near]);
-  const height = `${(to - from) * 1.25}rem`;
+  const height = `calc(${(to - from) * 1.25}rem * var(--file-lead))`;
   if (!near) return <div ref={own} style={{ height }} />;
-  return <div className="part" style={{ containIntrinsicBlockSize: `auto ${height}` }}>{Array.from({ length: to - from }, (_, i) => {
-    const { n, text, sign } = line(from + i);
-    return <div key={i} data-n={n} data-s={sign} className={n === mark ? "bg-accent-soft" : undefined}>{typeof text === "string" ? text : text.map(({ text, type }, i) => type ? <span key={i} className={`c-${type}`}>{text}</span> : text)}{"\n"}</div>;
+  return <div className="part" style={mark === null ? { containIntrinsicBlockSize: `auto ${height}` } : { contentVisibility: "visible" }}>{Array.from({ length: to - from }, (_, i) => {
+    const { n, text, sign, mark: changed } = line(from + i);
+    return <div key={i} data-n={n} data-s={sign} className={n === mark ? "bg-accent-soft" : undefined}>{changed ? <>{drawn(between(text, 0, changed[0]))}<mark>{drawn(between(text, ...changed))}</mark>{drawn(between(text, changed[1], Infinity))}</> : drawn(text)}{"\n"}</div>;
   })}</div>;
 });

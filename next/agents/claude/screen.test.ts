@@ -2,7 +2,8 @@ import { expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import type { Choice } from "../agent.ts";
 import { UNREADABLE } from "../screen.ts";
-import { input, press, question, readsNow, staysPut, suggestion } from "./screen.ts";
+import { claude } from "./agent.ts";
+import { covers, input, press, question, readsNow, staysPut, suggestion } from "./screen.ts";
 
 const FOLDER = new URL("recordings/", import.meta.url);
 const recorded = (name: string): string => Bun.stripANSI(readFileSync(new URL(name, FOLDER), "utf8")).replaceAll("\r", "");
@@ -202,6 +203,12 @@ it("takes an answered dialog, or one that is only quoted, for none", () => {
   expect(question(`${screen}\n\n${box}`)).toBeNull();
 });
 
+it("knows that Claude makes its conversation shorter by its own line, and not by what an answer says of that", () => {
+  // Claude Code 2.1.357 at `/compact`
+  const at = (line: string): string => `❯ /compact\n\n${line}\n  ⎿  Tip: ← to see all your sessions, on an empty prompt\n\n${"─".repeat(119)}\n❯ \n${"─".repeat(119)}\n  ⏵⏵ bypass permissions on · 1 shell · esc to interrupt · ↓ to manage\n`;
+  expect(["\x1b[38;2;215;119;87m✶ Compacting conversation…\x1b[39m (4s · ↓ 3 tokens)", "· Compacting conversation… (6s · ↓ 3 tokens)", "✻ Working… (4s · ↓ 3 tokens)", "✻ Worked for 0s · done 4:00 PM", "● ✻ Compacting conversation… stands there", "  ✻ Compacting conversation… (4s)"].map((line) => claude.compacts!(at(line)))).toEqual([true, true, false, false, false, false]);
+});
+
 it("tells Claude's own words from typed ones by their colour and by the cursor", () => {
   const on = (letter: string): string => `\x1b[7m${letter}\x1b[0m`, grey = (words: string): string => `\x1b[38;2;95;95;95m${words}\x1b[0m`;
   const boxOf = (name: string) => (line: string): string => readFileSync(new URL(`${name}.ansi`, FOLDER), "utf8").replace(/^❯.*$/m, `❯ ${line}`);
@@ -224,4 +231,33 @@ it("knows from under its box alone that Claude goes on by itself once a limit is
 it("offers to read what waits only while nothing but commands runs, for as long as its record has them", () => {
   const [runs, soon] = ["runs", "soon"].map((name) => recorded(`2.1.357-queued-${name}.ansi`)), keys = "ctrl+x ctrl+s";
   for (const [screen, calls, reads] of [[runs, ["Bash"], keys], [runs, ["Bash", "Bash"], keys], [runs, [], null], [runs, ["Bash", "Agent"], null], [soon, ["Bash"], null], [runs!.replace("Queued · ", ""), ["Bash"], null]] as const) expect([calls, readsNow(screen!, calls)]).toEqual([calls, reads]);
+});
+
+it("recognises Claude's @ file list as covering the screen, and not a + or * in somebody's words or an answer", () => {
+  const rule = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(90)}\x1b[0m`, grey = (line: string): string => `\x1b[0m\x1b[38;2;168;168;168m${line}\x1b[0m`;
+  const at = (rows: readonly string[], typed: string, under = grey("  ⏵⏵ accept edits on (shift+tab to cycle)")): string =>
+    ["❯ HOLD x", "", ...rows, rule, `❯ ${typed}`, rule, under].join("\r\n");
+  // real rows of Claude Code 2.1.355's @ list (grey, right above the box's upper rule, no ❯ until an arrow is pressed)
+  const files = [grey("    + 옛-글/"), grey("    + README.md"), grey("    * Explore (agent)   Fast agent for exploring codebases")];
+  expect(covers(at(files, "@"))).toBe(true);
+  expect(covers(at(files, "check @"))).toBe(true);
+  // matched letters may be bold while the rest of the row stays in the same grey
+  expect(covers(at([`${grey("    + ")}\x1b[1mRE\x1b[0m${grey("ADME.md")}`], "@RE"))).toBe(true);
+  // wrapped description line in the same grey, dim styling, and plain uncolored screen
+  expect(covers(at([...files, grey("                        codebase search")], "@"))).toBe(true);
+  expect(covers(at(["\x1b[2m    + README.md\x1b[0m", "\x1b[2m    * Explore (agent)\x1b[0m"], "@", "  ⏵⏵ accept edits on"))).toBe(true);
+  expect(covers(["❯ HOLD x", "", "    + 옛-글/", "    + README.md", "─".repeat(90), "❯ @", "─".repeat(90), "  ⏵⏵ accept edits on"].join("\r\n"))).toBe(true);
+  // a + or * in somebody's own words or in an answer must not count as such a list
+  expect(covers(at(files, ""))).toBe(false);
+  expect(covers(at(files, "hello"))).toBe(false);
+  expect(covers(at(files, "mail a@b.test"))).toBe(false);
+  expect(covers(at(files, `\x1b[7mT\x1b[0m${grey("ry @README.md")}`))).toBe(false);
+  expect(covers(at(["● Here are the files:", "    + README.md", "    * Explore (agent)"], "@"))).toBe(false);
+  expect(covers(at(["    + README.md", "    * Explore (agent)"], "@"))).toBe(false);
+  expect(covers(at(["\x1b[38;2;255;255;255m\x1b[48;2;50;50;50m    + README.md\x1b[0m"], "@"))).toBe(false);
+  expect(covers(at(["\x1b[38;2;100;220;100m    + README.md\x1b[0m"], "@"))).toBe(false);
+  expect(covers(at([grey("  + README.md"), grey("  * Explore (agent)")], "@"))).toBe(false);
+  expect(covers(at(["✶ Shimmying…"], "@"))).toBe(false);
+  expect(covers(at([], "+ README.md"))).toBe(false);
+  expect(covers(at([], "* Explore"))).toBe(false);
 });
