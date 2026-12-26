@@ -1,4 +1,3 @@
-import { FORK_SHARED_SETTING_KEYS } from "../../packages/protocol/fork/alerts.ts";
 import type { Pc } from "./v1.ts";
 
 /** Every setting name shared across browsers by /api/preferences (locked to packages/protocol/preferences.ts in apps/host/services/next-settings.ts). */
@@ -7,7 +6,8 @@ export const SHARED_PREFERENCE_KEYS = [
   "showThinking", "quickReplies", "showQuickReplies", "showUsage", "showPullRequests", "usageCount",
   "usageGlance", "usageSort", "usageSource", "usageOrder", "usageHidden", "claudeLaunchMode", "codexLaunchMode",
   "claudeLaunchModel", "claudeLaunchEffort", "codexLaunchModel", "codexLaunchEffort", "piApprovals", "agentPermissions", "agentModels", "restoreLostScreen",
-  ...FORK_SHARED_SETTING_KEYS,
+  // Fork key mirrored from packages/protocol/fork/alerts.ts; Next builds on its own.
+  "muteSubAgents",
 ] as const;
 export type SharedPreferenceKey = (typeof SHARED_PREFERENCE_KEYS)[number];
 /** Shared settings written by next/client's Settings screen. */

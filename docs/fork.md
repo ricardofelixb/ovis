@@ -11,7 +11,7 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 | `next/server/index.ts` | Keep the fork's `muteFields` hook alongside upstream's workspace pull request preference. |
 | `next/server/list.ts` | Keep `paneMuted` in the pane projection and take upstream's `asksPulls` callback. |
 
-Upstream's notification answers and workspace pull request preference do not replace the fork's `Mute sub-agents` or cross-account inbox. The Next preferences filter also spreads `FORK_SHARED_SETTING_KEYS` from `packages/protocol/fork/alerts.ts` to keep the mute across shared settings. The lockfile did not change upstream and the fork's Notes entries still install with Bun 1.5.0 in frozen mode.
+Upstream's notification answers and workspace pull request preference do not replace the fork's `Mute sub-agents` or cross-account inbox. The Next preferences filter also mirrors `muteSubAgents` from `packages/protocol/fork/alerts.ts` to keep the mute across shared settings. The host's exact-key type check enforces the match without adding a dependency outside Next. The lockfile did not change upstream and the fork's Notes entries still install with Bun 1.5.0 in frozen mode.
 
 ## Upstream sync to 5d19fcc66
 
