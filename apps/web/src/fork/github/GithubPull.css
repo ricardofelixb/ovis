@@ -141,6 +141,7 @@
 .fork-github-reviewers .is-requested svg { color: var(--status-working); }
 
 .fork-github-body {
+  min-width: 0;
   margin-top: var(--space-4);
   padding-top: var(--space-4);
   border-top: var(--hairline) solid var(--border);
@@ -292,6 +293,7 @@
 
 .fork-github-text,
 .fork-github-review-body {
+  min-width: 0;
   padding: var(--space-2) var(--space-3);
   overflow-wrap: anywhere;
 }
@@ -364,7 +366,76 @@
 .fork-github-hunk > .is-removed { background: var(--status-blocked-tint); }
 
 .fork-github-replies { padding: var(--space-2) var(--space-3); }
+.fork-github-replies > li { min-width: 0; }
 .fork-github-replies .fork-github-text { padding: var(--space-1) 0 0; }
+
+.fork-github-markdown {
+  min-width: 0;
+}
+
+.fork-github-markdown > .markdown,
+.fork-github-markdown > .fork-github-details,
+.fork-github-details-body > .markdown,
+.fork-github-details-body > .fork-github-details {
+  margin-bottom: var(--space-3);
+}
+
+.fork-github-markdown > :last-child,
+.fork-github-details-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* GitHub table cells use `<br>` for multi-line values; keep measure cells single-line. */
+.fork-github-markdown .markdown th,
+.fork-github-markdown .markdown td {
+  white-space: pre-line;
+}
+
+.fork-github-markdown .markdown td.is-measure {
+  white-space: nowrap;
+}
+
+.fork-github-details {
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.fork-github-details > summary {
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-elevated);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .fork-github-details > summary:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.fork-github-details > summary:focus-visible {
+  outline-offset: var(--ring-inset-offset);
+}
+
+.fork-github-details[open] > summary {
+  border-bottom: var(--hairline) solid var(--border);
+}
+
+.fork-github-details > summary a {
+  color: var(--accent);
+}
+
+.fork-github-details > summary code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.fork-github-details-body {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+}
 
 /* Reserve room for coarse-pointer hit boxes and focus rings inside the horizontal scroller. */
 .fork-github-tabs {
