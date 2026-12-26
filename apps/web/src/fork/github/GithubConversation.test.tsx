@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { act } from "react";
 import type { GithubEntry, GithubPullDetail } from "../../../../../packages/protocol/github.ts";
 import { actUntil, openPage, type Page } from "../../lib/page.fixture.ts";
@@ -22,6 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  setSystemTime();
   await page.close();
   forgetGithubPages();
   setPullLinkOpener(null);
@@ -47,12 +48,13 @@ const VERCEL_COMMENT = [
   "",
   "| Project | Deployment | Actions | Updated (UTC) |",
   "| :--- | :----- | :------ | :------ |",
-  '| <a href="https://vercel.com/banx-hogs-projects/banx-app-admin-cpmz"><sup><img src="https://vercel.com/api/www/avatar?projectId=prj_PuEs24VnxqY3EHcNRI5cmXdsmTVR&teamId=team_yEtP0TkZDDFcTqMfomnZwn75&s=32" width="16" height="16" align="middle" alt="" /></sup></a> [banx-app-admin-cpmz](https://vercel.com/banx-hogs-projects/banx-app-admin-cpmz) | ![Skipped](https://vercel.com/static/status/skipped.svg) [Skipped](https://vercel.com/dep-1)<br/>![Skipped](https://vercel.com/static/status/skipped.svg) [Skipped](https://vercel.com/dep-2) | | Dec 25, 2026 11:20pm |',
+  '| <a href="https://vercel.com/banx-hogs-projects/banx-app-admin-cpmz"><sup><img src="https://vercel.com/api/www/avatar?projectId=prj_PuEs24VnxqY3EHcNRI5cmXdsmTVR&teamId=team_yEtP0TkZDDFcTqMfomnZwn75&s=32" width="16" height="16" align="middle" alt="" /></sup></a> [banx-app-admin-cpmz](https://vercel.com/banx-hogs-projects/banx-app-admin-cpmz) | ![Skipped](https://vercel.com/static/status/skipped.svg) [Skipped](https://vercel.com/dep-1)<br/>![Skipped](https://vercel.com/static/status/skipped.svg) [Skipped](https://vercel.com/dep-2) | | <relative-time datetime="2026-12-26T17:49:48.333Z">Dec 26, 2026 5:49pm UTC</relative-time> |',
   "",
   "</details>",
 ].join("\n");
 
 test("renders Vercel bot comments without raw reference metadata, raw inline HTML, or stray image bangs", async () => {
+  setSystemTime(new Date("2026-12-26T18:49:48.333Z"));
   await page.render(<SettingsProvider><GithubConversation entries={[commentEntry(VERCEL_COMMENT)]} /></SettingsProvider>);
 
   const text = page.one(".fork-github-text").textContent ?? "";
@@ -83,6 +85,7 @@ test("renders Vercel bot comments without raw reference metadata, raw inline HTM
   ]);
   expect(cells[1]!.textContent).not.toContain("!");
   expect(cells[1]!.textContent).toContain("\n");
+  expect(cells[3]!.textContent).toBe(new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-1, "hour"));
 });
 
 test("renders PR descriptions, review summaries, and thread replies with GitHub markdown and collapsible details", async () => {
@@ -109,6 +112,7 @@ test("renders PR descriptions, review summaries, and thread replies with GitHub 
       "[meta]: #hidden-payload",
       "<!-- template comment -->",
       "Summary with <b>bold</b> and <code>inline</code>.",
+      'Released at <local-time>5:49pm UTC</local-time> <g-emoji alias="rocket">🚀</g-emoji>.',
       "",
       "<details open>",
       "<summary><strong>Checklist</strong></summary>",
@@ -186,6 +190,7 @@ test("renders PR descriptions, review summaries, and thread replies with GitHub 
   expect(body.textContent).not.toContain("<b>");
   expect(body.querySelector("strong")?.textContent).toBe("bold");
   expect(body.querySelector("code")?.textContent).toBe("inline");
+  expect(body.textContent).toContain("Released at 5:49pm UTC 🚀.");
   const details = body.querySelector<HTMLDetailsElement>("details")!;
   expect(details).not.toBeNull();
   expect(details.open).toBe(true);

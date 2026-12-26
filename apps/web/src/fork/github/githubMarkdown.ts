@@ -18,6 +18,7 @@ import {
   type GithubMarkdownSection,
   type HtmlFragmentContext,
 } from "./githubMarkdownHtml.ts";
+import { ago } from "./relativeTime.ts";
 
 export type { GithubHtmlTableCell, GithubHtmlTableRow, GithubMarkdownSection };
 
@@ -32,11 +33,12 @@ const STRONG_TAGS = new Set(["b", "strong"]);
 const EM_TAGS = new Set(["i", "em"]);
 const DEL_TAGS = new Set(["s", "del", "strike"]);
 const CODE_TAGS = new Set(["code", "kbd", "samp", "var", "tt"]);
+const RELATIVE_TIME_TAGS = new Set(["relative-time", "time-ago", "time-until"]);
 const CELL_BREAK_BLOCKS = new Set(["p", "div", "li", "summary", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const ICON_URL_RE = /\.(?:svg|ico)(?:[?#]|$)|\/(?:status|icons?|badges?|avatars?)\b|shields\.io/i;
 const TRANSPARENT_INLINE_TAGS = new Set([
   "sup", "sub", "span", "small", "ins", "mark", "u", "font", "abbr", "cite", "q",
-  "picture", "source", "time", "label", "nobr", "big", "bdi", "bdo", "dfn", "wbr",
+  "picture", "source", "time", "label", "nobr", "big", "bdi", "bdo", "dfn", "wbr", "local-time", "g-emoji",
 ]);
 const HTML_ENTITY = /&(?:#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi;
 const TAG_RE = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)([\s\S]*?)\/?>$/;
@@ -137,6 +139,7 @@ function trimEdgeSpaces(nodes: InlineNode[], trimNewlines = false): InlineNode[]
 
 type InlineHolder =
   | { kind: "strong" | "em" | "del" | "code"; tag: string; children: InlineNode[] }
+  | { kind: "relative-time"; tag: string; datetime: string | undefined; children: InlineNode[] }
   | { kind: "link"; tag: string; href: string | null; title: string | null; children: InlineNode[]; hasFallbackImage?: boolean };
 
 const MD_HOLDERS: Record<string, "strong" | "em" | "del"> = { strong_open: "strong", em_open: "em", s_open: "del" };
@@ -176,7 +179,13 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
     inc(holder.tag, 1);
   };
 
-  const emitClosed = (holder: InlineHolder): void => {
+  const emitClosed = (holder: InlineHolder, matched = false): void => {
+    if (holder.kind === "relative-time") {
+      // An implicit close may include prose after an unclosed opener, so keep its children.
+      if (matched && holder.datetime !== undefined) push({ type: "text", value: ago(holder.datetime) });
+      else for (const child of holder.children) push(child);
+      return;
+    }
     if (holder.kind === "code") { if (holder.children.length > 0) push(...codeChildren(holder.children)); return; }
     if (holder.kind !== "link") {
       if (holder.children.length > 0 && hasVisibleInline(holder.children)) push({ type: holder.kind, children: holder.children });
@@ -201,15 +210,19 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
     while (holders.length > at) {
       const holder = holders.pop()!;
       inc(holder.tag, -1);
-      emitClosed(holder);
+      emitClosed(holder, holders.length === at);
     }
   };
 
   const lineBreak = (): void => {
-    if (inCell) { push({ type: "text", value: "\n" }); return; }
+    // A timestamp can replace its fallback across line breaks, but only once its closing tag is seen.
+    if (inCell || holders.some((holder) => holder.kind === "relative-time" && holder.datetime !== undefined)) {
+      push({ type: "text", value: "\n" });
+      return;
+    }
     const reopened: InlineHolder[] = holders.map((holder) => holder.kind === "link"
       ? { kind: "link", tag: holder.tag, href: holder.href, title: holder.title, children: [] }
-      : { kind: holder.kind, tag: holder.tag, children: [] });
+      : { ...holder, children: [] });
     while (holders.length > 0) {
       const holder = holders.pop()!;
       inc(holder.tag, -1);
@@ -274,6 +287,16 @@ function readInlineLines(tokens: Token[], imageLabel: string, inCell: boolean): 
     if (kind !== null) {
       if (closing) closeTag(`html:${name}`);
       else if (!selfClosing) openHolder({ kind, tag: `html:${name}`, children: [] });
+      return;
+    }
+    if (RELATIVE_TIME_TAGS.has(name)) {
+      const tag = `html:${name}`;
+      if (closing) { closeTag(tag); return; }
+      const datetime = parseAttributes(rawAttrs, decodeEntities).get("datetime");
+      const validDatetime = datetime !== undefined && Number.isFinite(Date.parse(datetime)) ? datetime : undefined;
+      const holder: InlineHolder = { kind: "relative-time", tag, datetime: validDatetime, children: [] };
+      if (selfClosing) emitClosed(holder, true);
+      else openHolder(holder);
       return;
     }
     if (inCell && closing && CELL_BREAK_BLOCKS.has(name)) { lineBreak(); return; }
