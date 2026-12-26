@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, CircleAlert, CircleCheck, CircleDot, CircleSlash, CircleX, ExternalLink as ExternalLinkIcon, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageSquare, X } from "lucide-react";
 
-import { Markdown } from "../../components/Markdown.tsx";
 import { Segmented } from "../../components/SettingsControls.tsx";
 
 import type { GithubCheck, GithubPullDetail } from "../../../../../packages/protocol/github.ts";
@@ -13,6 +12,7 @@ import { ExternalLink } from "../../lib/externalLink.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";
 import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
 import { GithubConversation, type JumpToLine } from "./GithubConversation.tsx";
+import { GithubMarkdown } from "./GithubMarkdown.tsx";
 import { GithubCloneDialog } from "./GithubClone.tsx";
 import { GithubFiles, prefetchPatches, type FilesJump } from "./GithubFiles.tsx";
 import { ago, forgetGithubPages, githubPageCache, keptGithubList, readFor, readGithubPage, useKeptScroll, type GithubPageRead, type OpenGithubPull } from "./github.ts";
@@ -273,7 +273,7 @@ export function GithubPullPage({ pull: row, wide, watching, actions, onOpened }:
               })}</ul>}
           </section>
           <section className="fork-github-body" aria-label={t("Description")}>
-            {detail.body.trim() ? <Markdown html>{detail.body}</Markdown> : <p className="fork-github-pull-dim">{t("No description.")}</p>}
+            {detail.body.trim() ? <GithubMarkdown>{detail.body}</GithubMarkdown> : <p className="fork-github-pull-dim">{t("No description.")}</p>}
           </section>
         </>}
         {tab === "conversation" && <section className="fork-github-tab-page" aria-label={t("Conversation")}><GithubConversation entries={detail.conversation ?? []} onJump={jumpTo} /><GithubReply key={pull.url} pull={pull} detail={detail} watching={watching} onDone={acted} /></section>}

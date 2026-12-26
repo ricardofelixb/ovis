@@ -1,10 +1,9 @@
 import { Check, CircleDot, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, MessageSquare, X } from "lucide-react";
 
-import { Markdown } from "../../components/Markdown.tsx";
-
 import type { GithubEntry, GithubThread } from "../../../../../packages/protocol/github.ts";
 import { useT } from "../../lib/i18n.ts";
 
+import { GithubMarkdown } from "./GithubMarkdown.tsx";
 import { ago } from "./github.ts";
 
 /** Who and when, over a comment. */
@@ -15,9 +14,9 @@ function Byline({ author, at, children }: { author: string | null; at: string; c
   </header>;
 }
 
-/** GitHub writes Markdown with HTML in it (details, comments, images): read as a file's Markdown, never as raw HTML. */
+/** GitHub writes CommonMark with inline HTML, tables, and `<details>` folds, parsed safely into Ovis blocks. */
 function Body({ text }: { text: string }) {
-  return text.trim() ? <div className="fork-github-text"><Markdown html>{text}</Markdown></div> : null;
+  return text.trim() ? <div className="fork-github-text"><GithubMarkdown>{text}</GithubMarkdown></div> : null;
 }
 
 /** The lines a thread is on, then its comments; a resolved thread stays folded until opened. */
