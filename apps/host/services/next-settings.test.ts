@@ -45,6 +45,10 @@ describe("next/protocol/preferences matches the real host contract", () => {
     expect(nextConflict({ revision: 2, settings: { theme: "dark" } })).toEqual(hostConflict({ revision: 2, settings: { theme: "dark" } }));
   });
 
+  it("preserves the fork's shared mute when Next filters settings", () => {
+    expect(pickSharedSettings({ muteSubAgents: false, alertInput: true })).toEqual({ muteSubAgents: false });
+  });
+
   it("matches nextSettings projection and updateRequestAllowed header", () => {
     const stored = { theme: "dark", showUsage: true, customThemes: { themes: [{ id: "imp", name: "Mine" }], dark: "imp", light: null } };
     expect(projectNextSettings(stored)).toEqual(nextSettings(stored));
