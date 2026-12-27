@@ -20,7 +20,6 @@ export const MACHINES_JA: Record<string, string> = {
   "You can keep using the app; this PC reconnects when it is done.": "アプリはそのまま使用できます。完了するとこの PC は再接続されます。",
   "Cancel update": "更新をキャンセル",
   "A machine of herdr-core. Add, rename or remove it with hc machine or in the Herdr app.": "herdr-core のマシンです。追加、名前の変更、削除は hc machine か Herdr アプリで行ってください。",
-  "Settings (⌘⇧,)": "設定 (⌘⇧,)",
   "The computer this app runs on": "このアプリが動作しているコンピューター",
   "Clear filter": "絞り込みを消去",
   "Close filter": "絞り込みを閉じる",
