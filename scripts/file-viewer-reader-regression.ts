@@ -281,10 +281,12 @@ export async function fileViewerReader(m: FileViewerShared) {
     await page.waitForFunction(() => history.state?.["ovis:settings"] !== undefined);
     await sheetsSettled(page);
     const settingsClose = settings.getByRole("button", { name: "Close settings", exact: true });
-    assert.equal(await settingsClose.evaluate((button) => {
+    const settingsHit = await settingsClose.evaluate((button) => {
       const rect = button.getBoundingClientRect();
-      return Boolean(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest(".settings-dialog"));
-    }), true, `Settings is above the preview at ${width}px`);
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return { correct: Boolean(hit?.closest(".settings-dialog")), hit: hit?.outerHTML.slice(0, 180), x: rect.x, y: rect.y };
+    });
+    assert.equal(settingsHit.correct, true, `Settings is above the preview at ${width}px: ${JSON.stringify(settingsHit)}`);
     if (process.env.UI_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.UI_EVIDENCE_DIR, `settings-over-preview-${width}.png`) });
     const focused: string[] = [];
     for (let press = 0; press < 3; press++) {
