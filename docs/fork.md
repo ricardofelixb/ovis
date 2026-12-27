@@ -1,6 +1,23 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `6081d20e722360191711a0213ce39a703b055cee`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `abe07831b8fbe268c5c59f6da64a80533fcf73f2`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to abe07831b
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/server-core.ts`, `apps/host/core/status.ts` | Keep the named options and shared fork alert policy. Expose upstream's context, plan and browser handoff status. |
+| `apps/web/src/components/MachineSidebar.tsx` | Keep Places in the fork footer and close the phone drawer when opening the new screens. |
+| `apps/web/src/components/Markdown.tsx` | Keep fork chat PR links and word fade with the moved external-link helper. |
+| `apps/web/src/lib/api.ts` | Keep the newest-page delta reader and upstream's waiting-clock updates. |
+| `apps/web/src/lib/settings.ts`, `apps/web/src/lib/settings.test.ts`, `apps/web/src/lib/themes.ts` | Use shared theme types, theme parsing and language lookup. Keep Omarchy tokens and fork settings and Enter migration. |
+| `apps/web/src/lib/settingsCounting.ts`, `next/protocol/preferences.ts`, `packages/protocol/preferences.ts` | Add upstream's `pressLastMyself` alongside the fork keys and keep fork device settings out of telemetry. |
+| `apps/web/src/lib/useAlertSignals.ts`, `apps/web/src/lib/useNotifications.ts`, `next/bridge/lib/notifications.ts` | Keep helper alert filtering and local Android companion notices. Bridge-side fallback lives in `next/bridge/lib/fork/notifications.ts`; the old web client's permission hook remains in `apps/web/src/fork/notifications.ts`. |
+| `apps/web/src/lib/useMachineRoster.ts` | Use moved deep-link helpers and retain the full roster behind the Hidden filter. |
+| `next/client/screens/list-menu.tsx`, `next/server/index.ts`, `next/server/list.ts` | Use the upstream menus and PC/browser fields. Carry `paneMuted` beside effective `quiet` so a helper's saved mute stays independently editable. |
+| `scripts/ci-server-reach.sh`, `scripts/ci-server-reach.test.ts`, `scripts/release-gates-workflow.test.ts` | Recognize moved bridge code and the Next Collie workflow. Keep the fork's shared settings and workflow coverage. |
+
+`457a97363` opens the new screens by default on PCs. The old screens remain available, including their fork Places and chat settings. `8f1c38619` removes Tailcat and its unused `answersAlone` host option, not the fork's Android companion fallback. `6ecdd9f76` adds in-app workspace pull requests in Next, independent of the fork's cross-account inbox. No fork feature was replaced. Bun regenerated the lockfile from upstream's copy with the fork's Notes dependencies.
 
 ## Upstream sync to 6081d20e7
 

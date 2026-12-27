@@ -5,7 +5,7 @@ import type { HerdrPane, ServerMessage } from "../../../../../packages/protocol/
 import { DEFAULT_ALERTS, type AlertPrefs } from "../../../../../packages/protocol/notify-policy.ts";
 import type { Machine } from "../../../../../packages/protocol/machines.ts";
 import { onDroplet, type QueuedDroplet } from "../../lib/droplet.ts";
-import type { NotificationTarget } from "../../lib/notificationTarget.ts";
+import type { NotificationTarget } from "../../../../../next/bridge/lib/notificationTarget.ts";
 import { openPage, type Page } from "../../lib/page.fixture.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../../lib/settings-model.ts";
 import { useAlertSignals } from "../../lib/useAlertSignals.ts";

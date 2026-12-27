@@ -15,7 +15,9 @@ const record = saved("ovis:settings");
 export const fields = (kept: unknown): Record<string, unknown> => typeof kept === "object" && kept !== null ? kept as Record<string, unknown> : {};
 export const all = fields(record);
 /** What the PC of this page says was chosen for all devices, and the event when that was taken over (taken.ts). */
-export const said: { byPc: Readonly<Record<string, unknown>> } = { byPc: {} }, TOOK = "ovis:took", pending = new Set<string>();
+/** Before the PC said anything. */
+export const UNSAID: Readonly<Record<string, unknown>> = {};
+export const said = { byPc: UNSAID }, TOOK = "ovis:took", pending = new Set<string>();
 const oneOf = <T extends string>(name: string, words: readonly T[]): T | null => words.find((word) => word === all[name]) ?? null;
 const sized = (name: string, least: number, most: number, chosen = all[name]): number | null => Number.isFinite(chosen) ? Math.min(most, Math.max(least, Math.round(chosen as number))) : null;
 /** What the sizes somebody chose are measured against: the old client's body text, which was smaller where it was "compact". */
@@ -40,7 +42,29 @@ export const alertsOf = {
   get done() { return oneOf("alertDone", ["off", "long", "always"]) ?? "long"; },
 };
 
+/** How the signs of the agents are drawn: as Ovis has them, as the terminal app of herdr in its two ways, as the Herdr app, or as Ovis had them before these screens. */
+export type Signs = "classic" | "dots" | "symbols" | OwnSigns;
+export type OwnSigns = "herdr" | "earlier";
+/**
+ * "Herdr app" and "Earlier Ovis" have a key of their own beside `statusIndicators`: today's screens take a word they do not know for "classic"
+ * and write that down with the next setting somebody changes there. It holds the word that stood there when it was chosen,
+ * with "earlier:" before it for the second, and ends where another one stands: somebody has chosen that since, in today's screens (settingsCount.ts there reads it too).
+ */
+const OWN_KEY = "ovis:herdr-signs";
+const besideOwn = (): "classic" | "dots" | "symbols" => oneOf("statusIndicators", ["dots", "symbols"]) ?? "classic";
+/** What a browser that stores nothing was told last, until the page is closed; undefined where it was stored. */
+let unkept: unknown;
+const wordOf = (signs: OwnSigns): string => `${signs === "earlier" ? "earlier:" : ""}${besideOwn()}`;
+export function keepSigns(signs: OwnSigns | null): void {
+  const beside = signs && wordOf(signs), kept = beside && JSON.stringify(beside);
+  remember(OWN_KEY, kept);
+  unkept = recall(OWN_KEY) === kept ? undefined : beside;
+}
+/** Asked for by every sign there is, so it is read once for each change (`apply`). */
+let signs: Signs = "classic";
+
 export const settings = {
+  get signs() { return signs; },
   // the oldest records name a palette and no theme: Ovis was dark then
   get theme() { return oneOf("theme", ["dark", "light"]) ?? ("palette" in all && !("theme" in all || "darkTheme" in all || "lightTheme" in all) ? "dark" : null); },
   /** As it is kept: a page has its words for good, and is begun anew for others only where the next one will find them. */
@@ -48,6 +72,8 @@ export const settings = {
   /** What is left of the accounts is shown on this device, where nobody said it for all of them. */
   get usage() { return all["showUsage"] === true; },
   get pcLoad() { return saved("ovis:pc-load") !== false; },
+  /** The pull requests are shown, where nobody said otherwise for all devices. */
+  get pulls() { return all["showPullRequests"] !== false; },
   /** The screen of this device stays lit while somebody looks at an agent or a terminal. */
   get staysLit() { return all["keepScreenOn"] === true; },
   /** What a pane shows that was not looked at yet; null as the device is. */
@@ -75,6 +101,8 @@ export const settings = {
   get fileUi() { const size = fileSize(); return size === null ? null : size / 14; },
   /** A long line of a file goes on below. */
   get wraps() { return all["wrapCode"] === true; },
+  /** What changed in a file stands beside what it was, where there is room for both. */
+  get besides() { return all["diffStyle"] === "split"; },
   get uiFont() { return font(saved("ovis:ui-font")); },
   get chatFont() { return font(all["chatFontFamily"]); },
   get chatWidth() { return oneOf("chatWidth", ["narrow", "wide", "full"]); },
@@ -89,8 +117,10 @@ export function change(news: Record<string, unknown>): void {
   remember("ovis:settings", JSON.stringify({ ...stood, ...kept, ...news }));
   // for this page too: now that there is a record, one without them would have others
   Object.assign(all, stood, news);
+  // the old client has its pins beside its settings, and goes by them
+  if ("pinnedTabs" in news) remember("ovis:pinned-tabs", JSON.stringify(news["pinnedTabs"]));
 }
-const STORAGE_KEY = /^ovis:(?:settings|alert-filters|themes|custom-themes|ui-font|file-font-size|pc-load|enter-sends|expand-thinking|composer-(?:artifacts|attach-long-paste)|terminal-(?:display-mode|password-field|scrollback-mb|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button)|key-bar-(?:haptics|custom-style)|renderer|mirror-wrap|next-terminal-input)$/;
+const STORAGE_KEY = /^ovis:(?:settings|alert-filters|themes|custom-themes|ui-font|file-font-size|pc-load|enter-sends|expand-thinking|composer-(?:artifacts|attach-long-paste)|terminal-(?:display-mode|password-field|scrollback-mb|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button)|key-bar(?:-(?:own|revision|haptics|custom-style))?|renderer|mirror-wrap|next-terminal-input|usage-(?:sort|source)|next-usage|sidebar-(?:context|agent-tree|hide-agents-list)|herdr-signs)$/;
 export function refresh(keepPending = true): void {
   const fresh = fields(saved("ovis:settings")), filters = fields(saved("ovis:alert-filters"));
   for (const k of Object.keys(all)) if (!(k in fresh) && (!keepPending || !pending.has(k))) delete all[k];
@@ -118,21 +148,24 @@ export function set(name: string, value: unknown, pc?: { address: string; watch:
 }
 
 const told = new Set<() => void>();
-/** Hears when other PCs are hidden than before, for as long as the page is open. */
-export const onHidden = (changed: () => void): void => { told.add(changed); };
+/** Hears when other PCs are hidden than before, until what it answers is called. */
+export const onHidden = (changed: () => void): (() => void) => { told.add(changed); return () => { told.delete(changed); }; };
 const hidden = (now: readonly string[]): void => { settings.hiddenPcs = now; for (const tell of told) tell(); };
 // another tab did it or the old client, where a PC is shown again: a page that was put away meanwhile hears of that only as it comes back
 for (const event of ["storage", "pageshow"]) addEventListener(event, () => { const now = ids("ovis:hidden-pcs"); if (now.join() !== settings.hiddenPcs.join()) hidden(now); });
 addEventListener("storage", (ev) => {
   const key = (ev as StorageEvent).key;
   if (key !== null && !STORAGE_KEY.test(key)) return;
+  if (key === null || key === OWN_KEY) unkept = undefined;
   refresh(); apply();
   if (key === null || key === "ovis:settings" || key === "ovis:themes" || key === "ovis:custom-themes") void paint();
   notifySettings();
 });
 /** Hides the PC `id` as well from the list on this device, as the old client's settings do. `shown` are those the list has now. Any other that is kept is one only the old client lists. */
 export function hidePc(id: string, shown: readonly string[]): void {
-  const now = [...ids("ovis:hidden-pcs").filter((one) => !shown.includes(one)), id];
+  hideOnly([...ids("ovis:hidden-pcs").filter((one) => !shown.includes(one)), id]);
+}
+export function hideOnly(now: readonly string[]): void {
   remember("ovis:hidden-pcs", JSON.stringify(now));
   hidden(now);
 }
@@ -147,9 +180,12 @@ export function chosen(mode: "dark" | "light"): string {
   return typeof name === "string" ? name : "codex";
 }
 
+/** The language of the page: the one somebody chose, or the first of the browser's own that Ovis has. The earlier screens choose by the same rule (next/bridge/lib/i18n/language.ts), and so does what asks for the words ahead (vite.config.ts). */
+export const speaks = (): "en" | "ko" | "ja" | "zh" => (settings.language ?? /(?:^|,)(en|ko|ja|zh)\b/i.exec(String(navigator.languages))?.[1]!.toLowerCase() ?? "en") as "en" | "ko" | "ja" | "zh";
+
 /** The first of them that is there draws all Chinese characters, whose shapes differ: so the one of the language comes first. */
 function noto(): string {
-  const language = settings.language ?? navigator.language.slice(0, 2), regions = language === "ko" ? "KR JP SC TC" : language === "zh" ? "SC TC JP KR" : "JP KR SC TC";
+  const language = speaks(), regions = language === "ko" ? "KR JP SC TC" : language === "zh" ? "SC TC JP KR" : "JP KR SC TC";
   return ['"Noto Sans"', ...regions.split(" ").flatMap((region) => [`"Noto Sans ${region}"`, `"Noto Sans CJK ${region}"`]), "sans-serif"].join(", ");
 }
 
@@ -204,6 +240,8 @@ export async function paint(): Promise<void> {
 let baseFont: string | undefined;
 /** Applies sizes, fonts and chat width to the root element, at boot and on each change. */
 export function apply(): void {
+  const kept = unkept === undefined ? saved(OWN_KEY) : unkept;
+  signs = (["herdr", "earlier"] as const).find((one) => wordOf(one) === kept) ?? besideOwn();
   const { uiFont, chatFont, uiScale, chatScale, chatUi, fileScale, fileUi, chatWidth } = settings, { style, dataset } = document.documentElement;
   if (baseFont === undefined) { style.removeProperty("--font-ui"); baseFont = getComputedStyle(document.body).fontFamily; }
   const put = (prop: string, value: string | null): void => { if (value === null) style.removeProperty(prop); else style.setProperty(prop, value); };

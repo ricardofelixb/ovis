@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncEx
 import { createPortal, flushSync } from "react-dom";
 import { addressIn } from "../address.ts";
 import { fetchEngine, looksLikeKey, NO_MODIFIER_LATCH, setSentHistoryRecording } from "../../../packages/terminal/index.ts";
+import { onlyForPage } from "../../protocol/plain.ts";
 import { Chat, entriesIn } from "../../protocol/v1.ts";
 import { Helps, troubleAt } from "../away.tsx";
 import { addressOf } from "../box/files.ts";
@@ -12,8 +13,9 @@ import { GONE_MS } from "../chat/rows.ts";
 import { useShown } from "../chat/task.tsx";
 import { copyTold } from "../copy.ts";
 import { cameAlone, go, overlays } from "../go.ts";
+import { useHanded } from "../handed.ts";
 import { press, useKey, written } from "../keys.ts";
-import { type Attached, openedIn, uuid } from "../outbox.ts";
+import { type Attached, openedIn } from "../outbox.ts";
 import { useNow } from "../parts.tsx";
 import { isOn, linkTo, pcOf, questionIn } from "../pcs.ts";
 import { isHeic } from "../photo.ts";
@@ -22,7 +24,7 @@ import { oldName } from "../remember.ts";
 import { runOf } from "../run.ts";
 import type { FaceProps } from "../screens/pane.tsx";
 import { subscribeSettings, touch } from "../settings.ts";
-import { fitting, uploadTo } from "../upload.ts";
+import { carry, fitting } from "../upload.ts";
 import { afresh, whole } from "../whole.ts";
 import { type Use, used } from "../used.ts";
 import { brought, useViewEnds } from "../view.ts";
@@ -61,7 +63,9 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, offer }: Fa
   // a view that a command from here opened: whoever goes away again has seen it
   const sent = useSyncExternalStore(outbox.subscribe, outbox.items).filter((item) => item.address === address && item.pane === id), opened = openedIn(sent);
   // what a new agent was started with and nobody has seen it take: it may have ended before. Not every PC tells at once that an agent runs there
-  const now = useNow(), unheard = pane.agent === null ? sent.find(({ what, state, entry, settled }) => what.kind === "message" && what.begun && state === "delivered" && entry === undefined && now - settled! > GONE_MS) : undefined;
+  const handed = useHanded(pc, pane), /** Put away here. */ [past, setPast] = useState<number>();
+  // counted from the start, which had the words: the PC's word that it has them may come much later
+  const now = useNow(), unheard = pane.agent === null ? sent.find(({ what, state, entry, made }) => what.kind === "message" && what.begun && state === "delivered" && entry === undefined && now - made > GONE_MS) : undefined;
   const isShown = useShown();
   useViewEnds(`${address}/v1/panes/${encodeURIComponent(id)}`, opened?.request, front && pc.connection === "live" && isShown, (request, written) => {
     // who was brought here for it goes back to what they were at; who came by themselves stays, and who has begun something here
@@ -71,8 +75,8 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, offer }: Fa
   useEffect(() => front && opened ? () => outbox.forget(opened.request) : undefined, [front, opened?.request, outbox]);
   const agent = useRef(pane.agent?.id ?? null), question = useRef<Opened["question"]>(() => undefined), whole = useRef(pane.whole ?? false), watch = useRef(pc.watch);
   agent.current = pane.agent?.id ?? null;
-  // a PC whose runtime does not answer tells its list as it was, and one that has been silent for a while may have been gone for as long
-  const asks = questionIn(pc, id)?.id ?? (pane.status === "blocked" ? undefined : null);
+  // a PC whose runtime does not answer tells its list as it was, and one that has been silent for a while may have been gone for as long. What waits in a page asks nothing here
+  const asks = questionIn(pc, id)?.id ?? (pane.status === "blocked" && !onlyForPage(pane) ? undefined : null);
   question.current = () => !pane.agent ? null : pc.connection === "live" && !pcOf(pc)?.problem && Date.now() - (pc.seen ?? 0) < SILENT_MS ? asks : undefined;
   whole.current = pane.whole ?? false;
   watch.current = pc.watch;
@@ -137,7 +141,10 @@ export function TerminalFace({ pcs, pc, pane, outbox, drafts, front, offer }: Fa
           <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => outbox.forget(opened.request)}>{t.dismiss}</button></Said>}
           {unheard?.what.kind === "message" && <Said><span className="min-w-0 flex-1 truncate">{t.startedWith(unheard.what.text)}</span>
             <button type="button" className={`${SMALL} bg-hover text-strong`} onMouseDown={(event) => event.preventDefault()} onClick={() => void copyTold((unheard.what as { text: string }).text, "text")}>{t.copyWords}</button>
-            <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => outbox.forget(unheard.request)}>{t.dismiss}</button></Said>}</Over>}{!keys && bar}{box && offer && <Offers box={box} offer={offer} finds={finds} />}</div>
+            <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => outbox.forget(unheard.request)}>{t.dismiss}</button></Said>}
+          {handed && handed.at !== past && <Said><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">“{handed.reason}”{!handed.href && !pc.watch && ` ${t.atComputer}`}</span>
+            {handed.href && <a className={`${SMALL} grid place-items-center bg-hover text-strong`} href={handed.href}>{t.showIt}</a>}
+            <button type="button" className={`${SMALL} text-dim`} onMouseDown={(event) => event.preventDefault()} onClick={() => setPast(handed.at)}>{t.dismiss}</button></Said>}</Over>}{!keys && bar}{box && offer && <Offers box={box} offer={offer} finds={finds} />}</div>
       <div className={`relative flex-none ${keys && bar ? "min-h-13" : ""}`}><Under box={box} at={`${address}/v1/panes/${encodeURIComponent(id)}`} pc={machine} drafts={drafts} draftKey={draftKey} room={room} keys={keys} front={front} finding={finding > 0} quote={quote} tellsPastes={keeps || pane.agent !== null} />{keys && bar}</div>
     </section>
   );
@@ -154,7 +161,7 @@ function Offers({ box, offer, finds }: { box: TerminalBox; offer: NonNullable<Fa
   const [{ foreign, theirs, asked, wraps }, { types }] = useBox(box);
   useEffect(() => {
     offer([
-      ...finds ? [{ icon: Search, label: t.findInTerminal, keys: written("find"), act: () => press("find") }] : [],
+      ...finds ? [{ id: "find", icon: Search, label: t.findInTerminal, keys: written("find"), act: () => press("find") }] : [],
       ...touch && types && !theirs && (foreign || asked) ? [asked ? { icon: Minimize2, label: t.ownSize, act: () => box.ownSize() } : { icon: Maximize2, label: t.fitHere, hint: t.forAll, act: () => box.fitHere() }] : [],
       ...touch && foreign ? [{ icon: wraps ? MoveHorizontal : WrapText, label: wraps ? t.ownWidth : t.wraps, act: () => box.wrap(!wraps) }] : [],
     ]);
@@ -187,8 +194,6 @@ const Said = ({ children }: { children: ReactNode }) =>
 
 /** A short cut is over before anybody could read of it. */
 const SAY_MS = 1_500, DIM_MS = 4_000;
-/** So long after the last piece of a file that arrived it is given up. */
-const UPLOADS_MS = 60_000;
 
 /** What stands between a person and the terminal, over its first lines, one under another: nothing here moves it. */
 function Notices({ children, ...given }: Parameters<typeof said>[0] & { children: ReactNode }) {
@@ -336,22 +341,12 @@ function Under({ box, at, pc, drafts, draftKey, room, keys, front, finding, quot
     const { fit, large } = fitting(files), tell = (trouble = "", same = ""): void => box.note([trouble, large && t.tooLarge(large), same && t.unchanged(same)].filter(Boolean).join(" · ") || null);
     if (fit.length === 0) return tell();
     box.note(t.uploading, true);
-    const all: Attached[] = [], unread: string[] = [], id = uuid();
+    const all: Attached[] = [], unread: string[] = [];
     afresh();
     for (const file of fit) await whole(file).then((file) => { all.push({ name: file.name, file }); }, () => { unread.push(file.name); });
     const left = unread.length > 0 ? t.unread(unread.join(", ")) : "";
     if (all.length === 0) return tell(left);
-    let done: boolean | null = null, most = 0;
-    // a cut costs only what was on its way then
-    for (let last = Date.now(); done === null && Date.now() - last < UPLOADS_MS;) {
-      done = await uploadTo(at, all, id, () => true, (part) => {
-        if (part <= most) return;
-        most = part;
-        last = Date.now();
-        box.note(`${t.uploading} ${Math.floor(part * 100)} %`, true);
-      });
-      if (done === null) await new Promise((resolve) => setTimeout(resolve, SAY_MS));
-    }
+    const done = await carry(at, all, () => true, (part) => box.note(`${t.uploading} ${Math.floor(part * 100)} %`, true));
     // a line break in it would be an Enter
     if (!done || all.some(({ path }) => CONTROL.test(path!))) return tell(t.notUploaded);
     tell(left, all.filter(({ file, path }) => isHeic(file) && !path!.endsWith(".jpg")).map(({ name }) => name).join(", "));

@@ -2,7 +2,7 @@ import { Fragment, memo, useMemo, type MouseEvent, type ReactNode } from "react"
 
 import { ParsedMarkdown } from "../../components/Markdown.tsx";
 import type { InlineNode } from "../../../../../packages/protocol/markdown.ts";
-import { ExternalLink, isWebLink, openExternal } from "../../lib/externalLink.ts";
+import { ExternalLink, isWebLink, openExternal } from "../../../../../next/bridge/lib/externalLink.ts";
 import { useT } from "../../lib/i18n.ts";
 import { useSettingsRef } from "../../lib/settings.ts";
 import { openPullLink } from "./pullLinks.ts";

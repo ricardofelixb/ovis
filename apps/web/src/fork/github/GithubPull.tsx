@@ -7,8 +7,8 @@ import type { GithubCheck, GithubPullDetail } from "../../../../../packages/prot
 import type { WorktreeOpened } from "../../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { fetchPullRequestBranch } from "../../lib/api.ts";
-import { host } from "../../lib/host.ts";
-import { ExternalLink } from "../../lib/externalLink.ts";
+import { host } from "../../../../../next/bridge/lib/host.ts";
+import { ExternalLink } from "../../../../../next/bridge/lib/externalLink.ts";
 import { useT, type Translate } from "../../lib/i18n.ts";
 import { GithubClose, GithubMerge, GithubReply } from "./GithubActions.tsx";
 import { GithubConversation, type JumpToLine } from "./GithubConversation.tsx";

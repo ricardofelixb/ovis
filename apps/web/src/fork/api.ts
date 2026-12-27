@@ -1,6 +1,6 @@
 import type { ConversationResponse } from "../../../../packages/protocol/protocol.ts";
 import { machinePath } from "../../../../packages/protocol/machines.ts";
-import { host } from "../lib/host.ts";
+import { host } from "../../../../next/bridge/lib/host.ts";
 import { observeWaitingClock, waitingKey } from "../lib/sentWaiting.ts";
 
 const { errorFrom, sendJson } = host.http;

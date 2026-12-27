@@ -60,7 +60,7 @@ const isFile = (answer) => answer.ok && !answer.headers.get("content-type")?.inc
 
 /**
  * What draws diagrams, formulas and pictures is larger than all else together: it is kept once there was one to draw. And
- * what reaches a PC that is not this page's (apps/web/src/next/far.ts) once there was such a PC.
+ * what reaches a PC that is not this page's (next/bridge/far.ts) once there was such a PC.
  */
 const LARGE = /\/(?:diagram|maths|katex|picture|far|transport)-/;
 
@@ -96,7 +96,8 @@ async function keepPage(answer) {
   // fonts are kept as the browser asks for them, and dropped once no file of this page names them any more
   const fonts = [...[...code, ...more].join().matchAll(/(?:assets|[(`"']\.)\/([\w.-]+\.woff2)/g)].map(([, name]) => `/next/assets/${name}`);
   const kept = new Set([PAGE, DEVICE, ...files, ...named, ...fonts]);
-  await all.put(PAGE, answer);
+  // without the address it came by, which may have had a code in it
+  await all.put(PAGE, new Response(html, answer));
   for (const { url } of await all.keys()) if (!kept.has(new URL(url).pathname)) await all.delete(url);
 }
 
@@ -105,6 +106,8 @@ async function keepPage(answer) {
 const ALERT_WORDS = {
   en: { elsewhere: "Answered elsewhere.", gone: "The question changed or was answered already. Tap to see it.", unsure: "The answer may not have arrived. Tap to see the question." },
   ko: { elsewhere: "다른 곳에서 답했어요.", gone: "질문이 바뀌었거나 이미 답했어요. 눌러서 확인하세요.", unsure: "답이 전달되지 않았을 수 있어요. 눌러서 질문을 확인하세요." },
+  ja: { elsewhere: "ほかの場所で回答しました。", gone: "質問が変わったか、すでに回答されています。タップして確認してください。", unsure: "回答が届いていない可能性があります。タップして質問を確認してください。" },
+  zh: { elsewhere: "已在其他地方回答。", gone: "问题已变化或已被回答。点按查看。", unsure: "回答可能没有送达。点按查看问题。" },
 };
 /** In the words of the page, which may be newer than this worker and speak more. */
 const wordsOf = ({ language }) => ALERT_WORDS[language] ?? ALERT_WORDS.en;
@@ -208,7 +211,7 @@ const tapped = async ({ since }) => since !== undefined && fetch("/v1/alerts/ope
 let taps = 0;
 async function open(alert) {
   const tap = ++taps;
-  const there = alert.pane ? `/next${behind(alert)}/pane/${encodeURIComponent(alert.pane)}${alert.ws ? `?ws=${encodeURIComponent(alert.ws)}` : ""}` : PAGE, all = await windows();
+  const there = alert.pane ? `/next${behind(alert)}/pane/${encodeURIComponent(alert.pane)}${alert.page ? "/web/-" : ""}${alert.ws ? `?ws=${encodeURIComponent(alert.ws)}` : ""}` : PAGE, all = await windows();
   const window = all.find(({ focused }) => focused) ?? all[0];
   if (!window) return self.clients.openWindow(there);
   // before it is in front, for a phone may refuse that; and after, for a page that slept did not hear it

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join, posix, sep } from "node:path";
 import * as ts from "typescript/ast";
 import roots from "./ratchets/roots.json";
 import { parseDiagnostics, parseSourceFile } from "./ts-api.ts";
@@ -14,7 +14,7 @@ const sources = ((): Set<string> | null => {
 })();
 
 const glob = (pattern: string, root: string): string[] =>
-  [...new Bun.Glob(pattern).scanSync({ cwd: root })].filter((file) => !file.split("/").includes("node_modules"));
+  [...new Bun.Glob(pattern).scanSync({ cwd: root })].map((file) => file.replaceAll(sep, "/")).filter((file) => !file.split("/").includes("node_modules"));
 
 /** The repository's files matching `pattern`. A pattern that matches none throws: a check over no files passes without checking anything. */
 export function files(pattern: string): string[] {

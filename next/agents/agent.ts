@@ -77,6 +77,8 @@ export interface Agent {
    * where nobody seems to have said anything there yet; null where somebody has, or that is not certain.
    */
   unsaid?(terminal: string): string | null;
+  /** Whether the end of its terminal says that something went wrong where nothing is written down yet: only there it is to be read. */
+  fails?(terminal: string): boolean;
   /** Whether somebody looks further up in it, where it scrolls by itself: its last lines without colours are not there then. */
   isUp?(terminal: string): boolean;
   /** Whether what fills it is a talk beside the conversation, which may be written down nowhere. */
@@ -141,6 +143,8 @@ export interface Agent {
 
   /** Its own record of what was said. */
   records?: Records;
+  /** What its screen shows without what counts on by itself while it works, so that two that say the same are the same. */
+  steady?(screen: Screen): Screen;
   /**
    * While it works its pane stays in that conversation, as tried with the program: a new one waits for the end of the turn,
    * or is refused. OpenCode and omp go to a new one at once, and their status tells nothing of it.
@@ -226,10 +230,12 @@ export interface Records {
   of(running: Running): Promise<string[]>;
   /**
    * Which of these the pane's program itself says it is in, where it tells that. With `holds` it speaks for itself even
-   * before the screen is read: a path is its record, `""` is an unwritten conversation, and `undefined` leaves it to the
+   * before the screen is read: a path is its record, `begun` that of a conversation nothing is written of yet, `as` by which path a record is called whose own name is of another one, and `undefined` leaves it to the
    * screen. With `fresh`, any cached answer is set aside (for a check before typing).
    */
-  own?(running: Running, records: readonly string[], fresh?: boolean): Promise<string | undefined>;
+  own?(running: Running, records: readonly string[], fresh?: boolean): Promise<string | { path: string; as: string } | { begun: string } | undefined>;
+  /** With `holds`: words make none of its records certain here, as several conversations that quote each other are open. Asked only where `own` tells nothing. */
+  crowded?(running: Running): boolean;
   /** Its `own` tracks every change of conversation itself (such as a live process lock), so `Chats` asks it first. */
   holds?: true;
   /**
@@ -254,6 +260,8 @@ export interface Records {
   mark(record: string): Promise<string>;
   /** What a person knows the conversation by who wants to go on with it; null for one nobody said anything in, or a helper's. */
   about(record: string): Promise<About | null>;
+  /** What a person said first in it as its chat has it: without what somebody went back from, and what a program wrote in their place. null where that is not certain, as in a record too long to be read whole for it. */
+  first?(record: string): Promise<string | null>;
   /** A conversation may be open in another folder than the one it is looked for in. */
   anywhere?: true;
 }
@@ -276,6 +284,10 @@ export interface Running {
   processes: readonly { pid: number; argv: readonly string[] }[];
   /** The conversation herdr reports for it: an id, or a file. */
   session: string | null;
+  /** The record that OmO in front is proven to hold now, asked anew each time, where the host can prove it (apps/host/agents/omo/omo.ts); as `Records.own` answers. */
+  held?(): string | { path: string; as: string } | { begun: string } | undefined;
+  /** Whether several conversations of OmO are open in this folder, as far as the host sees: they quote each other, and words alone make none of them certain. */
+  crowded?(): boolean;
   /** No program: somebody looks for the earlier conversations of the folder, of which there may be many. */
   past?: true;
 }
