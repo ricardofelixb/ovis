@@ -1,6 +1,15 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `abe07831b8fbe268c5c59f6da64a80533fcf73f2`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `da70a155452192e69df9478f7b59744fd7c5cd34`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to da70a1554
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/routes/machine-api.ts` | Drop the unused bulk update route and its type. Keep the types for device-scoped Open and read receipts, alongside the fork's theme and background event hooks. |
+| `apps/host/services/machines/machines.ts` | Drop the bulk update queue and keep the `hcTwin` hook that hides duplicate PC entries. Single-PC updates and cancellation stay. |
+
+`da70a1554` retires the unused bulk update API. No fork feature is replaced. The new screens' chat link icons and footnotes are separate from the fork's in-app pull request links in the old screens. Upstream did not change the lockfile.
 
 ## Upstream sync to abe07831b
 
