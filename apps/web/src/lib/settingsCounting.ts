@@ -22,6 +22,7 @@ export const NOT_COUNTED: Readonly<Record<Exclude<keyof Settings, TelemetrySetti
   lockedAgents: "a list that empties as panes close, so it is never kept: the agent_lock counter says it is used",
   pinnedTabs: "a list that empties as tabs close, so it is never kept: the tab_pin counter says it is used",
   agentGroupOf: "a list that empties as panes close, so it is never kept: the agent_group counter says it is used",
+  pressLastMyself: "a rule for the agents that only the new screens have a row for; to count it takes a new list",
   computerView: "fork setting, not collected",
   foldSubAgents: "fork setting, not collected",
   followOmarchy: "fork setting, not collected",
@@ -44,6 +45,8 @@ export interface CountingDevice {
   smallTerminal: boolean;
   /** this PC's terminals come from herdr-core, where a pane's pictures are drawn unless turned off */
   core: boolean;
+  /** the status signs that only the new screens have, where somebody chose those (settingsCount.ts) */
+  ownSigns?: "herdr" | "earlier" | undefined;
 }
 
 type CountedHere = Extract<TelemetrySettingName, keyof Settings>;
@@ -60,6 +63,7 @@ const READERS: Partial<Record<CountedHere, (settings: Settings, device: Counting
   terminalInputMode: ({ terminalInputMode }) => terminalInputMode === "line" ? null : undefined,
   keyBarItems: ({ keyBarItems }) => { const layout = keyBarLayoutOf(keyBarItems); return layout === DEFAULT_KEY_BAR_LAYOUT ? undefined : layout; },
   agentSort: ({ agentSort: { by, reverse } }) => by === "name" ? (reverse ? "name_reversed" : "name") : reverse ? "order_reversed" : undefined,
+  statusIndicators: ({ statusIndicators }, { ownSigns }) => ownSigns ?? (statusIndicators === "classic" ? undefined : statusIndicators),
   pcLoad: ({ pcLoad }) => pcLoad === false ? null : undefined,
   uiFontSize: (settings) => size(settings.uiFontSize, uiFontSize({ ...settings, uiFontSize: null })),
   chatFontSize: (settings) => size(settings.chatFontSize, chatFontSize({ ...settings, chatFontSize: null })),

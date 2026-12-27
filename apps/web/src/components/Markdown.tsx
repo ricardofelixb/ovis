@@ -36,7 +36,7 @@ import { mermaidThemeVariables, narrowFlowchart, type MermaidThemeVariables } fr
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { useDarkTheme, useThemeKey } from "../lib/documentTheme.ts";
 import { svgFigurePalette, svgFigureUrl } from "../lib/svgFigure.ts";
-import { copyText } from "../lib/clipboard.ts";
+import { copyText } from "../../../../next/bridge/lib/clipboard.ts";
 import { lazyChunk } from "../lib/lazyChunk.ts";
 import type { SkillMatcher } from "../lib/skillMentions.ts";
 import type { ImageMention, ImageTokens } from "../lib/chatImages.ts";
@@ -45,7 +45,7 @@ import type { GalleryImage } from "../lib/imageViewer.ts";
 import { useSettingsRef } from "../lib/settings.ts";
 import { openPullLink } from "../fork/github/pullLinks.ts";
 import { drawFadePiece, drawFadeText, FadeBlock, FadeLine, FadePart, MarkdownTextContext, useFadePiece, type FadeProps } from "../fork/chat/wordFade.ts";
-import { ExternalLink, isWebLink, openExternal } from "../lib/externalLink.ts";
+import { ExternalLink, isWebLink, openExternal } from "../../../../next/bridge/lib/externalLink.ts";
 
 const SkillMatcherContext = createContext<SkillMatcher | null>(null);
 /** The worktrees a name leads to, in a Collie's own reply (`Markdown own`); null in all other text. */

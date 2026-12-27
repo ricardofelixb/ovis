@@ -1,5 +1,5 @@
-import { createKept, type Kept } from "../../lib/kept.ts";
-import { serverIdOfPath, shellMode } from "../../lib/shellMode.ts";
+import { createKept, type Kept } from "../../../../../next/bridge/lib/kept.ts";
+import { serverIdOfPath, shellMode } from "../../../../../next/bridge/lib/shellMode.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { closePlace } from "./place.ts";
 

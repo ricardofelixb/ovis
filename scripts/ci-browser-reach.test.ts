@@ -48,6 +48,7 @@ function namedPaths(sources: string[]): Map<string, Set<string>> {
 describe("a pull request's reach into the browser jobs", () => {
   const KEPT: [string, string[][]][] = [
     ["the client", [["apps/web/src/App.tsx"]]],
+    ["what the old page and the new one share", [["next/bridge/lib/transport.ts"], ["next/client/main.tsx", "next/bridge/lib/relay/channel.ts"]]],
     ["the server, alone or beside other paths", [["apps/host/index.ts"], ["packages/hc/connection.ts"], ["apps/host/relay/test-helpers.ts"], ["apps/host/index.ts", "apps/web/src/App.tsx"], ["apps/push-relay/worker.ts", "apps/host/platform/http.ts", "changelog.d/fix.md", "apps/host/platform/http.test.ts"]]],
     ["the wire contract", [["packages/protocol/protocol.ts"]]],
     ["a browser script", [["scripts/sidebar-filter-demo-regression.ts"]]],
@@ -78,7 +79,8 @@ describe("a pull request's reach into the browser jobs", () => {
   });
 
   it.each([
-    ["unit tests", ["apps/host/relay/service.test.ts", "apps/web/src/components/Sidebar.test.tsx", "scripts/check.test.ts", "apps/host/integrations/pi-ask.test.ts"]],
+    ["the new Ovis but for what the old page shares with it", ["next/client/main.tsx", "next/bridge/pcs.ts"]],
+    ["unit tests", ["next/bridge/lib/relay/channel.test.ts", "apps/host/relay/service.test.ts", "apps/web/src/components/Sidebar.test.tsx", "scripts/check.test.ts", "apps/host/integrations/pi-ask.test.ts"]],
     ["the push worker and the site", ["apps/push-relay/worker.ts", "ovis-site/index.html"]],
     ["the phone apps' own folders", ["apps/mobile/android/app/build.gradle", "apps/mobile/ios/App/Info.plist", "apps/mobile/store/listing.json"]],
     ["the installers", ["install.sh", "install.ps1"]],
@@ -96,10 +98,11 @@ describe("a pull request's reach into the browser jobs", () => {
 
   const NAMED_NOT_READ: Record<string, string[]> = {
     "scripts/conventions.test.ts": ["scripts/demo-server.ts"],
-    // the word, not the folder; the last copies the folder with the host, whose own tests load it
-    "next/x": ["scripts/check.ts", "scripts/composer-draft-demo-regression.ts", "scripts/terminal-sync-output-regression.ts", "scripts/pwa-update-browser-qa.ts", "scripts/new-screens-regression.ts"],
+    // the word, not the folder; new-screens copies the folder with the host, whose own tests load it
+    "next/x": ["scripts/check.ts", "scripts/composer-draft-demo-regression.ts", "scripts/terminal-sync-output-regression.ts", "scripts/pwa-update-browser-qa.ts", "scripts/chat-size-regression.ts", "scripts/new-screens-regression.ts"],
     // opens the new client from today's: a change to next/ alone is walked by next/ways, and by this once a day (full-ci.yml)
     "next/client/x": ["scripts/new-screens-regression.ts"],
+    "next/bridge/vite.config.ts": ["scripts/new-screens-regression.ts"],
   };
 
   it("reads a path a script names relative to its own folder, `../` included", () => {

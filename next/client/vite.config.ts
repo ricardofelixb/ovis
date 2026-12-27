@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, minifySync, type Plugin } from "vite";
 import { ONE_SIDED } from "./one-sided.ts";
+import { turning } from "./turning.ts";
 
 /**
  * Asks for a file of a link ahead. Safari before 17 knows no modulepreload and takes a preload for it, as Vite does for its own; so nothing in the entry stands in for it.
@@ -23,8 +24,8 @@ const KEPT = `{
   const own = kept("custom-themes")[side], row = kept("custom-theme-rows")[side], name = kept("themes")[side + "Theme"] || all[side + "Theme"] || all.palette;
   if ((own && row && row.id === "custom:" + own ? row.mode : ${JSON.stringify(ONE_SIDED)}[name] || side) === "light") document.documentElement.dataset.theme = "light";
   if (name ? name !== "codex" : Object.keys(all).length) document.querySelector("link[rel=palettes]").rel = "preload";
-  const words = [...document.querySelectorAll("link[rel=words]")], language = (/^(?:en|ko|ja|zh)$/.test(all.language) ? all.language : navigator.language).slice(0, 2);
-  ahead(words.find((link) => link.hreflang === language) || words.find((link) => link.hreflang === "en"));
+  const words = [...document.querySelectorAll("link[rel=words]")], language = /^(?:en|ko|ja|zh)$/.test(all.language) ? all.language : (/(?:^|,)(en|ko|ja|zh)\\b/i.exec(navigator.languages) || ["", "en"])[1].toLowerCase();
+  ahead(words.find((link) => link.hreflang === language));
 }\n`;
 /**
  * What draws a chat or a terminal is no part of the entry. A page that opens at one asks for it by itself, beside the
@@ -77,6 +78,15 @@ const styleWithin: Plugin = {
   } },
 };
 
+/** Vite brings the files of a part beside it and lets it fail with them. Here it waits for them (bring.ts). */
+const partsWhole: Plugin = {
+  name: "next-parts-whole", apply: "build", enforce: "pre",
+  // Vite takes a `then` right behind an `import()` in with it, and what that does where the part does not come would never hear of files that did not.
+  // One that only takes a name out of the part has nothing to do then, and stays: the bundler sees by it what of the part is needed
+  transform: { filter: { id: /\/next\/(?:client|bridge)\/[^?]+\.tsx?$/, code: /import\("[^"]+"\)\.then\(/ }, handler: (code) => ({ code: code.replace(/import\("[^"]+"\)(?=\.then\()(?!\.then\((\w+) => \1\.\w+\))/g, "Promise.resolve($&)"), map: null }) },
+  load: { filter: { id: /^\0vite\/preload-helper\.js$/ }, handler: () => `import { bring } from ${JSON.stringify(`${import.meta.dirname}/bring.ts`)}; export const __vitePreload = (load, files = []) => bring(load, files.map((file) => ${JSON.stringify(base)} + file));` },
+};
+
 /** A sign of lucide's has a name, and each of its lines a `key`, which React asks for only while one develops; and what draws them can do much that none here asks for. All that would be two and a half kilobytes before the first picture. */
 const plainSigns: Plugin = {
   name: "next-plain-signs", apply: "build", enforce: "pre",
@@ -115,9 +125,13 @@ const pdfFiles = (): Plugin => {
 export default defineConfig({
   root: import.meta.dirname,
   base: "/next/",
-  plugins: [styleWithin, tailwindcss(), react(), pdfFiles(), facesEarly, plainSigns, shapesAlone],
+  plugins: [styleWithin, tailwindcss(), turning, react(), pdfFiles(), facesEarly, partsWhole, plainSigns, shapesAlone],
   // the sign-in to an account again is the old host's
   server: { proxy: Object.fromEntries(["/v1", "/api/usage/login"].map((path) => [path, { target: process.env["OVIS_URL"] ?? "http://localhost:7317", changeOrigin: false, ws: true }])) },
   // the phones the apps can be put on today, from iOS 15 on, and the other browsers of that year
-  build: { outDir: "../../dist/next", emptyOutDir: true, modulePreload: { polyfill: false }, target: ["es2021", "edge91", "firefox90", "chrome91", "safari15"] },
+  build: {
+    outDir: "../../dist/next", emptyOutDir: true, target: ["es2021", "edge91", "firefox90", "chrome91", "safari15"],
+    // Vite names no file of a part that is one alone, which has to come first too (bring.ts)
+    modulePreload: { polyfill: false, resolveDependencies: (file, files, { hostType }) => hostType === "js" && files.length === 0 ? [file] : files },
+  },
 });

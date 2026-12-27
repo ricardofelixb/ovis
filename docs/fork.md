@@ -1,6 +1,36 @@
 # Fork boundaries
 
-This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `6081d20e722360191711a0213ce39a703b055cee`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ovis-sh/ovis` and is now merged through `da70a155452192e69df9478f7b59744fd7c5cd34`. The starting-file inventory and older verification entries below describe earlier syncs and use paths from those revisions.
+
+## Upstream sync to da70a1554
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/routes/machine-api.ts` | Drop the unused bulk update route and its type. Keep the types for device-scoped Open and read receipts, alongside the fork's theme and background event hooks. |
+| `apps/host/services/machines/machines.ts` | Drop the bulk update queue and keep the `hcTwin` hook that hides duplicate PC entries. Single-PC updates and cancellation stay. |
+
+`da70a1554` retires the unused bulk update API. No fork feature is replaced. The new screens' chat link icons and footnotes are separate from the fork's in-app pull request links in the old screens. Upstream did not change the lockfile.
+
+The browser retry quarantine omits `tab-agent-mark-demo-regression` because the fork's browser lane does not schedule it. This changes no test or test registration.
+
+## Upstream sync to abe07831b
+
+| Conflict | Resolution |
+| --- | --- |
+| `apps/host/core/server-core.ts`, `apps/host/core/status.ts` | Keep the named options and shared fork alert policy. Expose upstream's context, plan and browser handoff status. |
+| `apps/web/src/components/MachineSidebar.tsx` | Keep Places in the fork footer and close the phone drawer when opening the new screens. |
+| `apps/web/src/components/Markdown.tsx` | Keep fork chat PR links and word fade with the moved external-link helper. |
+| `apps/web/src/lib/api.ts` | Keep the newest-page delta reader and upstream's waiting-clock updates. |
+| `apps/web/src/lib/settings.ts`, `apps/web/src/lib/settings.test.ts`, `apps/web/src/lib/themes.ts` | Use shared theme types, theme parsing and language lookup. Keep Omarchy tokens and fork settings and Enter migration. |
+| `apps/web/src/lib/settingsCounting.ts`, `next/protocol/preferences.ts`, `packages/protocol/preferences.ts` | Add upstream's `pressLastMyself` alongside the fork keys and keep fork device settings out of telemetry. |
+| `apps/web/src/lib/useAlertSignals.ts`, `apps/web/src/lib/useNotifications.ts`, `next/bridge/lib/notifications.ts` | Keep helper alert filtering and local Android companion notices. Bridge-side fallback lives in `next/bridge/lib/fork/notifications.ts`; the old web client's permission hook remains in `apps/web/src/fork/notifications.ts`. |
+| `apps/web/src/lib/useMachineRoster.ts` | Use moved deep-link helpers and retain the full roster behind the Hidden filter. |
+| `next/client/screens/list-menu.tsx`, `next/server/index.ts`, `next/server/list.ts` | Use the upstream menus and PC/browser fields. Carry `paneMuted` beside effective `quiet` so a helper's saved mute stays independently editable. |
+| `scripts/ci-server-reach.sh`, `scripts/ci-server-reach.test.ts`, `scripts/release-gates-workflow.test.ts` | Recognize moved bridge code and the Next Collie workflow. Keep the fork's shared settings and workflow coverage. |
+
+`457a97363` opens the new screens by default on PCs. The old screens remain available, including their fork Places and chat settings. `8f1c38619` removes Tailcat and its unused `answersAlone` host option, not the fork's Android companion fallback. `6ecdd9f76` adds in-app workspace pull requests in Next, independent of the fork's cross-account inbox. No fork feature was replaced. Bun regenerated the lockfile from upstream's copy with the fork's Notes dependencies.
+
+The fork's fixed keyboard viewport creates a stacking context. Keep `AppDialogs` beside, not inside, that shell in `apps/web/src/App.tsx` so Settings can stack above a portaled file preview. `scripts/file-viewer-regression.ts` checks pointer and keyboard behavior in both layers.
 
 ## Upstream sync to 6081d20e7
 

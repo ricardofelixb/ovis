@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GithubClonePlace, GithubPull } from "../../../../../packages/protocol/github.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { getJson, sendJson } from "../../lib/api.ts";
-import { host } from "../../lib/host.ts";
+import { host } from "../../../../../next/bridge/lib/host.ts";
 import { useT } from "../../lib/i18n.ts";
 import { UiDialog, UiDialogBody, UiDialogFooter, UiDialogHeader, UiDialogTitle } from "../../components/ui/Dialog.tsx";
 

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { AgentUpdate, AgentUpdates } from "../protocol/v1.ts";
 import { handy, useBack } from "./back.ts";
 import { copy } from "./copy.ts";
-import { useSheet } from "./more.tsx";
 import { Mark } from "./parts.tsx";
 import type { PcView } from "./pc.ts";
 import { isOn, shownOf } from "./pcs.ts";
@@ -13,14 +12,21 @@ import { language } from "./words.ts";
 
 const WORDS = {
   en: { pill: (n: number) => n === 1 ? "1 update" : `${n} updates`, title: "Agent updates", update: "Update", updateAll: "Update all", waiting: "Waiting…", updating: "Updating…", again: "Again", showLog: "Output", hideLog: "Hide output", managed: "Update with what installed it.", foot: "Open agents keep using the old version until you restart them.", copy: "Copy", copied: "Copied", failed: "The update failed." },
+  ja: { pill: (n: number) => `更新 ${n} 件`, title: "エージェントの更新", update: "更新", updateAll: "すべて更新", waiting: "待機中…", updating: "更新中…", again: "再試行", showLog: "出力を表示", hideLog: "出力を隠す", managed: "インストールしたツールで更新してください。", foot: "開いているエージェントは、再起動するまで古いバージョンのまま動きます。", copy: "コピー", copied: "コピーしました", failed: "更新できませんでした。" },
+  zh: { pill: (n: number) => `${n} 个更新`, title: "Agent 更新", update: "更新", updateAll: "全部更新", waiting: "等待中…", updating: "正在更新…", again: "重试", showLog: "显示输出", hideLog: "隐藏输出", managed: "请用当初安装它的工具更新。", foot: "已打开的 Agent 在重启之前会继续使用旧版本。", copy: "复制", copied: "已复制", failed: "更新失败。" },
   ko: { pill: (n: number) => `업데이트 ${n}`, title: "에이전트 업데이트", update: "업데이트", updateAll: "모두 업데이트", waiting: "대기 중…", updating: "업데이트 중…", again: "다시", showLog: "마지막 출력", hideLog: "출력 숨기기", managed: "설치한 도구로 직접 업데이트하세요.", foot: "열려 있는 에이전트는 다시 시작할 때까지 이전 버전으로 계속 돌아가요.", copy: "복사", copied: "복사함", failed: "업데이트하지 못했어요." },
 }[language];
-const KO_ERRORS: Readonly<Record<string, string>> = { "The update timed out.": "업데이트 시간이 초과됐어요.", "Stopped because the updater asked a question.": "업데이터가 입력을 기다려 멈췄어요.", "Finished, but the installed version did not change.": "끝났지만 설치된 버전이 바뀌지 않았어요.", "Could not start the update command.": "업데이트 명령을 실행하지 못했어요." };
+/** What the PC says of an update that failed, and `code` of one that ended with that. */
+const ERRORS = {
+  ko: { "The update timed out.": "업데이트 시간이 초과됐어요.", "Stopped because the updater asked a question.": "업데이터가 입력을 기다려 멈췄어요.", "Finished, but the installed version did not change.": "끝났지만 설치된 버전이 바뀌지 않았어요.", "Could not start the update command.": "업데이트 명령을 실행하지 못했어요.", code: (code: string) => `업데이트가 오류 코드 ${code}(으)로 끝났어요.` },
+  ja: { "The update timed out.": "更新がタイムアウトしました。", "Stopped because the updater asked a question.": "更新プログラムが入力を求めたため、停止しました。", "Finished, but the installed version did not change.": "完了しましたが、インストール済みのバージョンは変わっていません。", "Could not start the update command.": "更新コマンドを実行できませんでした。", code: (code: string) => `更新がエラーコード ${code} で終了しました。` },
+  zh: { "The update timed out.": "更新超时。", "Stopped because the updater asked a question.": "更新程序要求输入，因此已停止。", "Finished, but the installed version did not change.": "已完成，但安装的版本没有变化。", "Could not start the update command.": "无法运行更新命令。", code: (code: string) => `更新以错误代码 ${code} 结束。` },
+} as const;
 function localizeError(message: string | undefined): string {
   if (!message) return WORDS.failed;
-  if (language !== "ko") return message;
-  const code = /^Update exited with code (.+)\.$/.exec(message)?.[1];
-  return code ? `업데이트가 오류 코드 ${code}(으)로 끝났어요.` : KO_ERRORS[message] ?? message;
+  if (language === "en") return message;
+  const code = /^Update exited with code (.+)\.$/.exec(message)?.[1], { code: ended, ...known } = ERRORS[language];
+  return code ? ended(code) : (known as Readonly<Record<string, string>>)[message] ?? message;
 }
 
 const POLL_MS = 1_000, STALE_MS = 3_000, RECHECK_MS = 10 * 60_000;
@@ -184,11 +190,10 @@ function UpdateRow({ address, row }: { address: string; row: AgentUpdate }) {
   );
 }
 
-function UpdatesBody({ groups, runnable, showHost, title }: { groups: readonly Group[]; runnable: readonly { address: string; id: string }[]; showHost: boolean; title: boolean }) {
+function UpdatesBody({ groups, runnable, showHost }: { groups: readonly Group[]; runnable: readonly { address: string; id: string }[]; showHost: boolean }) {
   return <>
     <header className="flex flex-none items-center gap-2 border-b border-hair px-3 py-2.5">
-      {title ? <Popover.Title className="min-w-0 flex-1 truncate text-sm/tight font-semibold tracking-tight text-strong">{WORDS.title}</Popover.Title>
-        : <p aria-hidden className="min-w-0 flex-1 truncate text-sm/tight font-semibold tracking-tight text-strong">{WORDS.title}</p>}
+      <Popover.Title className="min-w-0 flex-1 truncate text-sm/tight font-semibold tracking-tight text-strong">{WORDS.title}</Popover.Title>
       {runnable.length >= 2 && <button type="button" className="inline-flex h-6 flex-none items-center rounded-sm bg-key px-2 text-xs font-medium text-strong hover:bg-hover touch:h-9 touch:px-3" onClick={() => runAll(runnable)}>{WORDS.updateAll}</button>}
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain bg-well p-2.5">
@@ -218,25 +223,9 @@ export function UpdatesPill({ pcs, current }: { pcs: readonly PcView[]; current:
       </Popover.Trigger>
       <Popover.Portal><Popover.Positioner side="top" align="end" sideOffset={6} collisionPadding={12} className="z-10">
         <Popover.Popup className="flex max-h-[min(var(--available-height),26rem)] w-80 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-lg border border-hair-strong bg-panel shadow-menu outline-none">
-          <UpdatesBody {...{ groups, runnable, showHost }} title />
+          <UpdatesBody {...{ groups, runnable, showHost }} />
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
     </Popover.Root>
   );
-}
-
-/** Single row in the phone's PCs window; opens a bottom sheet with the same update controls. */
-export function UpdatesRow({ pcs, current }: { pcs: readonly PcView[]; current: PcView }) {
-  const [open, setOpen] = useState(false), sheet = useSheet(open);
-  const { groups, pending, total, running, runnable, showHost } = useAgentUpdates(pcs, current, open);
-  if (open && total === 0) setOpen(false);
-  if (total === 0 || (!open && pending === 0)) return null;
-  return <>
-    <button type="button" className="flex min-h-11 w-full flex-none items-center gap-2 border-t border-hair px-safe-3 text-left text-sm text-text hover:bg-row-hover" onClick={() => setOpen(true)}>
-      {running ? <Loader2 size={16} className="flex-none animate-spin text-dim" /> : <ArrowUpCircle size={16} className="flex-none text-dim" />}
-      <span className="min-w-0 flex-1 truncate font-medium text-strong">{WORDS.pill(pending || total)}</span>
-      <ChevronRight size={16} className="flex-none text-dim" />
-    </button>
-    {open && sheet && <sheet.Sheet label={WORDS.title} open onClose={() => setOpen(false)} focus={() => null}><div className="flex min-h-0 flex-col"><UpdatesBody {...{ groups, runnable, showHost }} title={false} /></div></sheet.Sheet>}
-  </>;
 }

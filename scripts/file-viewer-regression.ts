@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, errors as playwrightErrors, type BrowserContext, type Locator, type Page } from "playwright-core";
@@ -129,7 +129,7 @@ async function activateWithPaneDiagnostic(page: Page, link: Locator, linkText: s
  * controlled stayed on "Loading Ovis" because a module preload it was answering failed (net::ERR_ABORTED, cancelled by
  * a cause the trace does not show) and the module graph never ran. No check here is about the worker
  * (scripts/pwa-update-browser-qa.ts is), so these pages take the app's no-worker paths, as on a plain-http address
- * (apps/web/src/pwa.ts). Playwright's `serviceWorkers: "block"` is no substitute: its init script reads navigator.serviceWorker,
+ * (next/bridge/lib/pwa.ts). Playwright's `serviceWorkers: "block"` is no substitute: its init script reads navigator.serviceWorker,
  * which throws in the viewer's sandboxed frames, a page error.
  */
 async function withoutWorker(context: BrowserContext): Promise<BrowserContext> {
@@ -139,7 +139,8 @@ async function withoutWorker(context: BrowserContext): Promise<BrowserContext> {
 
 await ensureBuiltClient("file-viewer-regression");
 await import("./test-herdr.ts");
-const temp = mkdtempSync(join(tmpdir(), "ovis-file-back-"));
+// The transcript and herdr must use the same absolute paths even when TMPDIR is an alias.
+const temp = realpathSync(mkdtempSync(join(tmpdir(), "ovis-file-back-")));
 const root = join(temp, "work");
 const stateDir = join(temp, "state");
 mkdirSync(root);

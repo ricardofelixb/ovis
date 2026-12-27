@@ -27,7 +27,7 @@ import { askAddConnection } from "../lib/addConnectionRequest.ts";
 import { requestSettingsPage } from "../lib/paletteSettings.ts";
 import { useLinkPcs, useMachineRow, usePagePcs } from "./PagePcs.tsx";
 import { relayFailureText } from "./relayFailureText.ts";
-import { nameTails, tailedName } from "../lib/pcNames.ts";
+import { nameTails, tailedName } from "../../../../next/bridge/lib/pcNames.ts";
 import { RowMenu, rowMenuAnchor, type RowMenuItem } from "./RowMenu.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { sidebarAgents } from "../lib/sidebarAgents.ts";
@@ -46,8 +46,8 @@ import { NewScreensRow } from "./NewScreensRow.tsx";
 import { useMediaQuery } from "../lib/useMediaQuery.ts";
 import { usePressMenu } from "../lib/usePressMenu.ts";
 import { leavePageFromSheet } from "../lib/sheetHistory.ts";
-import { chooseAnotherPc, inNativeApp } from "../lib/nativeApp.ts";
-import { serverIdOfPath, shellMode } from "../lib/shellMode.ts";
+import { chooseAnotherPc, inNativeApp } from "../../../../next/bridge/lib/nativeApp.ts";
+import { serverIdOfPath, shellMode } from "../../../../next/bridge/lib/shellMode.ts";
 import { SHEET_QUERY } from "../lib/sheets.ts";
 import { canHideMachine, HIDDEN_MACHINES_MAX, setHiddenMachines, useHiddenMachines, withMachineHidden } from "../lib/hiddenMachines.ts";
 import { machineOrderDropped, machineOrderMoved, setMachineOrder, useMachineOrder } from "../lib/machineOrder.ts";
@@ -454,7 +454,7 @@ export function MachineSidebar(props: Props) {
     </section>
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && <SidebarSplit shell={shell} order={order} split={splits[order]} controls={listId} onSplit={changeSplit} onFold={foldSections} />}
     {!hideAgentsList && !settings.agentGroups && !workspacesOnly && !agentsOnly && agentList}
-    <SidebarFooter start={<><NewScreensRow />{props.footerStart}</>} afterSettings={props.footerAfterSettings} watching={props.watching} onUsageLogin={props.onUsageLogin}
+    <SidebarFooter start={<><NewScreensRow closeDrawer={drawerOpen ? props.closeDrawer : undefined} />{props.footerStart}</>} afterSettings={props.footerAfterSettings} watching={props.watching} onUsageLogin={props.onUsageLogin}
       onSettings={() => { tally(() => props.actions.counted?.("settings", "button")); props.actions.openSettings(); }} />
   </div></SidebarFilterProvider></SidebarActivityProvider></SidebarPullRequestsContext.Provider></OnScreenContext.Provider>;
 }

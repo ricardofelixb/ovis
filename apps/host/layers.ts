@@ -31,7 +31,7 @@ export const FOLDERS: Record<string, Layer> = {
   "services": "services", "account": "services", "relay": "services",
   "core": "core",
   "routes": "routes",
-  "fork/platform": "platform", "fork/panes": "panes", "fork/services": "services", "fork/routes": "routes",
+  "fork/panes": "panes", "fork/services": "services", "fork/routes": "routes",
   "": "entry",
 };
 

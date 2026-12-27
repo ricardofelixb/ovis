@@ -20,7 +20,6 @@ export const MACHINES_KO: Record<string, string> = {
   "You can keep using the app; this PC reconnects when it is done.": "앱은 계속 쓸 수 있습니다. 끝나면 이 PC가 다시 연결됩니다.",
   "Cancel update": "업데이트 취소",
   "A machine of herdr-core. Add, rename or remove it with hc machine or in the Herdr app.": "herdr-core의 머신입니다. 추가, 이름 변경, 삭제는 hc machine 명령이나 Herdr 앱에서 하세요.",
-  "Settings (⌘⇧,)": "설정 (⌘⇧,)",
   "The computer this app runs on": "이 앱이 실행되는 컴퓨터",
   "Clear filter": "필터 지우기",
   "Close filter": "필터 닫기",

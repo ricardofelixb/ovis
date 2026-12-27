@@ -1,5 +1,5 @@
 import { equal } from "node:assert/strict";
-import type { CDPSession, Page } from "playwright-core";
+import type { CDPSession, Locator, Page } from "playwright-core";
 import { type Device, see, until, type Ways } from "./ways.ts";
 import { wordAt } from "./ways.terminal.ts";
 
@@ -7,7 +7,7 @@ import { wordAt } from "./ways.terminal.ts";
 type Edit = [type: string, data: string, back: number];
 /** One recorded key with its edits; Safari makes them before it tells of the key. A keydown the terminal cancels makes none. */
 interface Key { key: string; keyCode: number; press?: string; edits: Edit[]; first?: "edits" }
-type Step = string | Key | { edits: Edit[] } | { compose: string[]; commit?: string | null } | { again: string } | { mark: string };
+export type Step = string | Key | { edits: Edit[] } | { compose: string[]; commit?: string | null } | { again: string } | { mark: string };
 
 // Safari on a Mac: the edit first, then its keydown 229; no composition events
 const safari = (...parts: string[]): Step[] => parts.map((part, at) => ({ key: part, keyCode: 229, first: "edits", edits: [[at === 0 ? "insertText" : "insertReplacementText", part, at === 0 ? 0 : 1]] }));
@@ -25,7 +25,7 @@ const composed: Step[] = [{ compose: HAN, commit: "한" }, { compose: GEUL, comm
 const open: Step[] = [{ compose: HAN, commit: "한" }, { compose: GEUL }];
 
 const mac = (version: string): string => `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`;
-const DEVICES: Record<string, { on: "chromium" | "webkit"; device: Device; size: { width: number; height: number }; types: Record<string, [steps: Step[], line: string]> }> = {
+export const DEVICES: Record<string, { on: "chromium" | "webkit"; device: Device; size: { width: number; height: number }; types: Record<string, [steps: Step[], line: string]> }> = {
   "Mac Safari": { on: "webkit", device: { platform: "MacIntel", touch: 0, userAgent: mac("26.6.2") }, size: { width: 1000, height: 640 }, types: {
     "한글, space": [[...safari(...HAN), ...safari(...GEUL), "Space"], "한글 "],
     "값 becomes 갑사": [[...safari("ㄱ", "가", "갑", "값"), safariBack("갑"), ...safari("사"), "Space"], "갑사 "],
@@ -71,7 +71,7 @@ const field = (page: Page) => page.locator("textarea.xterm-helper-textarea");
 const frame = (page: Page): Promise<void> => page.evaluate("new Promise((done) => requestAnimationFrame(() => done()))");
 
 /** The events of one recorded key, in the order the device sent them. */
-const replay = (page: Page, step: Partial<Key> & { edits: Edit[] }): Promise<void> => field(page).evaluate((element, { key, keyCode, press, edits, first }) => {
+const replay = (into: Locator, step: Partial<Key> & { edits: Edit[] }): Promise<void> => into.evaluate((element, { key, keyCode, press, edits, first }) => {
   const box = element as HTMLTextAreaElement, all = { bubbles: true, cancelable: true, composed: true };
   const edit = ([inputType, data, back]: Edit): void => {
     const end = box.selectionEnd, start = Math.max(0, box.selectionStart - back);
@@ -102,7 +102,8 @@ async function composeAgain(page: Page, data: string): Promise<void> {
   await field(page).evaluate((box, data) => { box.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, composed: true, data })); }, data);
 }
 
-async function type(page: Page, steps: readonly Step[]): Promise<void> {
+/** What it leaves in the field that has the keyboard. */
+export async function type(page: Page, steps: readonly Step[], into = field(page)): Promise<void> {
   // Chromium composes by itself when it is told what an input method does
   const composes = steps.some((step) => typeof step === "object" && "compose" in step) ? await page.context().newCDPSession(page) : null;
   for (const step of steps) {
@@ -119,7 +120,7 @@ async function type(page: Page, steps: readonly Step[]): Promise<void> {
       else if (step.commit !== undefined) await composes!.send("Input.insertText", { text: step.commit });
       await page.waitForTimeout(20);
     } else {
-      if ("again" in step) await composeAgain(page, step.again); else for (const one of "key" in step ? [step] : step.edits.map((edit) => ({ edits: [edit] }))) { await replay(page, one); await frame(page); }
+      if ("again" in step) await composeAgain(page, step.again); else for (const one of "key" in step ? [step] : step.edits.map((edit) => ({ edits: [edit] }))) { await replay(into, one); await frame(page); }
       await frame(page);
     }
   }
@@ -156,6 +157,7 @@ export const TYPING_WAYS: Ways = {
     async walk({ page, pc, open }) {
       const terminal = pc.terminal("pay");
       terminal.print("한글 프롬프트\r\n$ ");
+      await page.clock.install();
       await open("/next/pane/pay/terminal");
       await field(page).waitFor({ state: "attached" });
       await until(async () => await page.locator("section.terminal").innerText().then((text) => text.includes("한글 프롬프트")));
@@ -171,16 +173,19 @@ export const TYPING_WAYS: Ways = {
           await page.waitForTimeout(20);
         }
       };
-      // Ctrl+Shift+<code-key> arriving as keyCode 229 / Process while a syllable is still open;
-      // real Chrome IMEs send the commit right behind the 229 key (0 ms or a short tick later), or before it, or not at all
+      // Ctrl+Shift+<code-key> arriving as keyCode 229 / Process while a syllable is still open. A real Chrome is told of the commit
+      // in one go with that key, or before it, or not at all. Here it goes out as a message of its own, for which a busy machine
+      // may need longer than the page waits: so the clock of the page stands still until it is there, or goes on by `lateMs` alone
       const chord = async (code: string, commit?: string, lateMs = 0): Promise<void> => {
+        if (commit !== undefined) await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000);
         await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", modifiers: 10, windowsVirtualKeyCode: 229, key: "Process", code });
         if (commit !== undefined && lateMs === 0) await cdp.send("Input.insertText", { text: commit });
         await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", modifiers: 10, windowsVirtualKeyCode: 229, key: "Process", code });
         if (commit !== undefined && lateMs > 0) {
-          await page.waitForTimeout(lateMs);
+          await page.clock.runFor(lateMs);
           await cdp.send("Input.insertText", { text: commit });
         }
+        if (commit !== undefined) await page.clock.resume();
       };
 
       // 1. Terminal -> Ctrl+Shift+F with IME commit right behind the 229 key (0 ms)
