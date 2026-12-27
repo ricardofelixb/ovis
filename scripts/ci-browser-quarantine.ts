@@ -33,7 +33,7 @@ const EARLIER_SCREENS = [
   "sidebar-heads-part3-demo-regression", "sidebar-selection-contrast-demo-regression",
   "sidebar-branch-line-demo-regression", "sidebar-context-ring-demo-regression", "hide-pc-demo-regression",
   "my-pcs-row-layout-regression", "workspace-rows-regression", "tab-pins-regression",
-  "tab-agent-mark-demo-regression", "header-context-demo-regression", "phone-safe-area-demo-regression",
+  "header-context-demo-regression", "phone-safe-area-demo-regression",
   "phone-back-demo-regression", "keyboard-viewport-regression", "tap-targets-demo-regression",
   "touch-long-press-demo-regression", "pane-motion-demo-regression", "narrow-pane-demo-regression",
   "alignment-demo-regression", "render-crash-demo-regression", "notice-prompt-geometry-regression",

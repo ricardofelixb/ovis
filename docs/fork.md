@@ -11,6 +11,8 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 
 `da70a1554` retires the unused bulk update API. No fork feature is replaced. The new screens' chat link icons and footnotes are separate from the fork's in-app pull request links in the old screens. Upstream did not change the lockfile.
 
+The browser retry quarantine omits `tab-agent-mark-demo-regression` because the fork's browser lane does not schedule it. This changes no test or test registration.
+
 ## Upstream sync to abe07831b
 
 | Conflict | Resolution |
