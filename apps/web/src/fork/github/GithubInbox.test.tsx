@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 import { act, useState } from "react";
 import type { WorktreeListing } from "../../../../../packages/protocol/protocol.ts";
 import { createGithubFilesReader } from "../../../../host/fork/routes/github.ts";
@@ -671,14 +671,19 @@ test("resting on a row reads its page once, before and through the press that op
   } });
   await wideGithub();
   const over = (type: string) => act(async () => { button("Fix this").dispatchEvent(new page.window.MouseEvent(type, { bubbles: true }) as unknown as Event); });
-  await over("pointerover");
-  await over("pointerout");
-  await act(() => Bun.sleep(150));
-  expect(details).toBe(0);
-  await over("pointerover");
-  await act(async () => forgetPlaceLists());
-  await act(() => Bun.sleep(150));
-  expect(details).toBe(0);
+  jest.useFakeTimers();
+  try {
+    await over("pointerover");
+    await over("pointerout");
+    await act(async () => { jest.advanceTimersByTime(150); });
+    expect(details).toBe(0);
+    await over("pointerover");
+    await act(async () => forgetPlaceLists());
+    await act(async () => { jest.advanceTimersByTime(150); });
+    expect(details).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
   await act(async () => setPlace("github"));
   await over("pointerout");
   await over("pointerover");
