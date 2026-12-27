@@ -19,6 +19,8 @@ This fork is `ricardofelixb/ovis`. Its upstream moved from `devswha/ovis` to `ov
 
 `457a97363` opens the new screens by default on PCs. The old screens remain available, including their fork Places and chat settings. `8f1c38619` removes Tailcat and its unused `answersAlone` host option, not the fork's Android companion fallback. `6ecdd9f76` adds in-app workspace pull requests in Next, independent of the fork's cross-account inbox. No fork feature was replaced. Bun regenerated the lockfile from upstream's copy with the fork's Notes dependencies.
 
+The fork's fixed keyboard viewport creates a stacking context. Keep `AppDialogs` beside, not inside, that shell in `apps/web/src/App.tsx` so Settings can stack above a portaled file preview. `scripts/file-viewer-regression.ts` checks pointer and keyboard behavior in both layers.
+
 ## Upstream sync to 6081d20e7
 
 | Conflict | Resolution |

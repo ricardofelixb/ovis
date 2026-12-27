@@ -948,7 +948,9 @@ export function App() {
       </div>
       </PaneOpenContext.Provider>
       </PanePressContext.Provider>
+    </div>
 
+      {/* Keep inline dialogs out of the fixed viewport shell's stacking context. */}
       <AppDialogs
         hiddenMachines={hiddenMachines} auth={auth} security={security} readBridgeHealth={readBridgeHealth} machineSessions={machineSessions}
         machines={machines} selectedMachineId={selectedMachineId} selectedMachine={selectedMachine} snapshot={snapshot} machinesRef={machinesRef}
@@ -972,7 +974,7 @@ export function App() {
         onCloseWorkspacePr={() => setWorkspacePrDialog(null)}
         onOpenGitUrl={openNewGitUrl}
         onOpenNewWorkspace={() => openNewOn(selectedMachineId)} />
-    </div></AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
+    </AppLayoutContext.Provider></MachineContext.Provider></MachineSessionsProvider>
     </RosterActivity>
     </PagePcs>
     </RosterContext.Provider>
