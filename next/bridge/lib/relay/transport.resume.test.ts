@@ -96,21 +96,23 @@ class Tap {
   readonly pc: CarrierTransport;
 
   constructor(readonly route: "relay" | "direct", readonly url: string, private readonly plan: TapPlan) {
-    const tap = this;
+    const readyState = () => this.open && !this.closing ? 1 : 3;
+    const listener = () => this.listener;
+    const listen = (handler: RelaySocket["onmessage"]) => {
+      this.listener = handler;
+      if (handler && plan.refuse) this.cut();
+      else if (handler && plan.assigned !== "manual") this.assign();
+    };
     this.phone = {
       binaryType: "arraybuffer",
-      get readyState() { return tap.open && !tap.closing ? 1 : 3; },
+      get readyState() { return readyState(); },
       send: (data) => {
-        if (!tap.open || tap.closing) throw new Error("Tap socket closed");
-        tap.pass("toPc", data);
+        if (!this.open || this.closing) throw new Error("Tap socket closed");
+        this.pass("toPc", data);
       },
-      close: () => tap.cut(),
-      get onmessage() { return tap.listener; },
-      set onmessage(handler) {
-        tap.listener = handler;
-        if (handler && plan.refuse) tap.cut();
-        else if (handler && plan.assigned !== "manual") tap.assign();
-      },
+      close: () => this.cut(),
+      get onmessage() { return listener(); },
+      set onmessage(handler) { listen(handler); },
       onclose: null, onerror: null,
     };
     this.pc = { send: (data) => this.pass("toPhone", data), close: () => this.cut(), onmessage: null, onclose: null, onerror: null };
@@ -181,7 +183,7 @@ class Tap {
   private deliver(direction: Direction, data: string | ArrayBuffer): void {
     queueMicrotask(() => {
       if (!this.open) return;
-      if (direction === "toPc") void this.pc.onmessage?.({ data, isBinary: typeof data !== "string" });
+      if (direction === "toPc") this.pc.onmessage?.({ data, isBinary: typeof data !== "string" });
       else this.listener?.(new MessageEvent("message", { data }));
       signal();
     });

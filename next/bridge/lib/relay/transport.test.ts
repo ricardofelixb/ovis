@@ -1121,10 +1121,11 @@ it("keeps a StrictMode resource usable and revokes each owned blob on cleanup", 
   const page = openBrowserPage();
   const f = await fixture({ dispatch: async () => new Response("image") });
   setTransport(f.transport);
-  const revoke = URL.revokeObjectURL;
+  const descriptor = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL")!;
+  const revoke = URL.revokeObjectURL.bind(URL);
   const revoked: string[] = [];
   URL.revokeObjectURL = (url) => { revoked.push(url); revoke(url); };
-  cleanups.push(() => { URL.revokeObjectURL = revoke; });
+  cleanups.push(() => { Object.defineProperty(URL, "revokeObjectURL", descriptor); });
   const loaded = deferred<string>();
   function Probe() {
     const state = useResourceUrlState("/api/fs/file?path=image");
@@ -1295,8 +1296,8 @@ it("keeps a carrier while frames queue ahead of its PONG and redials after one s
   installWindowListeners(page("visible").window);
   let frames = 0n;
   const f = await probedCarrier(mux => {
-    const stats = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mux), "stats")!.get!;
-    Object.defineProperty(mux, "stats", { get: () => ({ ...stats.call(mux), receivedFrames: frames }) });
+    const stats = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mux), "stats")!.get!.bind(mux);
+    Object.defineProperty(mux, "stats", { get: () => ({ ...stats(), receivedFrames: frames }) });
     mux.measure = silentMeasure;
   });
   void f.transport.probeCarrier();

@@ -137,7 +137,7 @@ describe("the account's doorbell on a phone", () => {
     const key = await newKey();
     const record = await signAccountRecord({ v: 1, kind: "remove", key: key.public_spki, signer: key.public_spki, account: ACCOUNT, issued_at: new Date().toISOString(), id: newRecordId() }, key.private_key);
     const phone = new AccountService({ store, fetch: async (input, init) => {
-      const path = new URL(String(input)).pathname;
+      const path = new URL(input instanceof Request ? input.url : input).pathname;
       if (path === "/v1/push" && init?.method === "PUT") { putArrived.resolve(); await releasePut.promise; }
       calls.push(`${init?.method ?? "GET"} ${path}`);
       if (path === "/v1/devices/remove") return Response.json({ id: record.id });
@@ -167,7 +167,7 @@ describe("the account's doorbell on a phone", () => {
     const record = await signAccountRecord({ v: 1, kind: "remove", key: key.public_spki, signer: key.public_spki, account: ACCOUNT, issued_at: new Date().toISOString(), id: newRecordId() }, key.private_key);
     const writes: string[] = [];
     const phone = new AccountService({ store, fetch: async (input, init) => {
-      const path = new URL(String(input)).pathname;
+      const path = new URL(input instanceof Request ? input.url : input).pathname;
       if (init?.method === "DELETE" || path === "/v1/devices/remove") writes.push(path);
       if (path === "/v1/push" && init?.method === "DELETE" && writes.length === 1) return Response.json({}, { status: 503 });
       if (path === "/v1/devices/remove") return Response.json({ id: record.id });
@@ -190,7 +190,7 @@ describe("the account's doorbell on a phone", () => {
     // the service took the PUT, and its answer is still on the way back
     const send: typeof fake.fetch = async (input, init) => {
       const response = await fake.fetch(input, init);
-      if (init?.method === "PUT" && new URL(String(input)).pathname === "/v1/push") { landed = true; await answered.promise; }
+      if (init?.method === "PUT" && new URL(input instanceof Request ? input.url : input).pathname === "/v1/push") { landed = true; await answered.promise; }
       return response;
     };
     const phone = new AccountService({ store: await signedInStore(fake, "phone"), fetch: send, lock: memoryLock() });

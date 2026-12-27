@@ -92,7 +92,7 @@ describe("pcFile", () => {
   test("reads any PC file through the transport, under its name and the type the PC gave it", async () => {
     const asked: string[] = [];
     setTransport({ ...nativeTransport, kind: "relay", fetch: async (input) => {
-      asked.push(String(input));
+      asked.push(input instanceof Request ? input.url : input.toString());
       return new Response("# notes", { headers: { "content-type": "application/octet-stream" } });
     } });
     const file = await pcFile("/api/fs/file?path=%2Fprivate%2Ftmp%2Fnotes.md", "notes.md", "text/markdown");
@@ -204,7 +204,7 @@ describe("imageFile", () => {
     // Given a relay PC, whose pictures the page shows from blob: URLs its CSP lets no fetch read
     const asked: string[] = [];
     const relay: Transport = { ...nativeTransport, kind: "relay", fetch: async (input) => {
-      asked.push(String(input));
+      asked.push(input instanceof Request ? input.url : input.toString());
       return new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } });
     } };
     setTransport(relay);

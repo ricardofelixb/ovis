@@ -187,7 +187,7 @@ describe("native clipboard reads and OSC 52", () => {
     let cancelled = 0;
     let written = "";
     installNativeClipboard("ios", async (_plugin, method, options) => {
-      if (method === "writeText") written = String(options?.text ?? "");
+      if (method === "writeText" && typeof options?.text === "string") written = options.text;
       return {};
     });
     const reservation = {

@@ -74,7 +74,8 @@ describe("the shared health state", () => {
     const waiters: { count: number; resolve: () => void }[] = [];
     answer = (init) => {
       const reply = deferred<Response>();
-      replies.push({ endpoint: (JSON.parse(String(init?.body)) as { subscription: { endpoint: string } }).subscription.endpoint, reply });
+      if (typeof init?.body !== "string") throw new Error("Expected a JSON subscription body");
+      replies.push({ endpoint: (JSON.parse(init.body) as { subscription: { endpoint: string } }).subscription.endpoint, reply });
       for (const waiter of waiters.filter((w) => replies.length >= w.count)) { waiters.splice(waiters.indexOf(waiter), 1); waiter.resolve(); }
       return reply.promise;
     };
@@ -477,7 +478,11 @@ describe("the shared health state", () => {
         return undefined;
       },
     };
-    answer = async (init) => { asked.push(JSON.parse(String(init?.body))); return Response.json(gone); };
+    answer = async (init) => {
+      if (typeof init?.body !== "string") throw new Error("Expected a JSON subscription body");
+      asked.push(JSON.parse(init.body));
+      return Response.json(gone);
+    };
     try {
       await refreshNotificationState();
       await refreshPushHealth(true);

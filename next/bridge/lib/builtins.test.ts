@@ -12,7 +12,8 @@ const nativeCrypto = host.crypto;
 const plainCrypto = { getRandomValues: nativeCrypto.getRandomValues.bind(nativeCrypto) } as Crypto;
 Object.defineProperty(globalThis, "crypto", { value: plainCrypto, configurable: true, writable: true });
 await import("./builtins.ts");
-const filled = { withResolvers: Promise.withResolvers, any: AbortSignal.any, randomUUID: plainCrypto.randomUUID.bind(plainCrypto) };
+const filled = { withResolvers: Promise.withResolvers.bind(Promise), any: AbortSignal.any.bind(AbortSignal), randomUUID: plainCrypto.randomUUID.bind(plainCrypto) };
+const filledDescriptors = owners.map(([owner, name]) => Object.getOwnPropertyDescriptor(owner, name));
 Object.defineProperty(globalThis, "crypto", { value: nativeCrypto, configurable: true, writable: true });
 for (const [owner, name, descriptor] of native) {
   delete (owner as Record<string, unknown>)[name];
@@ -21,15 +22,17 @@ for (const [owner, name, descriptor] of native) {
 
 describe("builtins for browsers older than the app's calls", () => {
   it("fills every built-in in, not left to the host's own", () => {
-    expect(filled.withResolvers).not.toBe(Promise.withResolvers);
-    expect(filled.any).not.toBe(AbortSignal.any);
+    for (const [index, [, , descriptor]] of native.entries()) {
+      expect(filledDescriptors[index]?.value).toBeFunction();
+      expect(filledDescriptors[index]?.value).not.toBe(descriptor?.value);
+    }
   });
 
   it("Promise.withResolvers settles the promise it returns", async () => {
-    const yes = filled.withResolvers.call(Promise) as ReturnType<typeof Promise.withResolvers<number>>;
+    const yes = filled.withResolvers<number>();
     yes.resolve(3);
     expect(await yes.promise).toBe(3);
-    const no = filled.withResolvers.call(Promise) as ReturnType<typeof Promise.withResolvers<number>>;
+    const no = filled.withResolvers<number>();
     no.reject(new Error("refused"));
     await expect(no.promise).rejects.toThrow("refused");
   });

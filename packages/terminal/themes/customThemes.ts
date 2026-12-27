@@ -44,7 +44,7 @@ const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
  * tie an emoji sequence together (U+200C, U+200D), and the selector that draws a sign as an emoji
  * (U+FE0F). Without them "👩‍💻" is two pictures and "شب‌تاب" another word shape.
  */
-const SHAPING = /[\u200c\u200d\ufe0f]/u;
+const SHAPING = /\u200c|\u200d|\ufe0f/u;
 
 /**
  * A name as it is kept: one line, at most MAX_THEME_NAME characters, in one spelling (NFC), without
@@ -55,8 +55,8 @@ const SHAPING = /[\u200c\u200d\ufe0f]/u;
 function cleanName(value: unknown): string {
   if (typeof value !== "string") return "";
   // the unseen marks go first: a letter and its accent they stood between then join as one
-  const plain = value.replace(UNSEEN, (mark) => SHAPING.test(mark) ? mark : "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").normalize("NFC");
-  const name = [...plain.replace(/\s+/g, " ").trim()].slice(0, MAX_THEME_NAME).join("").trim();
+  const plain = value.replace(UNSEEN, (mark) => SHAPING.test(mark) ? mark : "").replace(/[\p{Cc}\u2028\u2029]/gu, " ").normalize("NFC");
+  const name = Array.from(plain.replace(/\s+/g, " ").trim()).slice(0, MAX_THEME_NAME).join("").trim();
   return nameKey(name) === "" ? "" : name;
 }
 
