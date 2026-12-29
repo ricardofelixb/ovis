@@ -1,4 +1,5 @@
-import { createHostClient } from "@ovis/sdk/host";
+import { createHostHttp } from "@ovis/sdk/host-http";
 import { fetch } from "../way.ts";
 
-export const { http: { getJson, sendJson }, workspaces } = createHostClient({ fetch });
+export const http = createHostHttp({ fetch });
+export const { getJson, sendJson } = http;

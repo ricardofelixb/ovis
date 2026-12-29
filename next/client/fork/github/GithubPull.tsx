@@ -5,7 +5,8 @@ import type { GithubCheck, GithubPullDetail } from "../../../../packages/protoco
 import type { WorktreeOpened } from "../../../../packages/protocol/protocol.ts";
 import { ApiError } from "@ovis/sdk/host";
 import { t } from "./words.ts";
-import { sendJson, workspaces } from "../http.ts";
+import { createWorkspacesRequests } from "@ovis/sdk/host-workspaces";
+import { http, sendJson } from "../http.ts";
 import { BTN } from "../../buttons.ts";
 import { TOOL } from "../../parts.tsx";
 import { Segmented } from "../../settings-parts.tsx";
@@ -20,6 +21,8 @@ import { pullRequestWords } from "./pullRequestWords.ts";
 import { PlaceReadFailed, PlaceLoading } from "../place-parts.tsx";
 import { signedOutOf } from "../place-list.ts";
 import "./GithubPull.css";
+
+const workspaces = createWorkspacesRequests(http);
 
 const { createWorktree, listWorktrees, openWorktree } = workspaces;
 

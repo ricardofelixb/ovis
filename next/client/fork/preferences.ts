@@ -1,10 +1,5 @@
-import { KEY_BAR_FULL_ITEMS, type KeyBarItem } from "../../../packages/terminal/keyBar.ts";
-
 export const REPLY_ANIMATIONS = ["paragraph", "word"] as const;
 export type ReplyAnimation = typeof REPLY_ANIMATIONS[number];
-
-const legacyKeyBarItems: KeyBarItem[] = KEY_BAR_FULL_ITEMS.filter((item) => item.type === "key" || item.type === "modifier").flatMap((item): KeyBarItem[] =>
-  item.type === "modifier" && item.modifier === "shift" ? [item, { type: "modifier", modifier: "super" }] : [item]);
 
 /** Fork choices. New devices keep upstream's behavior. */
 export interface ForkSettings {
@@ -60,10 +55,8 @@ export function migrateForkSettings(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null) return raw;
   const record = raw as Record<string, unknown>;
   if (!["contextCircle", "speechVoice", "liveVoice", "followOmarchy", "enterKey"].some((key) => Object.hasOwn(record, key))) return raw;
-  const keyBarDefaults = Object.hasOwn(record, "keyBarItems") || Object.hasOwn(record, "keyBarExtras")
-    ? {} : { keyBarItems: legacyKeyBarItems };
   // Once a new setting is explicit it always wins, including false and a reset to upstream defaults.
-  return { ...keyBarDefaults, squareCorners: true, moreViewToggle: true,
+  return { squareCorners: true, moreViewToggle: true,
     foldSubAgents: true, hideBrand: true,
     computerView: true, pullRequests: true, notes: true, ...record };
 }

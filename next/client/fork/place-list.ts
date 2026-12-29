@@ -1,7 +1,7 @@
 import { recall, remember } from "../remember.ts";
 import { HOME, PAGE, screenAt } from "../way.ts";
 import { go } from "../go.ts";
-import { ApiError } from "@ovis/sdk/host";
+import { ApiError } from "@ovis/sdk/host-http";
 
 const PREFIX = "ovis:fork-list:";
 // logins an older Computer view kept on this device; nothing reads them, a sign-out wipes them

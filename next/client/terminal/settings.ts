@@ -1,5 +1,5 @@
 import { type Colors, KEY_BAR_INPUT_LINE_STORAGE_KEY, KEY_BAR_SEND_STORAGE_KEY, KEY_BAR_STORAGE_KEY, type KeyBarCustomStyle, type KeyBarEditState, keyBarFloats, type KeyBarItem, type KeyBarSnapshot, plainKeyBarItems, PREDICTIVE_ECHO_CHOICES, type PredictiveEcho, recordedKeyBar, sanitizeKeyBarItems, storedKeyBar } from "../../../packages/terminal/index.ts";
-import { migrateForkSettings } from "../fork/preferences.ts";
+import { migrateForkKeyBar } from "../fork/legacy-key-bar.ts";
 import { recall, remember } from "../remember.ts";
 import { all, brought, fields, font, notifySettings, saved, settingsVersion, touch } from "../settings.ts";
 
@@ -46,7 +46,7 @@ const OWN_KEYS = "ovis:key-bar-own", REVISION = "ovis:key-bar-revision", STYLE =
 /** The key bar as it is kept this moment, with the keys somebody made: another tab may have changed it since the last word of that. */
 export function barNow(): KeyBarSnapshot {
   // one that could not be written has no record that says the same
-  const alone = lost(KEY_BAR_STORAGE_KEY) !== undefined, record = fields(migrateForkSettings(recall("ovis:settings") === null ? all : kept("ovis:settings"))), revision = kept(REVISION);
+  const alone = lost(KEY_BAR_STORAGE_KEY) !== undefined, record = fields(migrateForkKeyBar(recall("ovis:settings") === null ? all : kept("ovis:settings"))), revision = kept(REVISION);
   return {
     ...storedKeyBar(kept, recordedKeyBar(record), !alone && (Array.isArray(record["keyBarItems"]) || Array.isArray(record["keyBarExtras"]))),
     keyBarOwnKeys: sanitizeKeyBarItems(kept(OWN_KEYS), []), keyBarRevision: Number.isSafeInteger(revision) ? Math.max(0, revision as number) : 0,

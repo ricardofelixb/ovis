@@ -2,11 +2,14 @@ import { useEffect, useId, useState } from "react";
 
 import type { GithubClonePlace, GithubPull } from "../../../../packages/protocol/github.ts";
 import { ApiError } from "@ovis/sdk/host";
-import { getJson, sendJson, workspaces } from "../http.ts";
+import { createWorkspacesRequests } from "@ovis/sdk/host-workspaces";
+import { getJson, http, sendJson } from "../http.ts";
 import { t } from "./words.ts";
 import { BTN, BTN_PRIMARY } from "../../buttons.ts";
 import { INPUT } from "../../settings-parts.tsx";
 import { Window } from "../../window.tsx";
+
+const workspaces = createWorkspacesRequests(http);
 
 const { createWorkspace } = workspaces;
 
