@@ -1,0 +1,109 @@
+:root[data-fork-square-corners="true"] {
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+}
+
+:root[data-fork-hide-brand="true"] .fork-brand {
+  display: none;
+}
+
+/* The fork's own screens keep their stylesheet's names; here they are what this client calls them. */
+.fork-github-screen, .fork-notes-screen {
+  --accent-fg: var(--accent);
+  --bg-elevated: var(--raised);
+  --bg-hover: var(--hover);
+  --border: var(--line);
+  --content: var(--text);
+  --text-dim: var(--dim);
+  --text-strong: var(--strong);
+  --label: var(--dim);
+  --side-hover: var(--row-hover);
+  --side-selected: var(--row);
+  --status-blocked: var(--blocked);
+  --status-blocked-tint: var(--blocked-soft);
+  --status-done: var(--done);
+  --status-done-tint: var(--done-soft);
+  --status-working: var(--working);
+  --font-ui: var(--font-sans);
+  --hairline: 1px;
+  --control-h: 2rem;
+  --row-h: 2rem;
+  --chat-w: 48rem;
+  --ui-scale: 1;
+  --z-popover: 20;
+  --dur-fast: 100ms;
+  --icon-size-xs: 0.75rem;
+  --icon-size-sm: 0.875rem;
+  --ring-inset-offset: -2px;
+  --radius-pill: 999px;
+  --space-half: 0.125rem;
+  --space-1: 0.25rem;
+  --space-1-5: 0.375rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --fs-xs: 0.6875rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.25rem;
+  --fs-h1: 1.5rem;
+  --fs-h2: 1.25rem;
+  --fs-h3: 1.0625rem;
+  --fs-row-sub: 0.75rem;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-selected: 550;
+  --fw-semibold: 600;
+  --lh-base: 1.5;
+  --lh-heading: 1.25;
+}
+
+.fork-github-pane {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.fork-github-screen > .fork-github.is-wide {
+  width: 22rem;
+  flex: none;
+  border-right: 1px solid var(--line);
+}
+
+.fork-github-screen > .fork-github {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.fork-github-screen .inbox-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.fork-github-screen .inbox-empty, .fork-github-screen .inbox-unchosen {
+  color: var(--dim);
+  padding: 1rem;
+}
+
+.fork-github-screen .inbox-unchosen {
+  flex: 1;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-fork-fade] { animation: fork-word-fade 250ms ease backwards; }
+}
+@keyframes fork-word-fade { from { opacity: 0; } }

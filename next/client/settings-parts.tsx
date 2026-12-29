@@ -2,7 +2,7 @@ import { Select } from "@base-ui/react/select";
 import { Switch } from "@base-ui/react/switch";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Check, ChevronDown, ChevronRight, ClipboardPaste, CornerDownLeft, History, type LucideIcon, Minus, Move, Paperclip, Plus, RotateCcw, TextCursorInput, TextQuote } from "lucide-react";
-import { createContext, type CSSProperties, isValidElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, isValidElement, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BTN } from "./buttons.ts";
 import type { PcView } from "./pc.ts";
 import { isReached } from "./way.ts";
@@ -24,19 +24,20 @@ export const folded = (text: string): string => text.normalize("NFKC").toLocaleL
 const textOf = (node: ReactNode): string => typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(textOf).join(" ") : isValidElement<{ children?: ReactNode }>(node) ? textOf(node.props.children) : "";
 export const says = (words: readonly string[], ...texts: ReactNode[]): boolean => { const text = folded(textOf(texts)); return words.every((word) => text.includes(word)); };
 
-export const Card = ({ title, note, children }: { title?: string | undefined; note?: ReactNode; children: ReactNode }) => {
+/** `group`: by what a link leads to it (earlier-link.ts). */
+export const Card = ({ title, note, group, children }: { title?: string | undefined; note?: ReactNode; group?: string; children: ReactNode }) => {
   const words = useContext(Sought), found = title !== undefined && words.length > 0 && says(words, title);
-  return <section data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>}{note && <p className="px-4.25 text-xs text-dim">{note}</p>}<div className={`${CARD} empty:hidden`}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
+  return <section data-group={group} data-found={found ? "" : undefined} tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-none">{title && <h2 className="px-4.25 text-xs font-semibold tracking-[.06em] text-dim">{title}</h2>}{note && <p className="px-4.25 text-xs text-dim">{note}</p>}<div className={`${CARD} empty:hidden`}>{found ? <Sought.Provider value={[]}>{children}</Sought.Provider> : children}</div></section>;
 };
 /** Why nothing can be changed on this page of a PC just now. One that is only on its way is not said to be out of reach, and `gone` is said of one that does not answer. `itself`: what stands for a name that is not known yet. */
 export const Unreached = ({ pc: { connection, brief, name }, gone, itself }: { pc: PcView; gone: (pc: string) => string; itself: string }) => connection !== "live" && <p role="status" className="rounded-lg border border-hair bg-frame px-4 py-2.5 text-xs text-dim">
   {brief || connection === "connecting" ? t.connection.connecting : connection === "update" || connection === "refused" ? `${name || itself}: ${t.connection[connection]}` : gone(name || itself)}</p>;
 /** What few look for. A search finds it like the rest. */
-export function Fold({ title, open = false, children }: { title: string; /** How it stands before somebody presses it. */ open?: boolean; children: ReactNode }) {
+export function Fold({ title, open = false, group, children }: { title: string; /** How it stands before somebody presses it. */ open?: boolean; group?: string | undefined; children: ReactNode }) {
   const w = useContext(Words), all = useRef<HTMLDivElement>(null), [changed, setChanged] = useState(0);
   // as many as one could undo; the rows know
   useEffect(() => setChanged(all.current?.querySelectorAll("[data-changed]").length ?? 0));
-  return useContext(Sought).length > 0 ? <>{children}</> : <details className="group" open={open}>
+  return useContext(Sought).length > 0 ? <>{children}</> : <details className="group outline-none" data-group={group} tabIndex={-1} open={open}>
     <summary className="flex min-h-8.5 cursor-pointer list-none items-center gap-2 rounded-md px-4.25 text-sm font-semibold text-dim hover:text-strong touch:min-h-11 [&::-webkit-details-marker]:hidden"><ChevronRight size={16} className="flex-none transition-transform group-open:rotate-90" aria-hidden="true" />{title}{changed > 0 && w && <span className="ml-auto text-xs font-medium text-accent">{w.changed(changed)}</span>}</summary>
     <div ref={all} className="flex flex-col gap-5 pt-3">{children}</div>
   </details>;
@@ -50,7 +51,8 @@ export function Row({ icon: Icon, mark = Icon && <Icon size={16} />, label, note
   const tell = ({ target }: { target: EventTarget }): void => { if (help && !(target as Element).closest("a, button")) setOpen(!open); };
   const beside = `flex min-w-0 items-center gap-2 ${wide ? "max-w-full flex-1 flex-wrap justify-end has-[>:is([role=radiogroup],[data-whole])]:flex-none sheet:col-span-full sheet:flex-none sheet:justify-start" : "flex-none"}`;
   const row = <div data-row="" data-changed={undo ? "" : undefined} className={`relative flex min-h-12.5 min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 touch:min-h-14.5 touch:py-3 ${wide ? `[&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:min-w-14 [&:has(>*>:is([role=radiogroup],[data-whole]))>:first-child]:flex-1 ${preview ? "sheet:grid sheet:grid-cols-[minmax(0,1fr)_auto]" : "sheet:flex-col sheet:flex-nowrap sheet:items-stretch"}` : note ? /* a button with words, which is no switch and no sign alone, goes under the text before that is squeezed into a narrow column */ "sheet:[&:has(>*>:is(a,button).inline-flex:not([role]))>:first-child]:basis-40" : ""}`}>
-    <div className={`flex min-w-0 flex-col gap-0.5 ${wide ? "flex-none max-w-full" : "flex-1"}`} onClick={tell}>
+    {/* on a small phone what stands beside a name goes under it before a word of that breaks */}
+    <div className={`flex min-w-0 flex-col gap-0.5 ${wide ? "flex-none max-w-full" : `flex-1 ${undo ? "sheet:basis-36" : "sheet:basis-24"}`}`} onClick={tell}>
       <span className="flex min-w-0 items-center text-sm font-medium text-strong sheet:text-base">{mark && <span className="mr-2 grid size-4 flex-none place-items-center text-dim" aria-hidden="true">{mark}</span>}<span className="min-w-0 wrap-anywhere">{label}</span>
         {undo && w && <button type="button" title={w.restore} aria-label={`${w.restore}: ${textOf(label)}`} className="-my-1 ml-1 grid size-6 flex-none place-items-center rounded-sm text-dim hover:bg-hover hover:text-strong touch:-my-3 touch:size-11" onClick={undo}><RotateCcw size={14} aria-hidden="true" /></button>}</span>
       {note && <span className={`max-w-[54ch] text-xs text-dim wrap-anywhere sheet:max-w-none sheet:text-sm ${mark ? "pl-6" : ""}`}>{note}</span>}
@@ -114,18 +116,23 @@ export const Segmented = <T extends string>({ label, value, disabled = false, op
     {options.map((opt) => <button key={opt.value} type="button" role="radio" aria-checked={opt.value === value} tabIndex={opt.value === activeTab ? 0 : -1} disabled={disabled || opt.disabled === true} onClick={() => { if (opt.value !== value) onChange(opt.value); }} className={`relative isolate inline-flex min-h-7 items-center justify-center px-3 text-sm whitespace-nowrap before:absolute before:inset-0 before:-z-1 before:rounded-sm touch:-my-2 touch:min-h-11 touch:before:inset-y-2 sheet:min-w-min sheet:grow sheet:basis-(--part) sheet:px-1 ${opt.value === value ? "font-semibold text-strong before:bg-tab before:shadow-thumb" : "font-medium text-dim hover:text-text"} disabled:opacity-50`}><span data-says={opt.label} className="sheet:after:invisible sheet:after:block sheet:after:h-0 sheet:after:overflow-hidden sheet:after:font-semibold sheet:after:content-[attr(data-says)]">{opt.label}</span></button>)}
   </div>;
 };
-/** `typed`: the number can be written too. */
-export function Stepper({ label, text, value, min, max, step = 1, dec, inc, typed = false, onChange }: { label: string; text: string; value: number; min: number; max: number; step?: number; dec: string; inc: string; typed?: boolean; onChange: (v: number) => void }) {
-  const [draft, setDraft] = useState<string | null>(null), wanted = draft !== null && /^\s*\d+\s*$/.test(draft) && Number(draft) >= min && Number(draft) <= max ? Number(draft) : null, now = wanted ?? value;
-  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / step) * step)), press = "grid h-8 w-8.5 place-items-center rounded-md hover:bg-hover disabled:opacity-70 touch:size-11";
-  const go = (to: number): void => { setDraft(null); if (to !== value) onChange(to); };
-  return <div role="group" aria-label={label} className="inline-flex flex-none items-center rounded-md border border-edge bg-input">
-    <button type="button" aria-label={dec} disabled={now <= min} onClick={() => go(clamp(now - step))} className={press}><Minus size={18} aria-hidden="true" /></button>
-    {typed ? <span className="inline-flex min-w-[3.5em] items-center justify-center font-mono text-sm text-strong"><input type="text" inputMode="numeric" aria-label={label} aria-invalid={draft !== null && wanted === null || undefined} autoComplete="off" spellCheck={false} className="h-8 w-[2.5ch] bg-transparent text-right aria-invalid:text-blocked touch:h-11 touch:w-9 touch:text-field" value={draft ?? value} onChange={(e) => setDraft(e.target.value)} onBlur={() => go(now)}
-      onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") go(now); if (e.key === "Escape" && draft !== null) { e.stopPropagation(); setDraft(null); } }} />px</span>
+/** `typed`: the number can be written too, and this is said of one that it cannot be. */
+export function Stepper({ label, text, value, min, max, step = 1, dec, inc, typed, onChange }: { label: string; text: string; value: number; min: number; max: number; step?: number; dec: string; inc: string; typed?: string | undefined; onChange: (v: number) => void }) {
+  // a keyboard for Japanese writes wide digits too
+  const [draft, setDraft] = useState<string | null>(null), [refused, setRefused] = useState(false), why = useId(), said = draft?.normalize("NFKC").trim() ?? "", wanted = /^\d+$/.test(said) && Number(said) >= min && Number(said) <= max ? Number(said) : null, now = wanted ?? value;
+  /** At its end a button stays one that has the keyboard: a browser takes that from one that is disabled. */
+  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / step) * step)), press = "grid h-8 w-8.5 place-items-center rounded-md hover:bg-hover aria-disabled:opacity-70 touch:size-11";
+  const go = (to: number): void => { setDraft(null); setRefused(false); if (to !== value) onChange(to); };
+  /** What was written is taken, or it says why not, and has the number that holds. */
+  const take = (): void => { if (draft === null) return; go(now); setRefused(wanted === null); };
+  const all = <div role="group" aria-label={label} className="inline-flex flex-none items-center rounded-md border border-edge bg-input">
+    <button type="button" aria-label={dec} aria-disabled={now <= min || undefined} onClick={() => go(clamp(now - step))} className={press}><Minus size={18} aria-hidden="true" /></button>
+    {typed ? <span className="inline-flex min-w-[3.5em] items-center justify-center font-mono text-sm text-strong"><input type="text" inputMode="numeric" aria-label={label} aria-invalid={draft !== null && wanted === null || undefined} aria-describedby={refused ? why : undefined} autoComplete="off" spellCheck={false} className="h-8 w-[2.5ch] bg-transparent text-right aria-invalid:text-blocked touch:h-11 touch:w-9 touch:text-field" value={draft ?? value} onChange={(e) => { setDraft(e.target.value); setRefused(false); }} onBlur={take}
+      onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") take(); if (e.key === "Escape" && draft !== null) { e.stopPropagation(); setDraft(null); } }} />px</span>
       : <output className="min-w-[3.5em] text-center font-mono text-sm text-strong">{text}</output>}
-    <button type="button" aria-label={inc} disabled={now >= max} onClick={() => go(clamp(now + step))} className={press}><Plus size={18} aria-hidden="true" /></button>
+    <button type="button" aria-label={inc} aria-disabled={now >= max || undefined} onClick={() => go(clamp(now + step))} className={press}><Plus size={18} aria-hidden="true" /></button>
   </div>;
+  return typed === undefined ? all : <span className="inline-flex flex-col items-end gap-1">{all}{refused && <span id={why} role="alert" className="text-xs text-blocked">{typed}</span>}</span>;
 }
 export function FontField({ label, value, placeholder, onCommit }: { label: string; value: string; placeholder: string; onCommit: (v: string) => void }) {
   const [draft, setDraft] = useState(value); useEffect(() => setDraft(value), [value]);

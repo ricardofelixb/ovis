@@ -34,23 +34,26 @@ export function eachKey(found: readonly (readonly [key: string, account: Account
 let shellPath: Promise<string> | undefined;
 /** One that did not say it is asked again after so long. */
 const RETRY_MS = 10 * 60_000;
-const ofShell = (): Promise<string> => shellPath ??= askShell().then((path) => { if (!path) setTimeout(() => { shellPath = undefined; }, RETRY_MS).unref(); return path; });
-async function askShell(): Promise<string> {
+const ofShell = (): Promise<string> => shellPath ??= askShell("printenv PATH").then((path) => { if (!path) setTimeout(() => { shellPath = undefined; }, RETRY_MS).unref(); return path; });
+/** Whether the person's shell has a variable that is not empty, as a login shell or as the one in a terminal: that alone comes out of it. */
+export const shellHas = async (name: string): Promise<boolean> => /^\w+$/.test(name) && (await Promise.all(["-ilc", "-ic"].map((how) => askShell(`printenv ${name} | grep -q . && echo yes`, how)))).includes("yes");
+/** What a command says in the shell of the person. */
+async function askShell(command: string, how = "-ilc"): Promise<string> {
   let shell = process.env["SHELL"];
   try { shell ||= os.userInfo().shell ?? undefined; } catch { /* a user without an entry */ }
   if (!shell || process.platform === "win32") return "";
   try {
     // a group of its own: an interactive shell would else take the terminal this may run in
-    const child = Bun.spawn([shell, "-ilc", "printf '\\n%s' ovis-path=; printenv PATH; printf '%s\\n' ovis-end"], { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true });
+    const child = Bun.spawn([shell, how, `printf '\\n%s' ovis-path=; ${command}; printf '%s\\n' ovis-end`], { cwd: homedir(), stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true });
     const said = new Response(child.stdout).text(), late = Bun.sleep(5_000).then(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* it has ended */ } return ""; });
     return /\novis-path=(.*)\novis-end\n/.exec(await Promise.race([said, late]))?.[1] ?? "";
   } catch { return ""; }
 }
 
-/** Where a program of the person's is, and the surroundings that let it find what it needs itself; null where it is not on this PC. */
-export async function locate(program: string, ms = 5_000): Promise<{ path: string; env: Record<string, string | undefined> } | null> {
+/** Where a program of the person's is, and the surroundings that let it find what it needs itself; null where it is not on this PC. `beside`: more places to look in, after those of the person. */
+export async function locate(program: string, ms = 5_000, beside: readonly string[] = []): Promise<{ path: string; env: Record<string, string | undefined> } | null> {
   // also where it is found without: a script needs its `node`. A place like `node_modules/.bin` is another one in each folder
-  const PATH = [process.env["PATH"], join(homedir(), ".local", "bin"), await Promise.race([ofShell(), Bun.sleep(ms).then(() => "")])].flatMap((all) => all?.split(delimiter) ?? []).filter((place) => isAbsolute(place)).join(delimiter), path = Bun.which(program, { PATH });
+  const PATH = [process.env["PATH"], join(homedir(), ".local", "bin"), await Promise.race([ofShell(), Bun.sleep(ms).then(() => "")]), ...beside].flatMap((all) => all?.split(delimiter) ?? []).filter((place) => isAbsolute(place)).join(delimiter), path = Bun.which(program, { PATH });
   return path ? { path, env: { ...process.env, PATH } } : null;
 }
 
@@ -94,14 +97,21 @@ export function toldBy(ps: string, argv: readonly string[], name: string): strin
   const command = argv.join(" "), rest = command && ps.startsWith(command) ? ps.slice(command.length) : "";
   return / (?:HOME|PATH)=/.test(rest) ? new RegExp(` ${name}=(.*?)(?= \\w+=|\\s*$)`, "s").exec(rest)?.[1] ?? "" : null;
 }
-/** What a running process was given under `name`: "" for nothing, null where nobody may see it, as on Windows and as Codex hides it, undefined where it has ended. */
-async function givenTo(pid: number | string, argv: readonly string[], name: string): Promise<string | null | undefined> {
+/** Read related settings together, from the same process. "" for nothing, null where nobody may see it, undefined where it has ended. */
+export async function settingsOf(pid: number | string, argv: readonly string[]): Promise<((name: string) => string | null) | null | undefined> {
   if (process.platform === "linux") {
-    return await readFile(`/proc/${pid}/environ`, "utf8").then((all) => all ? all.split("\0").find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1) ?? "" : undefined, ({ code }) => /^(?:EACCES|EPERM)$/.test(code) ? null : undefined);
+    const all = await readFile(`/proc/${pid}/environ`, "utf8").catch(({ code }) => /^(?:EACCES|EPERM)$/.test(code) ? null : undefined);
+    if (!all) return all === null ? null : undefined;
+    const entries = all.split("\0");
+    return (name) => entries.find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
   }
   if (process.platform !== "darwin") return null;
   const told = await Bun.$`/bin/ps -E -ww -p ${pid} -o command=`.env({ LC_ALL: "en_US.UTF-8" }).quiet().nothrow().text().catch(() => "");
-  return told ? toldBy(told, argv, name) : undefined;
+  return told ? (name) => toldBy(told, argv, name) : undefined;
+}
+async function givenTo(pid: number | string, argv: readonly string[], name: string): Promise<string | null | undefined> {
+  const read = await settingsOf(pid, argv);
+  return read ? read(name) : read;
 }
 /** It never changes while the process runs, but its number may be another one's later; a pane is looked at every second. */
 const kept = new Map<string, { at: number; given: ReturnType<typeof givenTo> }>(), KEPT_MS = 30_000;

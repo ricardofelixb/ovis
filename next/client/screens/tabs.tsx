@@ -1,24 +1,29 @@
-import { ChevronDown, Columns2, Ellipsis, Pencil, Plus, Rows2, SquareTerminal, Terminal, X } from "lucide-react";
+import { ChevronDown, Columns2, Ellipsis, Lock, Pencil, Plus, Rows2, SquareTerminal, Terminal, X } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { panesIn } from "../../protocol/shape.ts";
 import type { Change, Cuts, Pane, Pc, Tab, Workspace } from "../../protocol/v1.ts";
 import { useBackMeanwhile } from "../back.ts";
 import { tellClosed } from "../closed.ts";
 import type { Drafts } from "../drafts.ts";
+import { FoldCount, useFoldedTabs } from "../fork/group-tabs.tsx";
 import { go } from "../go.ts";
 import { useNeedsList } from "../list-live.ts";
 import { composes, written } from "../keys.ts";
 import { later } from "../later.ts";
+import { bringKeys, isPassed, leadTo, letGo, typeAhead } from "../keys-ahead.ts";
 import { change as ask, type Outcome } from "../layout.ts";
 import type { ScreenProps } from "../main.tsx";
-import { type Choice, More } from "../more.tsx";
+import { type Choice, More, useKept } from "../more.tsx";
 import { joins } from "../moves.ts";
+import { uuid } from "../outbox.ts";
 import { Mark, SMALL, StatusSign, TOOL, useNarrow } from "../parts.tsx";
+import { isLocked, lock, lockedBy, useLocks } from "../locks.ts";
 import type { PcView } from "../pc.ts";
 import { linkTo, orderOf, paneOf, tabsOf } from "../pcs.ts";
 import { place, placings } from "../placing.ts";
 import { standOf } from "../read.ts";
-import { settingsVersion, subscribeSettings } from "../settings.ts";
+import { countOf } from "../run.ts";
+import { settingsVersion, subscribeSettings, touch } from "../settings.ts";
 import { isPinned, pinsOf, rowOf } from "../tab-pins.ts";
 import { used } from "../used.ts";
 import { isOwn, screenAt } from "../way.ts";
@@ -26,7 +31,6 @@ import { t } from "../words.ts";
 import { lastOf, viewed } from "../workspaces.ts";
 
 const useSure = later(() => import("../sure.tsx"));
-const useAhead = later(() => import("../typed-ahead.ts"));
 export function Ask(asked: ComponentProps<NonNullable<ReturnType<typeof useSure>>["Sure"]>) {
   const part = useSure();
   useBackMeanwhile(asked.onClose, !part);
@@ -51,6 +55,8 @@ export interface Layout {
   ends(tab: string): boolean;
   /** Pins a tab or takes its pin away, for every device; undefined where that cannot be done from here. */
   pin: ((tab: Tab, on: boolean) => void) | undefined;
+  /** Locks the agent of a pane for everybody, or lets go of it. */
+  lock(pane: Pane, on: boolean): void;
   /** What is to be said before these panes are closed, where something for them is not sent. */
   unsent(panes: readonly string[]): string | false;
   /** The tab or the pane whose name is written now, by its key. */
@@ -62,39 +68,46 @@ export interface Layout {
 
 /** `own`: the PC the page belongs to, which keeps the pins of the tabs. */
 export function useLayout(own: PcView, pc: PcView | undefined, workspace: Workspace | undefined, shown: Pane | undefined, drafts: Drafts): Layout {
-  const [made, setMade] = useState<{ pane: string; from: string } | null>(null), [naming, name] = useState<string | null>(null);
+  const [made, setMade] = useState<{ pane: string; from: string; as: string } | null>(null), [named, setNamed] = useState<{ key: string; count: string } | null>(null);
+  /** This PC as it counts now: in its next run its tabs and panes are others. */
+  const count = `${pc?.address}|${pc && countOf(pc)}`, naming = named?.count === count ? named.key : null, name = (key: string | null): void => setNamed(key === null ? null : { key, count });
   const [failed, setFailed] = useState<string | null>(null), [asked, setAsked] = useState<{ tab: Tab; pane: string | undefined; ending: string; text: string; /** It says what an agent does there: the PC need not look once more. */ told: boolean; /** What was looked at then. */ on: string | undefined } | null>(null);
   /** What is being closed, tabs and panes, by its PC: it does not count for what is left. */
-  const [going, setGoing] = useState<readonly string[]>([]), ahead = useAhead();
+  const [going, setGoing] = useState<readonly string[]>([]);
+  useEffect(bringKeys, []);
   useSyncExternalStore(placings.subscribe, placings.now);
   useSyncExternalStore(subscribeSettings, settingsVersion);
   // the pane it made is opened as soon as the PC tells of it, for somebody who still is where it was asked for
   useEffect(() => {
     if (!made || !pc || (made.from === screenAt(location.href) && !paneOf(pc, made.pane))) return;
     setMade(null);
-    if (made.from !== screenAt(location.href)) return ahead?.letGo(made.from);
+    if (made.from !== screenAt(location.href)) return letGo(made.as);
+    if (isPassed(made.as)) return;
     const link = linkTo(pc, made.pane, "terminal");
-    go(link, true, ahead?.leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made.pane)}`, made.from, screenAt(link)) === false);
+    go(link, true, leadTo(`${pc.address}/v1/panes/${encodeURIComponent(made.pane)}`, made.as, screenAt(link)) === false);
   });
   // one that ended at once is never told of
   const live = pc?.connection === "live";
   useEffect(() => {
     if (!made || !live) return;
-    const timer = setTimeout(() => { setMade(null); ahead?.letGo(made.from); setFailed(t.startedAndGone); }, 10_000);
+    const timer = setTimeout(() => { setMade(null); letGo(made.as); setFailed(t.startedAndGone); }, 10_000);
     return () => clearTimeout(timer);
-  }, [made, live, ahead]);
-  const now = useRef(shown?.id), stands = `${pc?.address}|${workspace?.id}`, there = useRef(stands), open = useRef(false);
+  }, [made, live]);
+  /** What is looked at: two PCs may count their panes alike, and one that begins anew counts them from the first again. */
+  const at = shown && `${count}|${shown.id}`, now = useRef(at), stands = `${count}|${workspace?.id}`, there = useRef(stands), open = useRef(false);
   there.current = stands;
   open.current = asked !== null;
-  useEffect(() => { now.current = shown?.id; setAsked((asked) => asked?.on === shown?.id ? asked : null); }, [pc?.address, shown?.id]);
+  useEffect(() => { now.current = at; setAsked((asked) => asked?.on === at ? asked : null); }, [at]);
 
   const send = async (what: Change): Promise<Outcome> => {
     setFailed(null);
-    const from = screenAt(location.href), makes = what.do === "new_tab" || what.do === "split";
-    if (makes) ahead?.typeAhead(from);
+    const from = screenAt(location.href), as = uuid(), makes = what.do === "new_tab" || what.do === "split";
+    if (makes) typeAhead(as);
     const outcome = await ask(pc!.address, what);
-    if (makes && !("pane" in outcome && outcome.pane)) ahead?.letGo(from);
-    if ("pane" in outcome && outcome.pane !== null) setMade({ pane: outcome.pane, from });
+    if (makes && !("pane" in outcome && outcome.pane)) letGo(as);
+    // the answer to an earlier one may come last
+    const passed = isPassed(as);
+    if ("pane" in outcome && outcome.pane !== null) { const { pane } = outcome; setMade((later) => passed && later ? later : { pane, from, as }); }
     return outcome;
   };
   const change = async (what: Change): Promise<boolean | null> => {
@@ -113,7 +126,7 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     const all = panesIn(tab.shape).filter((id) => id === pane || !isGoing(id)), whole = pane === undefined || all.length === 1, ending = whole ? all : [pane], last = whole && tabs.length === 1;
     const agents = ending.flatMap((id) => paneOf(pc, id) ?? []).filter(({ agent }) => agent), are = (status: Pane["status"]): boolean => agents.some((one) => one.status === status && !one.background);
     // whether one that rests can be closed the PC says, if it is not too old for that
-    const asks = are("working") ? t.cuts.works : are("blocked") ? t.cuts.asks : agents.some(({ background }) => background) ? t.cuts.goes_on
+    const asks = are("working") ? t.cuts.works : are("blocked") ? t.cuts.asks : agents.some(({ background, backgroundCount }) => background || backgroundCount) ? t.cuts.goes_on
       : are("unknown") || (agents.length > 0 && !looks) ? t.cuts.unknown : null;
     // what somebody pinned is closed by no stray press
     const pinned = whole && isPinned(pc, tab) && t.closesPinned(pane !== undefined);
@@ -145,13 +158,14 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     if (!cuts) return say(outcome);
     // whoever has gone elsewhere, or reads another question, is not asked this one in its place
     if (there.current !== stands || open.current) setFailed(`${t.notDone} ${cuts}`);
-    else setAsked({ tab, pane, ending: ending.join(), text: [last && t.closesWorkspace(workspace!.name), cuts].filter(Boolean).join(" "), told: true, on: here && stays ? shown.id : now.current });
+    else setAsked({ tab, pane, ending: ending.join(), text: [last && t.closesWorkspace(workspace!.name), cuts].filter(Boolean).join(" "), told: true, on: here && stays ? at : now.current });
   };
   const close = (tab: Tab, pane?: string): void => {
     // what is shown of a PC that is away may be long gone, and an agent run where a shell was
     if (pc?.connection !== "live") return setFailed(`${t.notDone} ${t.connection.lost}`);
-    const it = closing(tab.id, pane);
-    if (it?.text) setAsked({ tab, pane, ending: it.ending.join(), text: it.text, told: it.told, on: shown?.id }); else if (it) void end(tab.id, pane, true);
+    const it = closing(tab.id, pane), locked = it && lockedBy(pc.address, it.what);
+    if (locked) return setFailed(t.isLocked(locked.title));
+    if (it?.text) setAsked({ tab, pane, ending: it.ending.join(), text: it.text, told: it.told, on: at }); else if (it) void end(tab.id, pane, true);
   };
   const sureOf = asked && closing(asked.tab.id, asked.pane);
   // another pane or agent came to it while it was asked: that is another question
@@ -168,9 +182,9 @@ export function useLayout(own: PcView, pc: PcView | undefined, workspace: Worksp
     const why = await import("../tab-pins-edit.ts").then(({ pinTab }) => pinTab(own, pc!, tab, on), () => t.notDone);
     if (why !== null) setFailed(why); else if (isOwn(pc!.address)) used("tab_pin");
   };
-  return { may: pc?.watch === false, change, place: move, close, ends: (tab) => asked?.tab.id === tab || going.includes(`${pc?.address}|${tab}`), pin: pc && !own.watch ? (tab, on) => void pin(tab, on) : undefined, unsent, naming, name, said: <>
+  return { may: pc?.watch === false, change, place: move, close, ends: (tab) => asked?.tab.id === tab || going.includes(`${pc?.address}|${tab}`), pin: pc && !own.watch ? (tab, on) => void pin(tab, on) : undefined, lock: (pane, on) => { setFailed(null); void lock(pc!, pane, on).then(setFailed); }, unsent, naming, name, said: <>
     {failed !== null && <Failed why={failed} onClose={() => setFailed(null)} />}
-    {asked && sureOf && !stale && <Ask title={sureOf.title} text={/* one that came to rest meanwhile leaves the question to whoever reads it */ sureOf.told ? sureOf.text! : asked.text} yes={asked.pane === undefined ? t.closeTab : t.closePane} act={() => void end(asked.tab.id, asked.pane, !asked.told && !sureOf.told)} onClose={() => setAsked(null)} />}
+    {/* before it is taken away the other PC is drawn, whose tab may have the same number */ asked?.on === at && asked && sureOf && !stale && <Ask title={sureOf.title} text={/* one that came to rest meanwhile leaves the question to whoever reads it */ sureOf.told ? sureOf.text! : asked.text} yes={asked.pane === undefined ? t.closeTab : t.closePane} act={() => void end(asked.tab.id, asked.pane, !asked.told && !sureOf.told)} onClose={() => setAsked(null)} />}
   </> };
 }
 
@@ -200,31 +214,49 @@ export function Naming({ label, name, most = 200, onName }: { label: string; nam
 /** What a tab is called, by itself after the agent in it. */
 export const nameOfTab = (pc: PcView, tab: Tab, place: number, agent = panesIn(tab.shape).map((id) => paneOf(pc, id)).find((pane) => pane?.agent)): string => tab.name ?? agent?.title ?? t.tab(place + 1);
 
-/** So long after a change beside the row a browser may tell that it moved it. */
+/** So long after a change beside the row a browser may tell that it moved it, and longer where it is busy: it tells before it draws. */
 const BESIDE_MS = 150;
+/** Whether something was a short while ago: until that time is over and two frames were drawn since. */
+function lately(): { now: () => void; is: () => boolean; over: () => void } {
+  let last: object | null = null;
+  return {
+    now: () => { const mine = last = {}; setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (last === mine) last = null; })), BESIDE_MS); },
+    is: () => last !== null,
+    over: () => { last = null; },
+  };
+}
 
 const PRESSING = ["blocked", "working", "done"] as const;
 
 /** What puts the tabs in another order, with a mouse and by the keys: it comes with the first of them that is near. */
 const useOrder = later(() => import("./order.ts"));
 
-/** Whether a button opens the menu of a right click, once that is here (`asks`). The first menu it had is not taken away while it is open. */
+/** Whether a button opens the menu of a right click, once that is here (`asks`). The first menu it had is not taken away while it is open, nor while a press waits for it (more.tsx). */
 export function useWhole(asks: boolean): boolean {
-  const whole = useRef(asks);
-  if (asks && !whole.current && !document.querySelector("[aria-haspopup][aria-expanded=true]")) whole.current = true;
+  const whole = useRef(asks), kept = useKept();
+  if (asks && !whole.current && !kept && !document.querySelector("[aria-haspopup][aria-expanded=true]")) whole.current = true;
   return whole.current;
+}
+
+/** Linux pastes with the middle button as it is let go of. Here it closes, and nobody hears of a paste. */
+function pastesNot(): void {
+  const none = (event: Event): void => { event.preventDefault(); event.stopPropagation(); };
+  addEventListener("paste", none, true);
+  addEventListener("mouseup", () => setTimeout(() => removeEventListener("paste", none, true)), { once: true, capture: true });
 }
 
 /** The tabs of a workspace, one tap apart. A tab shows the pane of it that was looked at last. */
 export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: PcView; away: boolean; workspace: Workspace; pane: Pane; read: ScreenProps["read"]; layout: Layout; /** The menu of a tab is here, with all that can be done with it. */ asks: boolean }) {
+  useLocks();
   const whole = useWhole(asks), seen = useSyncExternalStore(read.subscribe, read.panes), narrow = useNarrow(), row = useRef<HTMLDivElement>(null), were = viewed(), part = useOrder(false);
-  const counted = tabsOf(pc, workspace), tabs = rowOf(pc, workspace).flatMap((tab) => {
+  const counted = tabsOf(pc, workspace), every = rowOf(pc, workspace).flatMap((tab) => {
     const ids = panesIn(tab.shape), on = ids.includes(pane.id), panes = ids.flatMap((id) => paneOf(pc, id) ?? []), front = on ? pane : paneOf(pc, lastOf(pc.address, ids, were)!);
     if (!front) return [];
     const states = panes.filter(({ agent }) => agent).map((one) => standOf(seen, `${pc.address}|${one.id}`, one));
     const agent = front.agent ? front : panes.find((one) => one.agent), background = panes.every((one) => one.status !== "working" || one.background);
     return [{ tab, ids, on, panes, front, agent, pinned: isPinned(pc, tab), label: nameOfTab(pc, tab, counted.indexOf(tab), agent), sign: away || states.length === 0 ? null : <StatusSign status={PRESSING.find((state) => states.includes(state)) ?? (states.includes("idle") ? "idle" : "unknown")} failed={panes.some((one) => one.failed)} background={background} /> }];
   });
+  const tabs = useFoldedTabs(every, layout.naming);
   /** The tab that the middle button closes, which took the focus, and those beside it, the next one first: that has it once this one is gone. */
   const leaves = useRef<{ tab: string; to: readonly string[] } | null>(null);
   useLayoutEffect(() => {
@@ -268,13 +300,14 @@ export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: P
     });
     sizes.observe(on);
     // where what stands beside the row is made anew, Safari lays the row out once without it, which moves it back by as much: nobody did that
-    let made = -Infinity, moved = -Infinity;
-    const beside = new MutationObserver((changes) => { if (changes.some(({ target }) => !on.contains(target))) made = performance.now(); });
+    const made = lately(), moved = lately();
+    const beside = new MutationObserver((changes) => { if (changes.some(({ target }) => !on.contains(target))) made.now(); });
     beside.observe(on.parentElement!, { childList: true, subtree: true });
-    for (const kind of ["wheel", "touchmove", "pointerdown", "keydown"]) on.addEventListener(kind, () => { moved = performance.now(); }, { signal, passive: true });
+    for (const kind of ["wheel", "touchmove", "pointerdown", "keydown"]) on.addEventListener(kind, moved.now, { signal, passive: true });
+    // a page that is put away draws nothing: what somebody did before that is long ago once it is back
+    document.addEventListener("visibilitychange", moved.over, { signal });
     on.addEventListener("scroll", () => {
-      const now = performance.now();
-      if (on.scrollLeft < at.current && now - made < BESIDE_MS && now - moved > BESIDE_MS && !on.querySelector("[data-drawn]")) on.scrollLeft = at.current;
+      if (on.scrollLeft < at.current && made.is() && !moved.is() && !on.querySelector("[data-drawn]")) on.scrollLeft = at.current;
       at.current = on.scrollLeft;
       const open = on.querySelector("[data-on]")?.getBoundingClientRect(), { left, right } = on.getBoundingClientRect();
       if (open && on.clientWidth === width) looks.current = open.left < left - 2 || open.right > right + 2;
@@ -288,14 +321,21 @@ export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: P
     }, { signal, passive: false });
     return () => { stop.abort(); sizes.disconnect(); beside.disconnect(); };
   }, []);
+  /** The row was used by a finger last, which has no right button: that opens the menu for a mouse, and the menu key or Shift+F10 for the keys. */
+  const [finger, setFinger] = useState(touch), byFinger = useRef(touch);
   const put = useRef<(tab: string, before: string | null, keys: boolean) => void>(undefined);
   put.current = (tab, before, keys) => { byKeys.current = keys; layout.place(tab, before); };
-  useEffect(() => part?.orders(row.current!, layout.may && ((...given) => put.current!(...given))), [part, layout.may]);
+  const of = useRef<Parameters<NonNullable<typeof part>["orders"]>[2]>(undefined);
+  of.current = (id) => { const it = tabs.find(({ tab }) => tab.id === id); return it && { pc, workspace, layout, ...it }; };
+  useEffect(() => part?.orders(row.current!, layout.may && ((...given) => put.current!(...given)), (id) => of.current!(id)), /* a tab that is held is another one in the next run */ [part, layout.may, countOf(pc)]);
   return (
     <nav className="flex bg-chrome max-wide:flex-none max-wide:border-b max-wide:border-line wide:items-center" aria-label={workspace.name}>
-      <div ref={row} onPointerEnter={useOrder.want} onFocus={useOrder.want} className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] max-wide:px-safe-3">
-        {tabs.map(({ tab, ids, on, panes, front, agent, pinned, label, sign }, index) => {
-          const key = `tab:${tab.id}`, named = layout.naming === key, /** Its sign and how it stands, and no more. */ small = pinned && !named;
+      <div ref={row} onPointerEnter={useOrder.want} onFocus={useOrder.want}
+        // the menu of a tab is drawn elsewhere. A finger is told only once it has pressed: what comes for it would move the tabs from under it
+        onPointerOver={({ pointerType, currentTarget, target }) => { if (!currentTarget.contains(target as Node)) return; byFinger.current = pointerType !== "mouse"; if (!byFinger.current) setFinger(false); }}
+        onClickCapture={() => setFinger(byFinger.current)} className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] max-wide:px-safe-3">
+        {tabs.map(({ tab, ids, on, panes, front, agent, pinned, label, sign, folded }, index) => {
+          const key = `tab:${tab.id}`, named = layout.naming === key, /** Its sign and how it stands, and no more. */ small = pinned && !named, locked = panes.find((one) => isLocked(pc, one));
           const choices: Choice[] = [
             ...narrow && panes.length > 1 ? panes.map((one, at): Choice => ({ id: one.id, icon: SquareTerminal, label: one.title, hint: `${at + 1}/${panes.length}`, href: linkTo(pc, one.id), replace: true })) : [],
             ...layout.may ? [
@@ -304,21 +344,25 @@ export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: P
               ...narrow && panes.length > 1 ? [{ icon: X, label: t.closePane, ends: true as const, act: () => layout.close(tab, front.id) }] : [],
               { icon: X, label: t.closeTab, ends: true as const, act: () => layout.close(tab) },
             ] : [],
-          ];
+          ], dots = narrow || finger;
           return (
             <div key={`${pc.address} ${tab.id}`} ref={joins} data-on={on || undefined} data-tab={tab.id} data-fixed={tab.fixed} data-pinned={pinned || undefined}
-              data-menu={layout.may ? key : undefined}
+              data-menu={choices.length > 0 ? key : undefined}
+              onMouseDown={layout.may && !named ? (event) => { if (event.button !== 1 || !event.currentTarget.contains(event.target as Node)) return; event.preventDefault(); pastesNot(); event.currentTarget.querySelector("a")!.focus({ preventScroll: true }); } : undefined}
+              // the second press of a double one could close the next tab
+              onAuxClick={layout.may && !named ? (event) => { if (event.button !== 1 || /* its menu is drawn elsewhere */ !event.currentTarget.contains(event.target as Node)) return; event.preventDefault(); if (event.detail < 2) { leaves.current = { tab: tab.id, to: [...tabs.slice(index + 1), ...tabs.slice(0, index).reverse()].map(({ tab }) => tab.id) }; layout.close(tab); } } : undefined}
               className={`group relative flex h-11 max-w-56 flex-none items-center text-sm text-dim data-drawn:opacity-55 data-on:bg-tab data-on:font-semibold data-on:text-strong data-line:before:absolute data-line:before:inset-y-1 data-line:before:w-0.5 data-line:before:bg-accent data-[line=after]:before:right-0 data-[line=before]:before:left-0 wide:h-7.25 wide:rounded-sm wide:border wide:border-transparent wide:tracking-tight wide:hover:bg-row-hover wide:data-on:border-hair-strong wide:data-on:shadow-edge ${small ? "min-w-11" : `wide:min-w-30 ${named ? "" : "wide:shrink"}`}`}>
               {named ? <span className="flex w-40 px-1.5"><Naming label={t.renameTab} name={label} onName={(name) => { layout.name(null); if (name) void layout.change({ do: "name_tab", tab: tab.id, name }); }} /></span> : <>
-                <a href={linkTo(pc, front.id)} data-replace title={narrow ? undefined : label} aria-description={pinned ? t.pinned : undefined} aria-current={on ? "page" : undefined} onMouseDown={(event) => { if (event.button !== 1) event.preventDefault(); }} onDoubleClick={layout.may ? () => layout.name(key) : undefined}
-                  // the second press of a double one could close the next tab. Linux pastes with this button into what has the focus, which is this link by then
-                  onAuxClick={layout.may ? (event) => { if (event.button !== 1) return; event.preventDefault(); if (event.detail < 2) { /* Safari gives a link none for that button */ event.currentTarget.focus({ preventScroll: true }); leaves.current = { tab: tab.id, to: [...tabs.slice(index + 1), ...tabs.slice(0, index).reverse()].map(({ tab }) => tab.id) }; layout.close(tab); } } : undefined} className={`flex h-full min-w-0 flex-1 items-center gap-1 wide:gap-1.5 ${small ? "justify-center px-2" : "pl-2"}`}>
+                <a href={linkTo(pc, front.id)} data-replace title={narrow ? undefined : label} aria-description={pinned ? t.pinned : undefined} aria-current={on ? "page" : undefined} aria-keyshortcuts={!dots && choices.length > 0 ? "Shift+F10" : undefined} onMouseDown={(event) => { if (event.button !== 1) event.preventDefault(); }} onDoubleClick={layout.may ? () => layout.name(key) : undefined} className={`flex h-full min-w-0 flex-1 items-center gap-1 wide:gap-1.5 ${small ? "justify-center px-2" : "pl-2"}`}>
                   {agent ? <Mark agent={agent.agent} size={14} /> : (!narrow || small) && <Terminal size={14} className="flex-none" aria-hidden />}<span className={small ? "sr-only" : "truncate"}>{label}</span>
                   {panes.length > 1 && !small && <small className="flex-none text-xs font-normal text-dim tabular-nums">{ids.indexOf(front.id) + 1}/{ids.length}</small>}
                   <span className={`grid flex-none place-items-center empty:hidden ${small ? "" : "wide:ml-auto"}`}>{sign}</span>
                 </a>
-                {choices.length > 0 && (!(narrow || small) || on) && <span className={`flex-none ${small ? "" : "wide:-mr-1 wide:w-0 wide:overflow-hidden wide:group-hover:w-auto wide:focus-within:w-auto wide:has-aria-expanded:w-auto"}`}>{whole && layout.may ? <button type="button" data-asks className={SMALL} aria-label={t.tabActions(label)} aria-haspopup="menu" onMouseDown={(event) => event.preventDefault()}><Ellipsis size={14} /></button> : <More label={t.tabActions(label)} head={narrow ? label : undefined} choices={choices} trigger={<Ellipsis size={14} />} look={SMALL} />}</span>}
-                {layout.may && !narrow && on && !small && <button type="button" className={SMALL} aria-label={t.closeTab} title={t.closeTab} onClick={() => layout.close(tab)}><X size={14} /></button>}
+                {choices.length > 0 && (!(narrow || small) || on) && (dots || !on) && <span className={`flex-none ${small ? "" : /* over the end of the name: a tab that got wider under the mouse would push the next one from under it */ `wide:absolute wide:inset-y-0 wide:flex wide:w-0 wide:items-center wide:overflow-hidden wide:group-hover:w-auto wide:focus-within:w-auto wide:has-aria-expanded:w-auto ${on ? "wide:right-6.5 wide:bg-tab" : "wide:right-0 wide:rounded-sm wide:bg-chrome wide:bg-linear-to-r wide:from-row-hover wide:to-row-hover"}`}`}>{dots && (whole && layout.may ? <button type="button" data-asks className={SMALL} aria-label={t.tabActions(label)} aria-haspopup="menu" onMouseDown={(event) => event.preventDefault()}><Ellipsis size={14} /></button> : <More label={t.tabActions(label)} head={narrow ? label : undefined} choices={choices} trigger={<Ellipsis size={14} />} look={SMALL} />)}
+                  {/* the second press of a double one could close the next tab */ locked ? !on && <Locked name={locked.title} /> : layout.may && !narrow && !on && /* for a mouse alone: for the keys and who hears the page it is in the menu */ <button type="button" aria-hidden tabIndex={-1} className={SMALL} title={t.closeTab} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { if (event.detail < 2) layout.close(tab); }}><X size={14} /></button>}</span>}
+                {locked && !narrow && on && !small && <Locked name={locked.title} />}
+                {layout.may && !narrow && on && !small && !locked && <button type="button" className={SMALL} aria-label={t.closeTab} title={t.closeTab} onClick={(event) => { if (event.detail < 2) layout.close(tab); }}><X size={14} /></button>}
+                <FoldCount pc={pc} panes={folded} shown={pane.id} />
                 {!(on && layout.may) && !small && <span className="w-2 flex-none" />}
               </>}
             </div>
@@ -331,6 +375,9 @@ export function Strip({ pc, away, workspace, pane, read, layout, asks }: { pc: P
     </nav>
   );
 }
+
+/** Stands where the cross would. */
+export const Locked = ({ name }: { name: string }): ReactNode => <span role="img" aria-label={t.isLocked(name)} title={t.isLocked(name)} className="grid size-6.5 flex-none place-items-center text-dim"><Lock size={12} /></span>;
 
 export const splits = (pane: string, layout: Layout): Choice[] => [
   { icon: Columns2, label: t.splitRight, act: () => void layout.change({ do: "split", pane, to: "right" }) },

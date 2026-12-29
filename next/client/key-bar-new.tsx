@@ -1,4 +1,5 @@
 import { Plus, X } from "lucide-react";
+import { useDeviceChoices } from "./fork/device-choices.ts";
 import { type ReactNode, useState } from "react";
 import { isKeyBarText, KEY_BAR_KEYS, KEY_BAR_LABEL_MAX, KEY_BAR_STEPS_MAX, KEY_BAR_TEXT_MAX, keyBarInputSequence, type KeyBarItem, keyBarItemId, keyBarItemLabel, keyBarLabel, type KeyBarStep, NO_MODIFIER_LATCH } from "../../packages/terminal/index.ts";
 import { BTN, BTN_GHOST, Choice, INPUT, Segmented, Toggle } from "./settings-parts.tsx";
@@ -14,6 +15,7 @@ const Typed = ({ value, most, change }: { value: string; most: number; change: (
 /** Makes a key: one that types a text, or some pressed one after the other. */
 export function NewKey({ k, taken, add }: { k: SettingsWords["keyBar"]; taken: ReadonlySet<string>; add: (item: KeyBarItem) => void }) {
   const [kind, setKind] = useState<"text" | "keys">("text"), [name, setName] = useState(""), [text, setText] = useState(""), [enter, setEnter] = useState(true);
+  const held = useDeviceChoices().computerView ? [...HELD, ["super", "Super"] as const] : HELD;
   const [base, setBase] = useState("ArrowLeft"), [character, setCharacter] = useState(""), [modifiers, setModifiers] = useState(NONE), [before, setBefore] = useState<readonly KeyBarStep[]>([]);
   const label = keyBarLabel(name), named = label === undefined ? {} : { label }, single = base === ONE, whole = !single || (Array.from(character).length === 1 && keyBarInputSequence(character, false) !== null);
   const step: KeyBarStep = { key: single ? character : base, modifiers }, keys: KeyBarItem = before.length ? { type: "steps", steps: [...before, step] } : { type: "key", ...step };
@@ -24,7 +26,7 @@ export function NewKey({ k, taken, add }: { k: SettingsWords["keyBar"]; taken: R
       <Field label={k.text}><Typed value={text} most={KEY_BAR_TEXT_MAX} change={setText} /></Field>
       <div className="flex items-center gap-2"><Toggle label={k.enter} checked={enter} onChange={setEnter} /><span className={LABEL} aria-hidden="true">{k.enter}</span></div>
     </> : <>
-      <div role="group" aria-label={k.modifiers} className={LINE}>{HELD.map(([one, cap]) => <button key={one} type="button" aria-pressed={modifiers[one]} onClick={() => setModifiers({ ...modifiers, [one]: !modifiers[one] })} className="h-11 min-w-11 rounded-sm border border-line px-2 font-mono text-sm text-dim aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-semibold aria-pressed:text-strong">{cap}</button>)}</div>
+      <div role="group" aria-label={k.modifiers} className={LINE}>{held.map(([one, cap]) => <button key={one} type="button" aria-pressed={modifiers[one]} onClick={() => setModifiers({ ...modifiers, [one]: !modifiers[one] })} className="h-11 min-w-11 rounded-sm border border-line px-2 font-mono text-sm text-dim aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-semibold aria-pressed:text-strong">{cap}</button>)}</div>
       <div className={LINE}>
         <div className="flex min-w-0 flex-[1_1_8rem] flex-col gap-1"><span className={LABEL} aria-hidden="true">{k.base}</span><Choice label={k.base} value={base} stretch onChange={setBase} options={[...BASES.map((key) => ({ value: key, label: keyBarItemLabel({ type: "key", key }) })), { value: ONE, label: k.single }]} /></div>
         {single && <Field label={k.character}><Typed value={character} most={2} change={setCharacter} /></Field>}

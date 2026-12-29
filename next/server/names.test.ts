@@ -20,11 +20,12 @@ it("knows of each agent what of its title is the conversation's name", () => {
   // an agent that has not named its terminal leaves there what the shell called it
   expect(says("claude", "✳ Fix the login", "/review the login", "sam@desk: ~/shop", "~/shop", "/home/sam/shop", "/srv/old")).toEqual(["Fix the login", "/review the login", "shop", "shop", "shop", "shop"]);
   expect(says("agy", "agy --conversation 1", "cd '/home/sam/web' && agy --conversation ", "agy")).toEqual(["shop", "shop", "shop"]);
+  expect(says("agy", "Antigravity CLI · Fix the login", "⚑ 1 needs you · Fix the login", "⚑ 2 need you · Antigravity CLI · Fix the login", "Fix the login", "⚑ 1 needs you", "Antigravity CLI")).toEqual([...Array<string>(4).fill("Fix the login"), "shop", "shop"]);
   expect(says("newcomer", "cd '/home/sam/web' && newcomer resume 12345", "newcomer resume 12345", "/usr/bin/newcomer run --model x", "✳ newcomer guide")).toEqual(["shop", "shop", "shop", "newcomer guide"]);
   expect(says("codex", "⠋ Fix a | b | web", "web", "Fix it", "[ ! ] Action Required | web")).toEqual(["Fix a | b", "shop", "Fix it", "shop"]);
   // a file sent along is no part of it, but one that somebody writes about is
-  expect(says("codex", "@/home/sam/My Shop/.ovis/paste-20261104-101500-0a1b2c3d.png Fix it | web", "Look at @/srv/a.txt again | web", "@/srv/a.txt @/srv/b.txt | web", "Fix it /home/sam/shop/.ovis/0a1b2c3d-shot.png | web", "Which? Image 1: /home/sam/shop/.ovis/0a1b2c3d-a.jpg Image 2: /home/sam/shop/.ovis/1a1b2c3d-b.png | web", "Which? Image 1: /srv/kept/a.jpg Image 2: /sr | web", "@/tmp/a.png Look at /tmp/paste-20261104-101500-0a1b2c3d.png | web", "Read `/home/sam/shop/.ovis/.gitignore` | web", "Which? Image 1: @/home/sam/shop/.ovis/0a1b2c3d-a.jpg Image 2: @\"/home/sam/My Shop/.ovis/1a1b2c3d-b.png\" | web", "Which? Image 1: @\"/home/sam/My Shop/.ov | web"))
-    .toEqual(["Fix it", "Look at again", "shop", "Fix it", "Which?", "Which?", "Look at /tmp/paste-20261104-101500-0a1b2c3d.png", "Read `/home/sam/shop/.ovis/.gitignore`", "Which?", "Which?"]);
+  expect(says("codex", "@/home/sam/My Shop/.ovis/paste-20261104-101500-0a1b2c3d.png Fix it | web", "Look at @/srv/a.txt again | web", "@/srv/a.txt @/srv/b.txt | web", "Fix it /home/sam/shop/.ovis/0a1b2c3d-shot.png | web", "Which? Image 1: /home/sam/shop/.ovis/0a1b2c3d-a.jpg Image 2: /home/sam/shop/.ovis/1a1b2c3d-b.png | web", "Which? Image 1: /srv/kept/a.jpg Image 2: /sr | web", "@/tmp/a.png Look at /tmp/paste-20261104-101500-0a1b2c3d.png | web", "Read `/home/sam/shop/.ovis/.gitignore` | web", "Which? Image 1: @/home/sam/shop/.ovis/0a1b2c3d-a.jpg Image 2: @\"/home/sam/My Shop/.ovis/1a1b2c3d-b.png\" | web", "Which? Image 1: @\"/home/sam/My Shop/.ov | web", "[Image #1] Image 1: @/home/sam/shop/.ovis/0a1b2c3d-a.jpg | web", "Is [Image #1] red? Image 1: @/home/sam/shop/.ovis/0a1b2c3d-a.jpg | web"))
+    .toEqual(["Fix it", "Look at again", "shop", "Fix it", "Which?", "Which?", "Look at /tmp/paste-20261104-101500-0a1b2c3d.png", "Read `/home/sam/shop/.ovis/.gitignore`", "Which?", "Which?", "shop", "Is [Image #1] red?"]);
   expect(new Names().of([{ ...pane("a", "codex", "Fix it /home/sam/My Shop/.ovis/0a1b2c3d-shot.png | web"), folder: "/home/sam/My Shop" }], [])[0]!.title).toBe("Fix it");
   expect(says("pi", "π - Fix the login - web", "π - web")).toEqual(["Fix the login", "shop"]);
   expect(says("omo", "OmO - Running shoes - web", "OmO - web", "OmO - Running bash: ls - la", "? Which one")).toEqual(["Running shoes", "shop", "shop", "shop"]);
@@ -39,6 +40,7 @@ it("keeps the conversation's name while the title tells only what its agent does
   const all = new Names(), after = (agent: string, titled: string): string => all.of([pane("a", agent, titled)], [])[0]!.title;
   expect(["OmO - Fix the login - shop", "OmO - Running bash: bun test", "OmO - PreToolUse: matching project rules", "? Which one", "OmO - shop", "OmO - Running bash: ls"].map((titled) => after("omo", titled)))
     .toEqual(["Fix the login", "Fix the login", "Fix the login", "Fix the login", "shop", "shop"]);
+  expect(["Antigravity CLI · Fix the login", "⚑ 1 needs you", "Antigravity CLI"].map((titled) => after("agy", titled))).toEqual(["Fix the login", "Fix the login", "shop"]);
   after("omo", "OmO - Fix the login - shop");
   expect(after("codex", "[ ! ] Action Required")).toBe("shop");
   // herdr gives the ids of its panes again when it starts anew
@@ -46,6 +48,9 @@ it("keeps the conversation's name while the title tells only what its agent does
   expect(all.of([{ ...pane("a", "omo", "OmO - Running bash: ls"), terminal: "2" }], [])[0]!.title).toBe("shop");
   // in herdr-core a terminal stays the same when its agent is started anew
   const core = (pid: number, title: string): string => all.of(arrange([{ address: "t1", state: "live", cwd: "/shop", title, labels: {}, records: {}, status: { app: "omo", state: "working" }, foreground: { pid } }], null, []).panes, [])[0]!.title;
+  // what Antigravity reports there comes before its terminal's title; a name that somebody started it with, before both
+  const agy = arrange([["t1", "⚑ 1 needs you · Old", "Fix the login"], ["t2", "Antigravity CLI · Fix it", "  "], ["t3", "sam@desk: ~/shop", "Fix the login", "reviewer"], ["t4", "sam@desk: ~/shop", "Antigravity CLI · Fix"]].map(([address, title, topic, name]) => ({ address: address!, state: "live", cwd: "/shop", title, name, labels: {}, records: {}, status: { app: "antigravity", state: "idle", title: topic } })), null, []);
+  expect(new Names().of(agy.panes, agy.tabs).map(({ title }) => title)).toEqual(["Fix the login", "Fix it", "reviewer", "Antigravity CLI · Fix"]);
   expect([core(1, "OmO - Fix the login - shop"), core(1, "OmO - Running bash: ls"), core(2, "OmO - Running bash: ls")]).toEqual(["Fix the login", "Fix the login", "shop"]);
 });
 

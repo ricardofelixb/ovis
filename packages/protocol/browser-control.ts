@@ -9,9 +9,12 @@
  *   shows the panel. The panel shows that browser's page while the control lasts, a site that refuses to be framed
  *   included.
  * - `profile`: `agent`, the agent browser's own profile, one per PC in Ovis's state folder: what an agent signs in to
- *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the control.
- *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used, and the agent never
- *   reaches another tab: one control is one page, with the windows that it opens.
+ *   stays signed in for the next control. `fresh`: an empty profile asked for at the start, gone with the page.
+ *   Neither the viewer's cookies and sign-ins nor the PC user's own browser profile are used. `own`: the person's own
+ *   Chrome, which they have connected to Ovis, on whichever computer that is, with what they are signed in to there: only as the
+ *   start asks for it, and once they have said yes to that agent for its conversation
+ *   (apps/host/services/browser/own-chromes.ts). In each of them the agent never reaches another tab: one control is one
+ *   page, with the windows that it opens.
  * - `window`: such a window stands in front of the page, the newest of those that are open. It is what the panel shows and
  *   whoever has the page uses, as they would the page (`target_id`, `url` and `title` are its own), until it closes, or one
  *   of them closes it.
@@ -24,7 +27,9 @@
  *   reason, until they hand it back, however long that is. Meanwhile the agent can neither act on the page nor learn
  *   what is on it: its actions, reads and screenshots are refused (`browser_control_paused`), the ones under way
  *   included, and none is queued for later.
- * The control ends with that pane, with the panel, or when the agent ends it. One agent drives a page at a time.
+ * The control ends with that pane, with the panel, or when the agent ends it. One agent drives a page at a time. A page whose
+ * agent has ended its control stays open for the person, and the record of it, with nobody who drives it: the same conversation
+ * goes on there with its next start, any other agent gets a new page at the panel's address.
  *
  * Who may do what:
  * - The agent's side (start, act, hand-over, end) is answered only for a caller on this PC: its own loopback, not forwarded,
@@ -42,8 +47,8 @@
  *   that waits is not answered by what they do there. No agent ends the control, starts a new one or closes the panel
  *   then (`browser_control_paused`).
  *
- * The agent may also speak the Chrome DevTools Protocol to its page, for a tool that drives a browser by it
- * (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
+ * The agent may also speak the Chrome DevTools Protocol to its page, but for one in the person's own Chrome, for a tool that
+ * drives a browser by it (Playwright's `connectOverCDP`): the start answers `cdp`, a WebSocket address on this PC's loopback, a listener of
  * the server's own that neither the relay nor any other device reaches. It is let in as the agent's side is, from
  * this PC itself, with the key in KEY_HEADER and no Origin. The connection sees one browser holding one page, the
  * control's, and the windows of that, on sessions of its own beside the server's (apps/host/services/browser/agent-cdp.ts):
@@ -97,7 +102,7 @@ export interface ControlAgent {
   terminal_id?: string;
 }
 
-/** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length. */
+/** What was last done to the page, and by whom: the panel says it. Typed text is never repeated, only its length; and of a secret field, or one that nobody could ask about, neither that nor which it was. */
 export interface ControlAction {
   by: ControlHolder;
   kind: "navigate" | "read" | "click" | "type" | "press" | "scroll" | "screenshot" | "close-window" | "answer-dialog" | "take-over" | "hand-over" | "hand-back";
@@ -141,7 +146,7 @@ export interface BrowserControl {
   panel_id: string;
   machine_id: string;
   runs_in: "pc";
-  profile: "agent" | "fresh";
+  profile: "agent" | "fresh" | "own";
   agent: ControlAgent;
   /** the page the control drives, or the window of it in front (a CDP target) */
   target_id: string;
@@ -181,10 +186,10 @@ export interface ControlState {
 }
 
 /**
- * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile; the
- * key comes back once and is needed for every action.
+ * POST `<panel>/control` asks for the agent's pane, and `fresh` for an empty profile instead of the agent profile, or `own` for the
+ * person's own Chrome; the key comes back once and is needed for every action.
  */
-export interface StartControlRequest { pane_id: string; fresh?: boolean }
+export interface StartControlRequest { pane_id: string; fresh?: boolean; own?: boolean }
 export interface ControlStarted {
   control: BrowserControl;
   key: string;
@@ -287,7 +292,8 @@ function answerDialog(given: Record<string, unknown>): AnswerDialog | null {
 export const controlUrl = (given: unknown): string | null => typeof given === "string" ? browserPanelUrl(given) : null;
 
 /** What shows nothing itself, and all of that but what makes another letter or sign of those around it, as Persian and emoji need it. */
-const JOINS = /[\u200c\u200d\p{Variation_Selector}]/gu, HIDES = /(?![\u200c\u200d\p{Variation_Selector}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const JOINS = /[\u200c\u200d\p{Variation_Selector}]/gu;
+export const HIDES = /(?![\u200c\u200d\p{Variation_Selector}])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** Why an agent hands its page over, as one line of plain text. The devices' alerts carry it too, and are not to say where the page is. */
 export function handOverReason(given: unknown): string | null {

@@ -191,6 +191,17 @@ it("marks what waits in the agent's own queue by its record, with what was sent 
   // Claude has pictures by their number, and a command for the shell without its sign. Words that only begin alike are another's
   const look = (id: string, text: string, files = [photo]): Sent => sent(id, text, "one", { what: { ...message, text, files } });
   expect(waiting(["[Image #1]", "Look [Image #2] [Image #3]", "ls", "See /up/a.png"], [look("p", ""), look("two", "Look", [photo, photo]), sent("shell", "! ls", "one"), look("path", "See")])).toEqual(["p", "two", "shell", "path"]);
+  // of pictures alone the path tells which one it is
+  expect(told([], [look("mine", "[Image #1]")], null, [one, said("two", "[Image #1]\nImage 1: /up/another.png")])).toEqual([["two", "", "[Image #1]\nImage 1: /up/another.png"], ["mine", "", "delivered", 1]]);
+  expect(told([], [look("mine", "[Image #1]")], null, [one, said("two", "[Image #1]\nImage 1: /up/a.png")])).toEqual([["two", "", "[Image #1]\nImage 1: /up/a.png"]]);
+  expect(told([], [look("mine", "[Image #1]")], null, [one, { ...said("two", "[Image #1]\nImage 1: /up/.ovis/0a1b2c3d-another.png"), pictures: 1 } as Entry]).at(-1)).toEqual(["mine", "", "delivered", 1]);
+  expect(told([], [look("mine", "Look [Image #1]")], null, [one, said("two", "Look [Image #1]\nImage 1: /up/.ovis/0a1b2c3d-another.png")]).at(-1)).toEqual(["mine", "", "delivered", 1]);
+  // without a picture they are words as any others
+  expect(told([], [look("mine", "[Image #1]", [])], null, [one, said("two", "[Image #1]")])).toEqual([["two", "", "[Image #1]"]]);
+  expect(told([], [look("mine", "[Image #1]", [])], null, [one, { ...said("two", "[Image #1]"), pictures: 1 } as Entry]).at(-1)).toEqual(["mine", "", "delivered", 1]);
+  // one's own labels stand there beside those, and are none of them
+  expect(waiting(["Look [Image #1] Image 1: [Image #3]"], [look("own", "Look [Image #1]")])).toEqual(["own"]);
+  expect(waiting(["Look [Image #1] at that"], [look("own", "Look [Image #1]")])).toEqual(["queued:Look [Image #1] at that:0"]);
   expect(told(["Look at the log"], [look("p", "Look")])).toEqual([["queued:Look at the log:0", "waits", "Look at the log"], ["p", "", "delivered"]]);
   // what waits is all here, wherever a message was written
   expect(waiting(["Fix it", "And this"], [sent("above", "Fix it", "gone"), sent("before", "And this", null, { state: "unclear" }, null)])).toEqual(["above", "before"]);
@@ -220,6 +231,7 @@ it("keeps a message in sight until the record has it, and never brings one back 
 
 it("takes no entry for two messages, and none for one that was written elsewhere", () => {
   const twice = [one, said("two", "Go on")];
+  expect(found([sent("1", "Go on", "one", { state: "unclear", noEnter: true })], viewOf(twice)).size).toBe(0);
   expect([...found([sent("1", "Go on", "one"), sent("2", "Go on", "one")], viewOf(twice))]).toEqual([["1", "a two"]]);
   // one from further up, one that may not have arrived and one of another conversation leave it to the one that was said here
   for (const other of [sent("1", "Go on", "zero"), sent("1", "Go on", "one", { state: "unclear" }), sent("1", "Go on", "one", {}, "b")]) {
@@ -419,4 +431,16 @@ it("keeps the id of a stretch of work while earlier steps of it come in", () => 
   // when a found upper part joins the lower rest, the stretch keeps the upper part's id so work opened there stays open
   const joined = new Map<string, string>(), of = (entries: Entry[]): string[] => steady(rowsOf(entries, [], { resting: false, thinking: false, begun: false }), joined).map(({ id }) => id);
   expect([of(all.slice(4, 6)), of(all.slice(1, 3)), of(all.slice(1, 6))]).toEqual([["d"], ["a"], ["a"]]);
+});
+
+it("says of a message that its PC holds back that it waits for the /new before it, and of no other", () => {
+  const goes = { request: "a", address: "", pane: "p", made: 1, state: "waiting", unsure: true, turn: true, what: { kind: "message", text: "Go on", files: [], conversation: "a", after: null } } as unknown as Sent;
+  const held = (clears: true | undefined, item: Sent): unknown => rowsOf([], [item], { thinking: false, resting: false, clears }).flatMap((row) => row.kind === "sent" ? [row.held] : []);
+  expect([held(true, goes), held(true, { ...goes, state: "sending" })]).toEqual([[true], [true]]);
+  // until its files are there its words are not with the PC, and it can be taken back
+  const filed = { ...goes, what: { ...goes.what, files: [{ name: "a.png", path: undefined }] } } as unknown as Sent;
+  expect([held(true, filed), held(true, { ...filed, went: true })]).toEqual([[undefined], [true]]);
+  // nor are they where it surely did not arrive
+  expect(held(true, { ...goes, unsure: undefined })).toEqual([undefined]);
+  expect([held(undefined, goes), held(true, { ...goes, turn: undefined }), held(true, { ...goes, state: "delivered" })]).toEqual([[undefined], [undefined], [undefined]]);
 });

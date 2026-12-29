@@ -42,15 +42,20 @@ export class Far {
   /** Looks again which panes are muted: that one does not say when somebody does so here. */
   heed = (): void => {
     if (!(this.#known instanceof Map)) return;
-    const put = [...this.#known.values()].flatMap((entity) => {
-      if (entity.kind !== "pane") return [];
-      const mute = muteFields(this.quiet(entity.own ?? entity.id));
-      return entity.quiet === mute.quiet && entity.paneMuted === mute.paneMuted ? [] : [{ ...entity, ...mute }];
-    });
+    const put = [...this.#known.values()].filter((entity) => {
+      if (entity.kind === "pane") {
+        const mute = muteFields(this.quiet(entity.own ?? entity.id));
+        return entity.quiet !== mute.quiet || entity.paneMuted !== mute.paneMuted;
+      }
+      return entity.kind === "pc" && entity.ended?.some((pane) => pane.quiet !== muteFields(this.quiet(pane.own ?? pane.id)).quiet);
+    }).map(this.#ours);
     if (put.length > 0) this.#take({ type: "change", put, gone: [] });
   };
 
-  #ours = (entity: Entity): Entity => entity.kind === "pane" ? { ...entity, ...muteFields(this.quiet(entity.own ?? entity.id)) } : entity;
+  #ours = (entity: Entity): Entity => {
+    if (entity.kind === "pane") return { ...entity, ...muteFields(this.quiet(entity.own ?? entity.id)) };
+    return entity.kind === "pc" && entity.ended ? { ...entity, ended: entity.ended.map((pane) => ({ ...pane, quiet: muteFields(this.quiet(pane.own ?? pane.id)).quiet })) } : entity;
+  };
 
   #hear = (said: unknown): void => {
     const event = Event.safeParse(said).data as Event | undefined;
