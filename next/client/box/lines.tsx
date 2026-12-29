@@ -1,4 +1,4 @@
-import { type CSSProperties, memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, memo, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { Token } from "../chat/colours.ts";
 import type { Mark } from "./marked.ts";
 import "../chat/code.css";
@@ -33,22 +33,30 @@ function between(text: Line["text"], from: number, to: number): Line["text"] {
 }
 
 /** A box of lines with numbers and signs that are not copied, for `Parts` of a file with `most` lines. `mark` is the one to show, and `go` what tells one from the other where a line is asked for by its place. */
-export function Lines({ most, mark = null, go: to = mark, wrap, label, children }: { most: number; mark?: number | null; go?: string | number | null; wrap: boolean; label: string; children: ReactNode }) {
-  const box = useRef<HTMLPreElement>(null);
+export function Lines({ own, most, mark = null, go: to = mark, wrap, label, children }: { own: RefObject<HTMLPreElement | null>; most: number; mark?: number | null; go?: string | number | null; wrap: boolean; label: string; children: ReactNode }) {
   useEffect(() => {
-    const host = box.current, row = to === null ? null : host?.querySelector<HTMLElement>("[data-mark]");
+    const host = own.current, row = to === null ? null : host?.querySelector<HTMLElement>("[data-mark]");
     if (!host || !row) return;
     const go = (): number => { row.scrollIntoView({ block: row.offsetHeight > host.clientHeight ? "start" : "center" }); return host.scrollTop; };
-    let at = go(), gone = false;
-    const again = (): void => { if (!gone && host.scrollTop === at) at = go(); };
+    // what stands above it gets higher as it is drawn, and all of it as the letters come. Until somebody scrolls the line is brought back here:
+    // a browser that moves the box by itself, as WebKit by too much now and then, would look like that somebody
+    host.style.overflowAnchor = "none";
+    let at = go(), isOver = false;
+    const again = (): void => { if (!isOver && host.scrollTop === at) at = go(); };
     void document.fonts?.ready.then(again);
     document.fonts?.addEventListener("loadingdone", again);
     // a keyboard that comes up after it leaves less room
     const room = new ResizeObserver(again);
-    room.observe(host);
-    return () => { gone = true; room.disconnect(); document.fonts?.removeEventListener("loadingdone", again); };
+    for (const one of [host, ...host.children]) room.observe(one);
+    // lines that somebody unfolds come between them
+    const news = new MutationObserver((all) => { for (const { addedNodes } of all) for (const one of addedNodes) if (one instanceof Element) room.observe(one); again(); });
+    news.observe(host, { childList: true });
+    const over = (): void => { isOver = true; host.style.overflowAnchor = ""; host.removeEventListener("scroll", moved); room.disconnect(); news.disconnect(); document.fonts?.removeEventListener("loadingdone", again); };
+    const moved = (): void => { if (host.scrollTop !== at) over(); };
+    host.addEventListener("scroll", moved);
+    return over;
   }, [to]);
-  return <pre ref={box} tabIndex={0} aria-label={label} className={`lines of-file min-h-0 flex-1 overflow-auto overscroll-contain py-2 text-sm leading-[calc(1.25rem*var(--file-lead))] outline-none ${wrap ? "wraps" : ""}`} style={{ "--n": `${Math.max(3, String(most).length)}ch` } as CSSProperties}>{children}</pre>;
+  return <pre ref={own} tabIndex={0} aria-label={label} className={`lines of-file min-h-0 flex-1 overflow-auto overscroll-contain py-2 text-sm leading-[calc(1.25rem*var(--file-lead))] outline-none ${wrap ? "wraps" : ""}`} style={{ "--n": `${Math.max(3, String(most).length)}ch` } as CSSProperties}>{children}</pre>;
 }
 
 /** `count` lines, each as `line` tells it; the one at `mark`, counted from 1, is there to be seen. */

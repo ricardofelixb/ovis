@@ -8,7 +8,7 @@ import { aside } from "./claude/aside.ts";
 import { commands } from "./claude/commands.ts";
 import { records as claude } from "./claude/records.ts";
 import { homeOf, records as codex } from "./codex/records.ts";
-import { homesFor, inHome, toldBy } from "./homes.ts";
+import { homesFor, inHome, locate, toldBy } from "./homes.ts";
 
 const root = mkdtempSync(join(tmpdir(), "homes-")), work = join(root, "a second one"), started: Bun.Subprocess[] = [], NAMES = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"], before = NAMES.map((name) => process.env[name]);
 beforeAll(() => { for (const name of NAMES) delete process.env[name]; process.env["HOME"] = process.env["USERPROFILE"] = root; });
@@ -21,9 +21,10 @@ afterAll(() => {
 interface Process { pid: number; argv: string[] }
 /** A program that was started with this besides, once it stands there. */
 async function program(env: Record<string, string>, argv = ["sleep", "30"]): Promise<Process> {
-  const one = Bun.spawn(argv, { env: { HOME: root, PATH: process.env["PATH"], ...env }, detached: true });
+  const own = `STARTED_AS=${started.length}`, one = Bun.spawn(argv, { env: { HOME: root, PATH: process.env["PATH"], ...env, STARTED_AS: String(started.length) }, detached: true });
   started.push(one);
-  if (process.platform === "linux") while (!readFileSync(`/proc/${one.pid}/environ`, "utf8")) await Bun.sleep(5); else await Bun.sleep(200);
+  // for a moment it still shows what this process was given, and then nothing: only its own says that it stands
+  if (process.platform === "linux") while (!readFileSync(`/proc/${one.pid}/environ`, "utf8").split("\0").includes(own)) await Bun.sleep(5); else await Bun.sleep(200);
   return { pid: one.pid, argv };
 }
 /** One nobody can ask any more. */
@@ -224,4 +225,10 @@ posix("finds among many of Codex's conversations the named one, those of its fol
     const steps = all.query<{ detail: string }, string[]>(`EXPLAIN QUERY PLAN ${asked.mock.calls[0]![0]}`).all(named, "", "/shop").map(({ detail }) => detail);
     expect(steps.filter((step) => / threads /.test(`${step} `) && !/ COVERING INDEX |\(id=\?\)|cwd=\?/.test(step))).toEqual([]);
   } finally { asked.mockRestore(); all.close(); }
+});
+
+posix("finds a program in the places that are named beside those of the person", async () => {
+  const place = join(root, "beside"), own = put(join(place, "only-there"), "#!/bin/sh\n");
+  chmodSync(own, 0o755);
+  expect([await locate("only-there"), (await locate("only-there", undefined, [place]))?.path]).toEqual([null, own]);
 });

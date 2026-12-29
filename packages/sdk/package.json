@@ -10,6 +10,8 @@
     ".": "./index.ts",
     "./core": "./core.ts",
     "./host": "./host.ts",
+    "./host-http": "./host-http.ts",
+    "./host-workspaces": "./host-workspaces.ts",
     "./local": "./local.ts"
   },
   "dependencies": {

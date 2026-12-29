@@ -1,11 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { panesIn } from "../protocol/shape.ts";
 import type { Pane, Workspace } from "../protocol/v1.ts";
 import { go } from "./go.ts";
-import { useKey } from "./keys.ts";
+import { toTab as numbered, useKey } from "./keys.ts";
 import { withListNow } from "./list-live.ts";
 import type { PcView } from "./pc.ts";
 import { isOn, linkTo, paneOf, panesOf, pinsIn, shownOf, tabsOf, workspacesOf } from "./pcs.ts";
+import { asks, isBeside, usePicks } from "./screens/picks.ts";
 import type { Layout } from "./screens/tabs.tsx";
 import { rowOf } from "./tab-pins.ts";
 import { lastOf, pinnedFirst, treeOf } from "./workspaces.ts";
@@ -52,6 +53,10 @@ export function Steps({ pcs, pc, workspace, pane, layout }: { pcs: readonly PcVi
     walk = { rows, at: placeOf(next) };
     go(next, true);
   };
+  useLayoutEffect(() => {
+    const lead = numbered.now = (number: number): void => { const next = tabs[number - 1]; if (next && next !== tab) to(lastOf(pc.address, panesIn(next.shape))); };
+    return () => { if (numbered.now === lead) numbered.now = undefined; };
+  });
   useKey("tabBefore", toTab(-1));
   useKey("tabAfter", toTab(1));
   useKey("paneBefore", toPane(-1));
@@ -67,7 +72,9 @@ export function Steps({ pcs, pc, workspace, pane, layout }: { pcs: readonly PcVi
   useKey("splitRight", shapes ? () => void layout.change({ do: "split", pane: pane.id, to: "right" }) : undefined);
   useKey("splitDown", shapes ? () => void layout.change({ do: "split", pane: pane.id, to: "down" }) : undefined);
   useKey("zoom", shapes && !("pane" in tab.shape) ? () => void layout.change({ do: "alone", pane: pane.id, on: tab.alone === null }) : undefined);
-  useKey("closePane", may ? () => layout.close(tab, pane.id) : undefined);
-  useKey("closeTab", may ? () => layout.close(tab) : undefined);
+  // what is picked in the list is closed in its place, also where nothing here may be
+  const picks = usePicks().size > 0;
+  useKey("closePane", may || picks ? () => { if (!isBeside() && !asks.now?.() && may && !picks) layout.close(tab, pane.id); } : undefined);
+  useKey("closeTab", may ? () => { if (!isBeside()) layout.close(tab); } : undefined);
   return null;
 }

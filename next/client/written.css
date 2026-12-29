@@ -10,8 +10,9 @@
 .row:not(tspan) { content-visibility: auto; contain-intrinsic-size: auto 7rem; }
 /* with a finger this one has no height at all, and coming near it would take all above it along */
 .row.ends { content-visibility: visible; }
-/* what has just come, or is measured now. All else about it is as if the browser looked after it, where one does */
-@supports (content-visibility: auto) { .row.drawn:not(.ends) { content-visibility: visible; contain: layout style paint; } }
+/* what has just come, or is measured now. All else about it is as if the browser looked after it, where one does, but for
+   `style`: with that word Firefox (153 to 162) drew none of these rows where a chat was opened a second time, until somebody scrolled */
+@supports (content-visibility: auto) { .row.drawn:not(.ends) { content-visibility: visible; contain: layout paint; } }
 /* with a mouse the time and the copies of what it is on, with a finger those of what was tapped */
 .foot { opacity: 0; pointer-events: none; }
 .row[data-over] .foot, .foot:focus-within { opacity: 1; pointer-events: auto; }
@@ -37,6 +38,10 @@
 .says li > * + *, .says li + li, .says li > :is(ul, ol) { margin-top: .25rem; }
 .says :is(h3, h4, h5, h6) { color: var(--strong); font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
 .says * + :is(h3, h4, h5, h6) { margin-top: 1.25rem; }
+/* the parts of a long file stand as if they were one */
+.says > .some + .some { margin-top: 0; }
+.says > .some > * + *, .says > .some + .some > :first-child { margin-top: .75rem; }
+.says > .some > * + :is(h3, h4, h5, h6), .says > .some + .some > :is(h3, h4, h5, h6):first-child { margin-top: 1.25rem; }
 .says h3 { font-size: calc(1.5rem * var(--chat)); }
 .says h4 { font-size: calc(1.1875rem * var(--chat)); }
 .says :is(ul, ol) { padding-left: 1.25rem; }
@@ -57,6 +62,9 @@
 .chip > [data-name]::before { content: attr(data-name); }
 /* What is copied, found and heard is the whole address, or the whole path. A copy takes the look along, and would paste nothing one can see. Safari gives a ligature its room at any size */
 .whole { font-size: 0; line-height: 0; white-space: nowrap; font-variant-ligatures: none; }
+/* the time and the copies under a reply are no words of it (chat/passage.tsx), nor of what is copied with it (chat/markdown.tsx) */
+.quoting .foot, .quoting .foot * { visibility: hidden; }
+.copying:not(.of-foot) .foot, .copying:not(.of-foot) .foot * { -webkit-user-select: none; user-select: none; }
 .copying .whole, .plan .whole { font-size: inherit; line-height: inherit; }
 .copying pre > .sr-only { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
 /* who says yes to a plan has read whole paths, where its links lead, and its code to the end of each line */
@@ -66,6 +74,8 @@
 .plan :is(.chip > [data-name], .footnote-n, .footnote-ref)::before { content: none; }
 .plan [data-to]::after { content: " (" attr(data-to) ")"; overflow-wrap: anywhere; }
 .plan pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.says .label { padding: 0 .2em; border-radius: 6px; background: var(--raised); color: var(--strong); cursor: zoom-in; }
+.says .label:hover { background: var(--hover); }
 .chip:hover { background: var(--hover); }
 .says .chip > svg { top: .3em; left: .35em; }
 .web > :is(svg, .site) { position: absolute; top: .16em; left: 0; width: .9em; height: .9em; }
@@ -106,6 +116,8 @@
 /* the name and not all of it: behind the folders before it a line may end */
 .file > .name { position: relative; padding-left: 1.35em; }
 .name > .kind { position: absolute; top: .05em; left: 0; }
+/* such a sign is no part of what is copied: standing apart from the words, it would give a line of its own there in Firefox */
+.name > .kind, .web > svg, .web > .site { -webkit-user-select: none; user-select: none; }
 .says .file { color: var(--file); text-decoration: none; }
 .says a.file:is(:hover, :focus-visible) { text-decoration: underline; }
 .says hr { width: 32%; margin: 1rem auto; border-top: 1px solid var(--line); }

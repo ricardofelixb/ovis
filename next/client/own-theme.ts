@@ -15,7 +15,7 @@ const SAFE = /^(?!.*url)[#a-z0-9(),.\s-]{1,120}$/is, COLOR = /^#(?:[\da-f]{3,4})
  * The ring or the point of an agent at work (turning.ts) in a colour that no build knew. It is the picture the page has, with that colour
  * in its palette, which comes behind the 33 bytes that every PNG of this kind begins with: its length, its name, the colours, and their sum.
  */
-function picture(name: "--ring" | "--breath", colour: string): string {
+export function picture(name: "--ring" | "--breath", colour: string): string {
   const [, kept] = /base64,([\w+/=]+)/.exec(getComputedStyle(document.documentElement).getPropertyValue(name))!;
   const bytes = Uint8Array.from(atob(kept!), (sign) => sign.charCodeAt(0)), view = new DataView(bytes.buffer), from = 41, to = from + view.getUint32(33);
   // a canvas knows every way to write a colour

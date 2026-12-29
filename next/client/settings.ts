@@ -42,7 +42,7 @@ export const alertsOf = {
   get done() { return oneOf("alertDone", ["off", "long", "always"]) ?? "long"; },
 };
 
-/** How the signs of the agents are drawn: as Ovis has them, as the terminal app of herdr in its two ways, as the Herdr app, or as Ovis had them before these screens. */
+/** How the signs of the agents are drawn: as the Herdr app, which is what somebody has who chose none, as Ovis has them, as the terminal app of herdr in its two ways, or as Ovis had them before these screens. */
 export type Signs = "classic" | "dots" | "symbols" | OwnSigns;
 export type OwnSigns = "herdr" | "earlier";
 /**
@@ -60,8 +60,10 @@ export function keepSigns(signs: OwnSigns | null): void {
   remember(OWN_KEY, kept);
   unkept = recall(OWN_KEY) === kept ? undefined : beside;
 }
+/** Each page has an order of its own, as its PC is `local` there. */
+const PC_ORDER = `ovis:pc-order${PAGE === null ? "" : `:${PAGE}`}`;
 /** Asked for by every sign there is, so it is read once for each change (`apply`). */
-let signs: Signs = "classic";
+let signs: Signs = "herdr";
 
 export const settings = {
   get signs() { return signs; },
@@ -76,10 +78,12 @@ export const settings = {
   get pulls() { return all["showPullRequests"] !== false; },
   /** The screen of this device stays lit while somebody looks at an agent or a terminal. */
   get staysLit() { return all["keepScreenOn"] === true; },
+  /** How much is drawn over a web page of what an agent does there. */
+  get agentMoves() { return oneOf("agentMoves", ["quiet", "off"]) ?? "full"; },
   /** What a pane shows that was not looked at yet; null as the device is. */
   get opensWith() { return oneOf("defaultView", ["chat", "terminal"]); },
   /** The PCs by their ids, `local` the one the page came from: in the order somebody put them in, and those they do not want to see here. */
-  pcOrder: ids(`ovis:pc-order${PAGE === null ? "" : `:${PAGE}`}`), hiddenPcs: ids("ovis:hidden-pcs"),
+  pcOrder: ids(PC_ORDER), hiddenPcs: ids("ovis:hidden-pcs"),
   /** The PCs somebody wants to hear nothing of on this device, each by what it is by itself or, where that was not known, by its name. */
   get silentPcs() { return Array.isArray(heard["pcsOff"]) ? heard["pcsOff"].filter((pc): pc is string => typeof pc === "string") : []; },
   /** The same while the page is open; null where the alerts are off, which another window may have done. */
@@ -91,6 +95,8 @@ export const settings = {
     const own = all["shortcutOverrides"];
     return Object.fromEntries(Object.entries(typeof own === "object" && own !== null ? own : {}).filter((key): key is [string, string | null] => key[1] === null || typeof key[1] === "string")) as Readonly<Record<string, string | null | undefined>>;
   },
+  /** herdr's own prefix and what its config.toml binds behind it do here what they do there. */
+  get herdrKeys() { return all["herdrPrefixKeys"] === true; },
   /** How much larger than usual the words of the app are, and those of a chat, which follow them where nothing was chosen. */
   get uiScale() { return uiSize() / 14; },
   get chatScale() { return (chatSize() ?? uiSize()) / body() * tight(); },
@@ -101,6 +107,8 @@ export const settings = {
   get fileUi() { const size = fileSize(); return size === null ? null : size / 14; },
   /** A long line of a file goes on below. */
   get wraps() { return all["wrapCode"] === true; },
+  /** A file opens on the whole page and not beside its pane. By its own key alone: up to 0.5.19 the main record had this for everybody, chosen or not. */
+  get opensLarge() { return saved("ovis:file-open") === "popup"; },
   /** What changed in a file stands beside what it was, where there is room for both. */
   get besides() { return all["diffStyle"] === "split"; },
   get uiFont() { return font(saved("ovis:ui-font")); },
@@ -120,11 +128,13 @@ export function change(news: Record<string, unknown>): void {
   // the old client has its pins beside its settings, and goes by them
   if ("pinnedTabs" in news) remember("ovis:pinned-tabs", JSON.stringify(news["pinnedTabs"]));
 }
-const STORAGE_KEY = /^ovis:(?:settings|alert-filters|themes|custom-themes|ui-font|file-font-size|pc-load|enter-sends|expand-thinking|composer-(?:artifacts|attach-long-paste)|terminal-(?:display-mode|password-field|scrollback-mb|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button)|key-bar(?:-(?:own|revision|haptics|custom-style))?|renderer|mirror-wrap|next-terminal-input|usage-(?:sort|source)|next-usage|sidebar-(?:context|agent-tree|hide-agents-list)|herdr-signs)$/;
+const STORAGE_KEY = /^ovis:(?:settings|alert-filters|themes|custom-themes|ui-font|file-font-size|file-open|pc-load|enter-sends|expand-thinking|show-delegated-tasks|composer-(?:artifacts|attach-long-paste|btw)|terminal-(?:display-mode|password-field|scrollback-mb|pictures|images|font-size|line-height|keyboard-on-request|fold-key-bar|double-tap-paste|attach-button|predictive-echo(?:-underline)?)|key-bar(?:-(?:own|revision|haptics|custom-style))?|renderer|mirror-wrap|next-terminal-input|usage-(?:sort|source)|next-usage|sidebar-(?:context|agent-tree|hide-agents-list)|herdr-signs)$/;
 export function refresh(keepPending = true): void {
   const fresh = fields(saved("ovis:settings")), filters = fields(saved("ovis:alert-filters"));
   for (const k of Object.keys(all)) if (!(k in fresh) && (!keepPending || !pending.has(k))) delete all[k];
   for (const [k, v] of Object.entries(fresh)) if (!keepPending || !pending.has(k)) all[k] = v;
+  // another window may keep older replies there for a moment. What is written from those would bring them back beside the new ones
+  if ("quickReplies" in said.byPc && !(keepPending && pending.has("quickReplies"))) all["quickReplies"] = said.byPc["quickReplies"];
   for (const k of Object.keys(heard)) if (!(k in filters)) delete heard[k];
   Object.assign(heard, filters);
 }
@@ -147,15 +157,23 @@ export function set(name: string, value: unknown, pc?: { address: string; watch:
   else void import("./settings-sync.ts").then(({ write }) => write(name, value, pc));
 }
 
+/** Without a key it says that all was cleared, and a browser names the storage then. One that names none was made in this page: no setting has changed by it, and where the browser stores nothing what is read again is lost. */
+export const isMadeHere = (ev: Event): boolean => { const { key, storageArea } = ev as StorageEvent; return key === null && !storageArea; };
+
 const told = new Set<() => void>();
-/** Hears when other PCs are hidden than before, until what it answers is called. */
+/** Hears when other PCs are hidden than before or they stand in another order, until what it answers is called. */
 export const onHidden = (changed: () => void): (() => void) => { told.add(changed); return () => { told.delete(changed); }; };
-const hidden = (now: readonly string[]): void => { settings.hiddenPcs = now; for (const tell of told) tell(); };
+const hidden = (now: readonly string[]): void => { settings.hiddenPcs = now; for (const tell of told) tell(); }, ordered = (now: readonly string[]): void => { settings.pcOrder = now; for (const tell of told) tell(); };
 // another tab did it or the old client, where a PC is shown again: a page that was put away meanwhile hears of that only as it comes back
-for (const event of ["storage", "pageshow"]) addEventListener(event, () => { const now = ids("ovis:hidden-pcs"); if (now.join() !== settings.hiddenPcs.join()) hidden(now); });
+for (const event of ["storage", "pageshow"]) addEventListener(event, (ev) => {
+  if (isMadeHere(ev)) return;
+  const now = ids("ovis:hidden-pcs"), order = ids(PC_ORDER);
+  if (now.join() !== settings.hiddenPcs.join()) hidden(now);
+  if (order.join() !== settings.pcOrder.join()) ordered(order);
+});
 addEventListener("storage", (ev) => {
-  const key = (ev as StorageEvent).key;
-  if (key !== null && !STORAGE_KEY.test(key)) return;
+  const { key } = ev as StorageEvent;
+  if (isMadeHere(ev) || (key !== null && !STORAGE_KEY.test(key))) return;
   if (key === null || key === OWN_KEY) unkept = undefined;
   refresh(); apply();
   if (key === null || key === "ovis:settings" || key === "ovis:themes" || key === "ovis:custom-themes") void paint();
@@ -164,6 +182,11 @@ addEventListener("storage", (ev) => {
 /** Hides the PC `id` as well from the list on this device, as the old client's settings do. `shown` are those the list has now. Any other that is kept is one only the old client lists. */
 export function hidePc(id: string, shown: readonly string[]): void {
   hideOnly([...ids("ovis:hidden-pcs").filter((one) => !shown.includes(one)), id]);
+}
+/** The PCs stand in this order on this device, in the old client too. */
+export function orderPcs(now: readonly string[]): void {
+  remember(PC_ORDER, JSON.stringify(now));
+  ordered(now);
 }
 export function hideOnly(now: readonly string[]): void {
   remember("ovis:hidden-pcs", JSON.stringify(now));
@@ -241,7 +264,9 @@ let baseFont: string | undefined;
 /** Applies sizes, fonts and chat width to the root element, at boot and on each change. */
 export function apply(): void {
   const kept = unkept === undefined ? saved(OWN_KEY) : unkept;
-  signs = (["herdr", "earlier"] as const).find((one) => wordOf(one) === kept) ?? besideOwn();
+  signs = (["herdr", "earlier"] as const).find((one) => wordOf(one) === kept)
+    // the earlier screens write down "classic" for whoever chose it and with any other setting too: nobody who may have chosen it gets others
+    ?? oneOf("statusIndicators", ["classic", "dots", "symbols"]) ?? "herdr";
   const { uiFont, chatFont, uiScale, chatScale, chatUi, fileScale, fileUi, chatWidth } = settings, { style, dataset } = document.documentElement;
   if (baseFont === undefined) { style.removeProperty("--font-ui"); baseFont = getComputedStyle(document.body).fontFamily; }
   const put = (prop: string, value: string | null): void => { if (value === null) style.removeProperty(prop); else style.setProperty(prop, value); };
